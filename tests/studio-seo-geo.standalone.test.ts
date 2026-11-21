@@ -4,9 +4,12 @@ import { test } from 'node:test';
 import { classifyChipshowLane, chipshowPageOwnership, evaluateSeoGeoReadiness, formatMicros, parseMicros,
   summarizeGlobalStudioReceipts, type GlobalReceiptAttemptInput, type GlobalReceiptLinks, type SeoGeoDraftAuditInput } from '@aihot/contracts/studio-seo-geo';
 
-test('strategic lanes follow tutorial, lead, operating conditions and component selection priority', () => {
+test('strategic lanes prioritize tutorials, then operating conditions, then lead defense and component selection', () => {
   for (const text of ['NTCIP variable message sign','交通诱导屏','DOOH']) assert.equal(classifyChipshowLane(text),'defend_lead');
-  for (const text of ['NovaStar VX1000','HDPlayer for VMS','实机教程']) assert.equal(classifyChipshowLane(text),'direct_tutorial');
+  assert.equal(classifyChipshowLane('digital billboard annual operating costs breakdown'),'blue_ocean');
+  assert.equal(classifyChipshowLane('led billboard cost'),'defend_lead');
+  assert.equal(classifyChipshowLane('HDPlayer for VMS'),'direct_tutorial');
+  for (const text of ['NovaStar VX1000','实机教程']) assert.equal(classifyChipshowLane(text),'direct_tutorial');
   for (const text of ['电费','night dimming','40HQ','water damage','IP67','wide voltage']) assert.equal(classifyChipshowLane(text),'blue_ocean');
   for (const text of ['COB vs MiP','driver IC','general question']) assert.equal(classifyChipshowLane(text),'component_selection');
   for (const domain of ['www.chipshow.com','us.chipshowledusa.com','chipshow.eu']) assert.equal(chipshowPageOwnership('https://'+domain),'own');
@@ -107,8 +110,8 @@ test('receipt status preserves the strongest outstanding qualification across cu
   const status = () => summarizeGlobalStudioReceipts(rows,links).allStudio.status;
   assert.equal(status(),'none');
   rows.push(attempt(1,null)); assert.equal(status(),'actual_only');
-  rows.push(attempt(2,null,{costBasis:null})); assert.equal(status(),'unspecified_basis');
-  rows.push(attempt(3,null,{costBasis:'estimated',currency:'EUR'})); assert.equal(status(),'includes_estimate');
+  rows.push(attempt(2,null,{cost:'0.000000',costBasis:'estimated',currency:'EUR'})); assert.equal(status(),'includes_estimate');
+  rows.push(attempt(3,null,{cost:'0.000000',costBasis:null})); assert.equal(status(),'unspecified_basis');
   rows.push(attempt(4,null,{currency:null})); assert.equal(status(),'unverified');
 });
 test('board UI respects HTTP, clipboard, radius, cost wording and active-filter boundaries', () => {

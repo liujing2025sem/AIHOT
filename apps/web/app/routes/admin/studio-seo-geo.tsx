@@ -54,6 +54,9 @@ function Funnel({board}: {board: SeoGeoBoardResponse}) {
 
 function Connectors({board, command}: {board: SeoGeoBoardResponse; command: Command}) {
   const [counts, setCounts] = useState<SeedCounts>();
+  const r = board.recommendations;
+  const dbOccupied = board.questions.totalQuestions > 0 || r.pendingCount + r.adoptedCount + r.rejectedCount + r.manualTotalCount > 0
+    || board.gscPanel.totalRows + board.semrushPanel.totalRows > 0;
   async function seed() {
     const result = await command.run<SeedCounts>('POST', endpoint+'/seed-baseline');
     if (result) setCounts(result);
@@ -61,7 +64,12 @@ function Connectors({board, command}: {board: SeoGeoBoardResponse; command: Comm
   return <section aria-label="数据连接与导入" className="rounded-panel bg-surface px-4 py-3 ring-1 ring-line">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <h2 className="text-sm font-semibold">数据连接与导入</h2>
-      <Button tone="primary" size="sm" busy={command.busy} onClick={seed}>载入 Chipshow 调研基线样本（空库演练）</Button>
+      {board.baselineSeedPresent
+        ? <Button size="sm" busy={command.busy} onClick={async () => {
+          if (await command.run('POST', endpoint+'/withdraw-baseline', undefined, {success:'调研基线样本已撤回'})) setCounts(undefined);
+        }}>撤回调研基线样本</Button>
+        : <Button tone="primary" size="sm" busy={command.busy} disabled={dbOccupied} onClick={seed}
+          title={dbOccupied ? '已有业务数据时禁用空库演练样本，请直接导入真实 CSV' : undefined}>载入 Chipshow 调研基线样本（空库演练）</Button>}
     </div>
     <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{board.connectors.map(c => <div key={c.id}>
       <p className="mb-1 text-sm">{c.label}</p><Badge tone={c.state === 'pending_auth' ? 'warn' : 'info'}><span className="text-ink">{c.badgeText}</span></Badge>
@@ -130,7 +138,8 @@ function GscPanel({panel, command, laneNames}: {panel: SeoGeoBoardResponse['gscP
     <p className="text-sm leading-6">实测词条 {panel.totalRows} · 冲刺前3机会 (#4–#20) {panel.strikingDistanceCount} · 高展示低点击 {panel.lowCtrHighImpressionCount} · 最新数据期 {panel.latestPeriod ?? 'UNKNOWN'}</p>
     <div className="my-3 flex flex-wrap gap-2">{['全部','冲刺前3 (#4–#20)','高展示低点击'].map(f =>
       <Filter key={f} active={f === filter} onClick={() => setFilter(f)}>{f}</Filter>)}</div>
-    <DataTable<GscRow> rows={rows} rowKey={r => r.id} empty="当前筛选下没有 GSC 实测查询。" columns={[
+    <DataTable<GscRow> rows={rows} rowKey={r => r.id} empty={panel.totalRows === 0
+      ? '待导入真实 GSC CSV 快照（演练基线绝不伪造 GSC 实测数据）。' : '当前筛选下没有 GSC 实测查询。'} columns={[
       {key:'query',label:'查询与机会',render:r => <><strong>{r.query}</strong><p className="mt-1"><Badge>{laneNames[r.lane]}</Badge></p>
         <p className="mt-1 text-xs text-accent-ink">{opportunityLabels[r.opportunityKind]}{r.lowCtrHighImpression && r.opportunityKind !== 'low_ctr' && ' · 高展示低点击'}</p></>},
       {key:'page',label:'页面',render:r => <PageCell row={r}/>},

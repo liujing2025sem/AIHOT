@@ -17,6 +17,7 @@ function fixture(): SeoGeoBoardResponse {
   const ledger = summarizeGlobalStudioReceipts([{receiptId:1,attempt:1,subject:'studio-task:blocked',purpose:'studio_generate',service:'fixture',
     model:null,status:'failed',cost:null,currency:null,costBasis:null}],{draftIds:new Set(),tasks:new Map([['blocked',{state:'blocked',draftCount:0}]]),recommendations:new Map()});
   return {
+    baselineSeedPresent:false,
     demand:{recordCount:0,groupCount:0,roleCount:0,batchCount:0}, questions:{totalQuestions:0,activeQuestions:0,boundExistingUrlCount:0,geoGapCount:0,
       byLane:{defend_lead:0,direct_tutorial:0,blue_ocean:0,component_selection:0}},
     recommendations:{pendingCount:0,weeklyLimit:null,lookbackDays:null,adoptedCount:0,rejectedCount:0,adoptionRate:null,updateOpportunityCount:0,updatesCompletedCount:0,manualTotalCount:0},
@@ -33,9 +34,11 @@ function fixture(): SeoGeoBoardResponse {
 }
 for (const viewport of [{width:1440,height:900},{width:390,height:844}]) test('operator actions and snapshot boundaries at '+viewport.width, async () => {
   const board = fixture(), writes: {method:string;path:string;input:unknown}[] = [];
-  const gsc: GscRow = {id:'gsc-1',query:'variable message sign',page:'https://www.chipshow.com/vms',position:4.2,period:null,
-    ownership:'own',lane:'defend_lead',matchedQuestionId:null,matchedRecommendationId:null,impressions:1400,clicks:12,
+  const gsc: GscRow = {id:'gsc-1',query:'service clearance',page:'https://www.chipshow.com/service/',position:4.2,period:null,
+    ownership:'own',lane:'component_selection',matchedQuestionId:null,matchedRecommendationId:null,impressions:1400,clicks:12,
     ctr:12/1400,lowCtrHighImpression:true,opportunityKind:'striking_distance'};
+  const tutorial: GscRow = {...gsc,id:'gsc-2',query:'HDPlayer setup',page:'https://www.chipshow.com/hdplayer/',lane:'direct_tutorial',
+    position:8,impressions:100,clicks:15,ctr:0.15,lowCtrHighImpression:false};
   const api = fakeApi(async (url, res, req) => {
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       let raw = '';
@@ -46,24 +49,33 @@ for (const viewport of [{width:1440,height:900},{width:390,height:844}]) test('o
     if (url.pathname === '/api/admin/studio/pitches' || url.pathname === '/api/admin/studio/questions') return {rows:[]};
     if (url.pathname === base) return board;
     if (url.pathname === base+'/seed-baseline') {
-      Object.assign(board.gscPanel,{rows:[gsc],totalRows:1,strikingDistanceCount:1,lowCtrHighImpressionCount:1});
-      Object.assign(board.semrushPanel,{rows:[{id:'sem-1',query:'NovaStar tutorial',page:'https://example.org/manual',position:7,period:null,ownership:'competitor',
-        lane:'direct_tutorial',matchedQuestionId:null,matchedRecommendationId:null,volume:70,competitorGap:true}],totalRows:1,competitorGapCount:1});
-      return {inquiry:0,gsc:1,semrush:1,questions:0,recommendations:0,reused:0};
+      board.baselineSeedPresent = true;
+      Object.assign(board.semrushPanel,{rows:[{id:'sem-1',query:'novastar vx1000 manual',page:'https://example.org/novastar-vx1000-manual/',
+        position:1,period:'2026-10-17 US [Semrush 调研快照 2026-10-17]',ownership:'competitor',lane:'direct_tutorial',
+        matchedQuestionId:'question-tutorial',matchedRecommendationId:'recommendation-tutorial',volume:null,competitorGap:true}],totalRows:1,competitorGapCount:1});
+      return {inquiry:0,gsc:0,semrush:1,questions:1,recommendations:1,reused:0};
+    }
+    if (url.pathname === base+'/withdraw-baseline') {
+      board.baselineSeedPresent = false;
+      board.semrushPanel = fixture().semrushPanel;
+      return {batches:1,questions:1,recommendations:1,settings:0};
     }
     if (url.pathname === base+'/promote-signal') {
-      if ((writes.at(-1)?.input as {signal_id:string}).signal_id === 'sem-1')
+      if ((writes.at(-1)?.input as {signal_id:string}).signal_id === tutorial.id) {
+        tutorial.matchedQuestionId = 'question-tutorial';
         return {question_id:'question-tutorial',version:1,created:true};
+      }
       gsc.matchedQuestionId = 'question-1'; return {question_id:'question-1',version:1,created:true};
     }
     if (url.pathname === base+'/create-upgrade-card') {
       gsc.matchedRecommendationId = 'recommendation-1'; return {question_id:'question-1',recommendation_id:'recommendation-1',action:'update_page',created:true};
     }
     if (url.pathname === '/api/admin/studio/search-signals/import') {
-      board.gscPanel.batches.push({id:'new-batch',kind:'gsc',row_count:1,created_at:'2026-10-01T12:00:00Z'});
-      return {id:'new-batch',kind:'gsc',row_count:1};
+      Object.assign(board.gscPanel,{rows:[gsc,tutorial],totalRows:2,strikingDistanceCount:2,lowCtrHighImpressionCount:1});
+      board.gscPanel.batches.push({id:'new-batch',kind:'gsc',row_count:2,created_at:'2026-10-01T12:00:00Z'});
+      return {id:'new-batch',kind:'gsc',row_count:2};
     }
-    if (url.pathname.endsWith('/batches/new-batch')) { board.gscPanel.batches = []; return {withdrawn:true}; }
+    if (url.pathname.endsWith('/batches/new-batch')) { board.gscPanel = fixture().gscPanel; return {withdrawn:true}; }
     if (url.pathname.startsWith(base+'/')) { res.statusCode=400; return {detail:'Unexpected action'}; }
   });
   const web = await startWebServer(api);
@@ -86,33 +98,46 @@ for (const viewport of [{width:1440,height:900},{width:390,height:844}]) test('o
     await expect(observed.getByText(/最新数据期 UNKNOWN/)).toBeVisible();
     await expect(estimates.getByText(/最新数据期 UNKNOWN/)).toBeVisible();
     assert.deepEqual(writes,[]);
-    await page.getByRole('button',{name:'载入 Chipshow 调研基线样本（空库演练）'}).click();
+    const seed = page.getByRole('button',{name:'载入 Chipshow 调研基线样本（空库演练）'});
+    await seed.click();
     await expect(page.getByText(/基线载入完成/)).toBeVisible();
-    await expect(observed.getByText(gsc.query)).toBeVisible();
-    await expect(observed.getByText('NovaStar tutorial')).toHaveCount(0);
-    await expect(estimates.getByText(gsc.query)).toHaveCount(0);
+    await expect(observed.getByText('待导入真实 GSC CSV 快照（演练基线绝不伪造 GSC 实测数据）。')).toBeVisible();
+    await expect(seed).toHaveCount(0);
     await estimates.getByRole('button',{name:/抢占蓝海/}).click();
-    await expect(estimates.getByText('NovaStar tutorial')).toHaveCount(0);
+    await expect(estimates.getByText('novastar vx1000 manual')).toHaveCount(0);
     await estimates.getByRole('button',{name:'全部赛道'}).click();
-    await expect(estimates.getByText('NovaStar tutorial')).toBeVisible();
+    await expect(estimates.getByText('novastar vx1000 manual')).toBeVisible();
+    await observed.locator('summary').click();
+    const csv = 'query,page,impressions,clicks,position,period\nservice clearance,https://www.chipshow.com/service/,1400,12,4.2,'
+      + '\nHDPlayer setup,https://www.chipshow.com/hdplayer/,100,15,8,';
+    await observed.getByRole('textbox').fill(csv);
+    await observed.getByRole('button',{name:'检查并导入 GSC CSV'}).click();
+    await expect(observed.getByText(gsc.query)).toBeVisible();
+    await expect(estimates.getByText(gsc.query)).toHaveCount(0);
+    await expect(observed.getByText('novastar vx1000 manual')).toHaveCount(0);
+    await page.getByRole('button',{name:'撤回调研基线样本'}).click();
+    await expect(estimates.getByText('novastar vx1000 manual')).toHaveCount(0);
+    await expect(seed).toBeDisabled();
+    await expect(seed).toHaveAttribute('title','已有业务数据时禁用空库演练样本，请直接导入真实 CSV');
+    await observed.getByRole('row').filter({hasText:tutorial.query}).getByRole('button',{name:'去命题备料'}).click();
+    await page.waitForURL('**/admin/studio/pitch?question_id=question-tutorial');
+    await visit(page,web.origin+path);
     await observed.getByRole('button',{name:'高展示低点击',exact:true}).click();
     await observed.getByRole('button',{name:'转入买家问题地图'}).click();
     await expect(observed.getByRole('link',{name:'已入问题地图 ✓'})).toBeVisible();
     await expect(observed.getByRole('link',{name:'去命题备料'})).toHaveAttribute('href','/admin/studio/pitch?question_id=question-1');
     await observed.getByRole('button',{name:'发起旧页升级选题卡'}).click();
     await expect(observed.getByRole('link',{name:'查看选题卡 →'})).toHaveAttribute('href',/planning#recommendation-recommendation-1/);
-    assert.deepEqual(writes.slice(0,3),[
-      {method:'POST',path:base+'/seed-baseline',input:null},{method:'POST',path:base+'/promote-signal',input:{signal_id:'gsc-1'}},
-      {method:'POST',path:base+'/create-upgrade-card',input:{signal_id:'gsc-1'}},
-    ]);
     await observed.locator('summary').click();
-    const csv = 'query,page,impressions,clicks,position,period\nvms,https://chipshow.com,100,2,4,';
-    await observed.getByRole('textbox').fill(csv);
-    await observed.getByRole('button',{name:'检查并导入 GSC CSV'}).click();
     await observed.getByRole('button',{name:'撤回本批'}).click();
     await expect(observed.getByRole('button',{name:'撤回本批'})).toHaveCount(0);
-    assert.deepEqual(writes.slice(3),[
+    assert.deepEqual(writes,[
+      {method:'POST',path:base+'/seed-baseline',input:null},
       {method:'POST',path:'/api/admin/studio/search-signals/import',input:{kind:'gsc',csv}},
+      {method:'POST',path:base+'/withdraw-baseline',input:null},
+      {method:'POST',path:base+'/promote-signal',input:{signal_id:'gsc-2'}},
+      {method:'POST',path:base+'/promote-signal',input:{signal_id:'gsc-1'}},
+      {method:'POST',path:base+'/create-upgrade-card',input:{signal_id:'gsc-1'}},
       {method:'DELETE',path:'/api/admin/studio/search-signals/batches/new-batch',input:null},
     ]);
     await expect(page.getByText('技术SEO 0/20',{exact:true})).toBeVisible();
@@ -140,9 +165,6 @@ for (const viewport of [{width:1440,height:900},{width:390,height:844}]) test('o
       assert.ok(contrast>=12,theme+' filter contrast '+contrast);
     }
     assert.equal(palette.size,2,'the board inherits a distinct dark palette');
-    await estimates.getByRole('button',{name:'去命题备料'}).click();
-    await page.waitForURL('**/admin/studio/pitch?question_id=question-tutorial');
-    assert.deepEqual(writes.at(-1),{method:'POST',path:base+'/promote-signal',input:{signal_id:'sem-1'}});
     assert.deepEqual(errors,[]);
   } finally { await browser?.close(); await web.stop(); }
 });

@@ -15,8 +15,8 @@ export type StrategicLaneKey = typeof CHIPSHOW_STRATEGIC_LANES[number]['key'];
 
 export function classifyChipshowLane(text: string): StrategicLaneKey {
   if (/novastar|viplex|novalct|vnnox|colorlight|ledvision|linsn|ledstudio|huidu|hdplayer|rcfg|controller|receiving card|sending card|控制卡|控制软件|实机|教程|固件|firmware/i.test(text)) return 'direct_tutorial';
+  if (/operating costs?|annual costs?|electricity|power consumption|\bkwh\b|tariff|watt|brightness regulation|luminance|night dimming|oaaa|ile plg|container|40hq|20gp|sea freight|shipping|packing|surge|lightning|water damage|waterproof|\bip6[5678]\b|solar|wide voltage|电费|用电|功耗|电价|运营成本|亮度法规|装柜|海运|防雷|浪涌|水损|宽电压/i.test(text)) return 'blue_ocean';
   if (/\bvms\b|variable message|ntcip|mutcd|en\s*12966|\bdooh\b|digital billboard|outdoor billboard|led billboard|highway|traffic sign|roadside|交通|情报板|诱导屏|户外广告牌|户外大屏/i.test(text)) return 'defend_lead';
-  if (/electricity|power consumption|operating cost|annual cost|\bkwh\b|watt|brightness regulation|luminance|night dimming|oaaa|ile plg|container|40hq|20gp|sea freight|shipping|packing|surge|lightning|water damage|waterproof|\bip6[5678]\b|solar|wide voltage|电费|用电|功耗|电价|亮度法规|装柜|海运|防雷|浪涌|水损|宽电压/i.test(text)) return 'blue_ocean';
   return 'component_selection';
 }
 
@@ -149,21 +149,22 @@ export type GlobalReceiptLinks = {
 export type CostBucket = { attemptCount: number; unverifiedAttempts: number; status: HonestCostStatus;
   byCurrency: Record<string, { actual: string; estimated: string; unspecified: string; total: string }> };
 type Tally = { attemptCount: number; unverifiedAttempts: number;
+  hasUnspecified: boolean; hasEstimate: boolean;
   amounts: Map<string, { actual: bigint; estimated: bigint; unspecified: bigint }> };
-function tally(): Tally { return { attemptCount: 0, unverifiedAttempts: 0, amounts: new Map() }; }
+function tally(): Tally { return { attemptCount: 0, unverifiedAttempts: 0, hasUnspecified: false, hasEstimate: false, amounts: new Map() }; }
 function countCost(bucket: Tally, a: GlobalReceiptAttemptInput, micros: bigint | null) {
   const count = a.attemptCount ?? 1;
   bucket.attemptCount += count;
   if (micros === null || !a.currency) { bucket.unverifiedAttempts += count; return; }
+  bucket.hasUnspecified ||= a.costBasis == null;
+  bucket.hasEstimate ||= a.costBasis === 'estimated';
   const amounts = bucket.amounts.get(a.currency) ?? { actual: 0n, estimated: 0n, unspecified: 0n };
   amounts[a.costBasis ?? 'unspecified'] += micros;
   bucket.amounts.set(a.currency, amounts);
 }
 function summarize(bucket: Tally): CostBucket {
-  const amounts = [...bucket.amounts.values()];
-  const status = !bucket.attemptCount ? 'none' : bucket.unverifiedAttempts ? 'unverified'
-    : amounts.some(a => a.estimated > 0n) ? 'includes_estimate'
-    : amounts.some(a => a.unspecified > 0n) ? 'unspecified_basis' : 'actual_only';
+  const status = !bucket.attemptCount ? 'none' : bucket.unverifiedAttempts > 0 ? 'unverified'
+    : bucket.hasUnspecified ? 'unspecified_basis' : bucket.hasEstimate ? 'includes_estimate' : 'actual_only';
   return { attemptCount: bucket.attemptCount, unverifiedAttempts: bucket.unverifiedAttempts, status,
     byCurrency: Object.fromEntries([...bucket.amounts].map(([currency, a]) => [currency, {
       actual: formatMicros(a.actual), estimated: formatMicros(a.estimated), unspecified: formatMicros(a.unspecified),
@@ -228,6 +229,7 @@ type SearchPanel<T> = { totalRows: number; latestPeriod: string | null; rows: T[
 export type DraftAudit = Pick<SeoGeoDraftAuditInput, 'draftId'|'taskId'|'version'|'status'|'updatedAt'|'titleEn'|'titleZh'>
   & ReturnType<typeof evaluateSeoGeoReadiness>;
 export type SeoGeoBoardResponse = {
+  baselineSeedPresent: boolean;
   demand: { recordCount: number; groupCount: number; roleCount: number; batchCount: number };
   questions: { totalQuestions: number; activeQuestions: number; boundExistingUrlCount: number; geoGapCount: number; byLane: Record<StrategicLaneKey, number> };
   recommendations: { pendingCount: number; weeklyLimit: number | null; lookbackDays: number | null; adoptedCount: number;
@@ -242,3 +244,4 @@ export type SeoGeoBoardResponse = {
   draftAudits: DraftAudit[]; receiptLedger: ReturnType<typeof summarizeGlobalStudioReceipts>;
 };
 export type SeedCounts = { inquiry: number; gsc: number; semrush: number; questions: number; recommendations: number; reused: number };
+export type WithdrawSeedCounts = { batches: number; questions: number; recommendations: number; settings: number };

@@ -1,9 +1,9 @@
 import {
   CHIPSHOW_STRATEGIC_LANES, chipshowPageOwnership, classifyChipshowLane, evaluateSeoGeoReadiness,
   signalCommand, summarizeGlobalStudioReceipts, type GlobalReceiptAttemptInput, type GscRow, type SearchBatch,
-  type SeedCounts, type SemrushRow, type SeoGeoBoardResponse, type SeoGeoDraftAuditInput, type SignalKind,
+  type SeedCounts, type SemrushRow, type SeoGeoBoardResponse, type SeoGeoDraftAuditInput, type SignalKind, type WithdrawSeedCounts,
 } from '@aihot/contracts/studio-seo-geo';
-import { audit } from '../audit.ts';
+import { audit, Conflict } from '../audit.ts';
 import { sql, type Tx } from '../db.ts';
 import { newUuid, sha256 } from '../lib/ids.ts';
 import { demandProfiles, DemandCsvError } from './studio-demand.ts';
@@ -15,6 +15,10 @@ type QuestionDoc = { question: string; question_en?: string; keywords: string[];
   active: boolean; existing_url: string; requires_first_party: boolean; content_type: string };
 type Question = { id: string; version: number; document: QuestionDoc };
 const weeklyKey = 'studio.recommendations.weekly_limit', daysKey = 'studio.recommendations.lookback_days';
+const baselineFingerprints = {
+  inquiry: sha256('chipshow-seo-geo-baseline-v2:inquiry'),
+  semrush: sha256('chipshow-seo-geo-baseline-v2:semrush'),
+};
 const signalKey = (s: Signal) => 'seo-geo-signal:' + sha256(`${s.kind}:${s.query.toLowerCase()}:${s.page}`).slice(0, 24);
 const questionTitle = (query: string) => `围绕“${query.slice(0, 420)}”，采购与工程落地前需要核对哪些条件与参数？`;
 const normalize = (text: string) => text.trim().toLowerCase();
@@ -123,12 +127,18 @@ async function receiptLedger(tx: Tx) {
   const draftRows = await tx<{id: string; task_id: string}[]>`SELECT id, task_id FROM studio_drafts`;
   const counts = new Map<string, number>();
   for (const d of draftRows) counts.set(d.task_id, (counts.get(d.task_id) ?? 0) + 1);
-  const tasks = await tx<{id: string; state: string}[]>`SELECT id, state FROM studio_tasks`;
+  const tasks = await tx<{id: string; state: string; card_id: string | null}[]>`
+    SELECT id, state, nullif(request#>>'{editorial_plan,card_id}', '') AS card_id FROM studio_tasks`;
   const recs = await tx<{id: string; task_id: string | null}[]>`SELECT id, task_id FROM studio_recommendations`;
+  const recommendations = new Map(recs.map(r => [r.id, {taskId: r.task_id, draftCount: counts.get(r.task_id ?? '') ?? 0}]));
+  for (const task of tasks) {
+    const card = task.card_id && recommendations.get(task.card_id);
+    if (card && task.id !== card.taskId) card.draftCount += counts.get(task.id) ?? 0;
+  }
   return summarizeGlobalStudioReceipts([...studio, ...pipeline], {
     draftIds: new Set(draftRows.map(d => d.id)),
     tasks: new Map(tasks.map(t => [t.id, {state: t.state, draftCount: counts.get(t.id) ?? 0}])),
-    recommendations: new Map(recs.map(r => [r.id, {taskId: r.task_id, draftCount: r.task_id ? counts.get(r.task_id) ?? 0 : 0}])),
+    recommendations,
   });
 }
 
@@ -153,6 +163,10 @@ export async function getSeoGeoCommandBoard(): Promise<SeoGeoBoardResponse> {
     const profiles = await demandProfiles(tx);
     const [batches] = await tx<{n:number}[]>`SELECT count(*)::int AS n FROM studio_import_batches WHERE kind='inquiry'`;
     const panels = await searchPanels(tx, await readQuestions(tx));
+    const [baseline] = await tx<{present: boolean}[]>`
+      SELECT EXISTS(SELECT 1 FROM studio_import_batches WHERE content_fingerprint IN ${tx(Object.values(baselineFingerprints))})
+        OR EXISTS(SELECT 1 FROM studio_questions WHERE id LIKE 'seo-geo-baseline:%')
+        OR EXISTS(SELECT 1 FROM studio_recommendations WHERE input_key LIKE 'seo-geo-baseline:%') AS present`;
     const { gscPanel, semrushPanel } = panels;
     const [rec] = await tx<Omit<SeoGeoBoardResponse['recommendations'],'adoptionRate'>[]>`
       SELECT count(*) FILTER (WHERE status IN ('pending','later'))::int AS "pendingCount",
@@ -184,7 +198,7 @@ export async function getSeoGeoCommandBoard(): Promise<SeoGeoBoardResponse> {
         importedBatches: semrushPanel.batches.length, importedRows: semrushPanel.totalRows},
     ];
     return { demand: {...profiles.totals, roleCount: new Set(profiles.groups.map(g => g.role).filter(r => r !== '未知')).size, batchCount: batches.n},
-      ...panels, recommendations: {...rec, adoptionRate: decided ? rec.adoptedCount / decided : null},
+      ...panels, baselineSeedPresent: baseline.present, recommendations: {...rec, adoptionRate: decided ? rec.adoptedCount / decided : null},
       drafts, social, connectors, draftAudits: await draftAudits(tx), receiptLedger: await receiptLedger(tx) };
   });
 }
@@ -207,9 +221,9 @@ function questionDocument(s: Signal, title = questionTitle(s.query)) {
     keywords_zh: zh, keywords_en: en, keywords: [...new Set([...zh, ...en, ...(keyword.length >= 2 ? [keyword] : [])])],
     content_type: tutorial ? 'tutorial' : 'explainer', requires_first_party: tutorial, active: true };
 }
-async function insertQuestion(tx: Tx, doc: ReturnType<typeof questionDocument>, actor: string) {
+async function insertQuestion(tx: Tx, doc: ReturnType<typeof questionDocument>, actor: string, id = 'question-' + newUuid()) {
   const [inserted] = await tx<Question[]>`INSERT INTO studio_questions(id, document, created_by, updated_by)
-    VALUES(${'question-' + newUuid()}, ${tx.json(doc)}, ${actor}, ${actor})
+    VALUES(${id}, ${tx.json(doc)}, ${actor}, ${actor})
     ON CONFLICT ((document->>'question')) DO NOTHING RETURNING id, version, document`;
   if (inserted) return { question: inserted, created: true };
   const [question] = await tx<Question[]>`SELECT id, version, document FROM studio_questions WHERE document->>'question'=${doc.question}`;
@@ -254,7 +268,13 @@ export async function createSignalRecommendationCard(input: unknown, actor: stri
   const {signal_id} = signalCommand.parse(input);
   return sql.begin(async tx => {
     const {signal, question} = await promote(tx, signal_id, actor);
-    const card = await insertCard(tx, signal, question, actor, signalKey(signal));
+    const key = signalKey(signal);
+    if (question.id === 'seo-geo-baseline:' + key) {
+      const [seeded] = await tx<{recommendation_id:string; question_id:string; action:CardAction}[]>`
+        SELECT id AS recommendation_id, question_id, document->>'action' AS action FROM studio_recommendations WHERE input_key=${question.id}`;
+      if (seeded) return {...seeded, created:false};
+    }
+    const card = await insertCard(tx, signal, question, actor, key);
     if (card.created) await audit(actor, 'studio.seo_geo.create_card', 'studio-recommendation:' + card.recommendation_id,
       null, null, {signal_id, question_id: card.question_id, action: card.action}, {db: tx});
     return card;
@@ -262,26 +282,29 @@ export async function createSignalRecommendationCard(input: unknown, actor: stri
 }
 
 const sample = '[基线样本 2026-10/11]';
-function baselineSignals(): {gsc: Signal[]; semrush: Signal[]} {
-  const own = 'https://www.chipshow.com/', example = 'https://example.org/';
-  const page = (host: string, query: string) => host + query.replaceAll(' ', '-') + '/';
-  const observed: [string, number, number, number][] = [
-    ['variable message sign', 4.2, 1400, 12], ['led billboard cost', 5.1, 830, 41],
-    ['front service outdoor led display', 8.4, 730, 18], ['outdoor led sign power consumption', 11.6, 650, 9],
-    ['digital billboard maintenance checklist', 14.3, 320, 7], ['stadium perimeter led display', 17.8, 240, 4],
+const snapshot = '[Semrush 调研快照 2026-10-17]';
+function baselineTopics() {
+  const own = 'https://www.chipshow.com/', competitor = 'https://example.org/';
+  const rows: [string, string, number, number | null, string, boolean][] = [
+    ['digital billboard annual operating costs breakdown', own, 31, 720, '户外广告牌怎样按功耗和电价拆分年度运营成本？', true],
+    ['led billboard cost', own, 5, null, '户外广告牌采购报价应包含哪些项目？', false],
+    ['variable message sign', own, 4, 320, '交通 VMS 要核对哪些显示与验收条件？', false],
+    ['novastar vx1000 manual', competitor, 1, null, 'NovaStar VX1000 实机调试怎样复现配置步骤？', true],
+    ['led screen water damage', competitor, 9, 880, '户外显示屏出现水损时要核对哪些防护条件？', false],
+    ['cob led display', competitor, 17, 260, 'COB 封装怎样匹配观看距离和检修条件？', false],
   ];
-  const estimates: [string, string, number, number][] = [
-    ['novastar vx1000 manual',example,4,320], ['viplex express configuration',example,7,140],
-    ['digital billboard annual operating costs breakdown',own,16,90], ['outdoor led sign brightness regulation',example,6,110],
-    ['led display 40hq container loading',example,5,70], ['led screen water damage protection',example,8,90],
-    ['cob vs mip led display',example,3,260], ['highway variable message sign ntcip',own,12,140],
-  ];
-  return {
-    gsc: observed.map(([query,position,impressions,clicks]) => ({kind:'gsc',query,page:page(own,query),position,impressions,clicks,volume:null,period:'2026-10 ' + sample})),
-    semrush: estimates.map(([query,host,position,volume]) => ({kind:'semrush',query,page:page(host,query),position,volume,impressions:null,clicks:null,period:'2026-10-17 US ' + sample})),
-  };
+  return rows.map(([query, host, position, volume, title, needsCard]) => {
+    const slug = query.replaceAll(' ', '-');
+    const signal: Signal = {kind:'semrush', query, page:host + slug + '/', position, volume,
+      impressions:null, clicks:null, period:'2026-10-17 US ' + snapshot};
+    return {signal, title:snapshot + ' ' + title, key:'seo-geo-baseline:' + signalKey(signal), needsCard};
+  });
 }
+
 export async function seedChipshowSeoGeoBaseline(actor: string): Promise<SeedCounts> {
+  if (process.env.NODE_ENV === 'production') {
+    throw Object.assign(new Conflict('生产环境禁止载入空库演练样本。'), {statusCode: 409});
+  }
   const inquiry = parseDemandCsv([demandCsvFields.join(','), ...[
     ['北美',roles[0],'户外招牌','前维护','安装前要预留多大检修空间？'],
     ['欧洲',roles[3],'交通 VMS','合规','诱导屏验收要核对哪些标准？'],
@@ -290,41 +313,62 @@ export async function seedChipshowSeoGeoBaseline(actor: string): Promise<SeedCou
     ['北美',roles[2],'户外招牌','电费','怎样按亮灯时段试算电费？'],
     ['欧洲',roles[2],'户外 DOOH','夜间亮度','怎样核对夜间调光条件？'],
   ].map(([region,role,scenario,tag,q]) =>
-    ['2026-W44',region,'网站',role,'LED 显示屏 ' + sample,scenario,tag,q + '（基线样本 2026-10/11）','未知'].join(','))].join('\n'));
+    ['2026-W44',region,'未知',role,'LED 显示屏 ' + sample,scenario,tag,sample + ' ' + q,'未知'].join(','))].join('\n'));
   if (!inquiry.ok) throw new DemandCsvError(inquiry.errors);
-  const {gsc, semrush} = baselineSignals();
+  const topics = baselineTopics();
   return sql.begin(async tx => {
+    // Serialize the empty check with other seeds and writes to the three planning tables.
+    await tx`LOCK TABLE studio_search_signals, studio_questions, studio_recommendations IN SHARE ROW EXCLUSIVE MODE`;
+    const [db] = await tx<{occupied: boolean}[]>`
+      SELECT EXISTS(SELECT 1 FROM studio_search_signals) OR EXISTS(SELECT 1 FROM studio_questions)
+        OR EXISTS(SELECT 1 FROM studio_recommendations) AS occupied`;
+    if (db.occupied) {
+      throw Object.assign(new Conflict('仅允许在空库状态下演练载入基线样本；若已载入演练样本请先一键撤回，或直接导入真实 CSV。'), {statusCode: 409});
+    }
     const counts: SeedCounts = {inquiry:0, gsc:0, semrush:0, questions:0, recommendations:0, reused:0};
-    for (const kind of ['inquiry','gsc','semrush'] as const) {
-      const records = {inquiry: inquiry.records, gsc, semrush}[kind];
+    for (const kind of ['inquiry','semrush'] as const) {
+      const records = kind === 'inquiry' ? inquiry.records : topics.map(t => t.signal);
       const id = 'studio-import-' + newUuid();
-      const batch = await tx`INSERT INTO studio_import_batches(id,kind,row_count,created_by,content_fingerprint)
-        VALUES(${id},${kind},${records.length},${actor},${sha256('chipshow-seo-geo-baseline-v1:' + kind)})
-        ON CONFLICT (kind,content_fingerprint) WHERE content_fingerprint IS NOT NULL DO NOTHING RETURNING id`;
-      if (!batch.length) { counts.reused += records.length; continue; }
+      await tx`INSERT INTO studio_import_batches(id,kind,row_count,created_by,content_fingerprint)
+        VALUES(${id},${kind},${records.length},${actor},${baselineFingerprints[kind]})`;
       const rows = records.map(record => ({id: kind + '-' + newUuid(), batch_id: id, record: tx.json(record)}));
       if (kind === 'inquiry') await tx`INSERT INTO studio_demand_signals ${tx(rows, 'id','batch_id','record')}`;
       else await tx`INSERT INTO studio_search_signals ${tx(rows, 'id','batch_id','record')}`;
       counts[kind] = rows.length;
     }
-    const topics: [Signal, string, boolean][] = [
-      [gsc[0], '交通 VMS 要核对哪些显示与验收条件？', false],
-      [gsc[3], '户外招牌运营方怎样按功耗试算电费？', true],
-      [gsc[4], '户外广告牌巡检要记录哪些维护参数？', false],
-      [semrush[0], 'NovaStar VX1000 实机调试怎样复现配置步骤？', true],
-      [semrush[4], '40HQ 装柜时怎样核对箱体与包装尺寸？', false],
-      [semrush[6], 'COB 与 MiP 封装怎样匹配观看距离？', false],
-    ];
-    for (const [signal, title, needsCard] of topics) {
-      const inserted = await insertQuestion(tx, questionDocument(signal, sample + ' ' + title), actor);
-      if (inserted.created) counts.questions++; else counts.reused++;
+    for (const {signal, title, key, needsCard} of topics) {
+      const {question} = await insertQuestion(tx, questionDocument(signal, title), actor, key);
+      counts.questions++;
       if (needsCard) {
-        const result = await insertCard(tx, signal, inserted.question, actor, signalKey(signal));
-        if (result.created) counts.recommendations++; else counts.reused++;
+        await insertCard(tx, signal, question, actor, key);
+        counts.recommendations++;
       }
     }
-    await tx`INSERT INTO settings(key,value,updated_by) VALUES(${weeklyKey},'8',${actor}),(${daysKey},'30',${actor}) ON CONFLICT (key) DO NOTHING`;
+    await tx`INSERT INTO settings(key,value,updated_by) VALUES(${weeklyKey},'8','seo-geo-baseline'),(${daysKey},'30','seo-geo-baseline')
+      ON CONFLICT (key) DO NOTHING`;
     await audit(actor, 'studio.seo_geo.seed_baseline', 'studio-seo-geo:baseline', null, null, counts, {db: tx});
+    return counts;
+  });
+}
+
+export async function withdrawChipshowSeoGeoBaseline(actor: string): Promise<WithdrawSeedCounts> {
+  return sql.begin(async tx => {
+    await tx`LOCK TABLE studio_search_signals, studio_questions, studio_recommendations IN SHARE ROW EXCLUSIVE MODE`;
+    const cards = await tx`DELETE FROM studio_recommendations r WHERE r.input_key LIKE 'seo-geo-baseline:%'
+      AND r.status IN ('pending','later') AND r.task_id IS NULL
+      AND NOT EXISTS(SELECT 1 FROM studio_tasks t WHERE t.request#>>'{editorial_plan,card_id}' = r.id)`;
+    const [used] = await tx<{in_use: boolean}[]>`SELECT
+      EXISTS(SELECT 1 FROM studio_recommendations WHERE input_key LIKE 'seo-geo-baseline:%' OR question_id LIKE 'seo-geo-baseline:%')
+      OR EXISTS(SELECT 1 FROM studio_questions WHERE id LIKE 'seo-geo-baseline:%' AND version > 1) AS in_use`;
+    if (used.in_use) {
+      throw Object.assign(new Conflict('基线问题或选题卡已被编辑、处理或关联，无法整批撤回。'), {statusCode: 409});
+    }
+    const questions = await tx`DELETE FROM studio_questions WHERE id LIKE 'seo-geo-baseline:%'`;
+    const batches = await tx`DELETE FROM studio_import_batches WHERE content_fingerprint IN ${tx(Object.values(baselineFingerprints))}`;
+    const settings = await tx`DELETE FROM settings WHERE updated_by='seo-geo-baseline'
+      AND ((key=${weeklyKey} AND value='8') OR (key=${daysKey} AND value='30'))`;
+    const counts = {batches: batches.count, questions: questions.count, recommendations: cards.count, settings: settings.count};
+    await audit(actor, 'studio.seo_geo.withdraw_baseline', 'studio-seo-geo:baseline', null, null, counts, {db: tx});
     return counts;
   });
 }
