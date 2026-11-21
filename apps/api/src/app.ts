@@ -10,6 +10,7 @@ import { registerOg } from "./routes/og.ts";
 import { registerAdminAuth } from "./routes/admin-auth.ts";
 import { registerAdmin } from "./routes/admin.ts";
 import { registerAdminStudio } from "./routes/admin-studio.ts";
+import { registerAdminStudioSeoGeo } from "./routes/admin-studio-seo-geo.ts";
 import { registerAdminChannels } from "./routes/admin-channels.ts";
 import { registerIngest } from "./routes/ingest.ts";
 import { registerV1, registerV1Fallbacks } from "./routes/v1.ts";
@@ -96,6 +97,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   registerAdminAuth(app);
   registerAdmin(app);
   registerAdminStudio(app);
+  registerAdminStudioSeoGeo(app);
   registerAdminChannels(app);
   registerIngest(app);
   registerV1(app);

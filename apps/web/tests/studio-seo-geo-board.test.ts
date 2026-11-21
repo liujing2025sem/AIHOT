@@ -1,0 +1,148 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { chromium, expect } from '@playwright/test';
+import { CHIPSHOW_STRATEGIC_LANES, evaluateSeoGeoReadiness, summarizeGlobalStudioReceipts, type GscRow, type SeoGeoBoardResponse } from '@aihot/contracts/studio-seo-geo';
+import { fakeApi, startWebServer, visit } from './web-server.ts';
+
+async function launchBrowser() {
+  try { return await chromium.launch(); }
+  catch { return await chromium.launch({ channel: 'msedge' }); }
+}
+
+const base = '/api/admin/studio/seo-geo', path = '/admin/studio/seo-geo';
+function fixture(): SeoGeoBoardResponse {
+  const draft = {draftId:'cabinet',taskId:'task',version:2,status:'in_review' as const,updatedAt:'2026-11-01T10:00:00Z',
+    titleEn:'Cabinet service guide',titleZh:'机柜检修指南',metaDescriptionEn:'Check the clearance specified on the installation drawing.',bodyEn:'Check the specified clearance.',
+    keywordHypothesis:'cabinet',sourceUrl:'https://example.org/guide',sourcePublishedAt:null,evidence:[],figures:[]};
+  const ledger = summarizeGlobalStudioReceipts([{receiptId:1,attempt:1,subject:'studio-task:blocked',purpose:'studio_generate',service:'fixture',
+    model:null,status:'failed',cost:null,currency:null,costBasis:null}],{draftIds:new Set(),tasks:new Map([['blocked',{state:'blocked',draftCount:0}]]),recommendations:new Map()});
+  return {
+    demand:{recordCount:0,groupCount:0,roleCount:0,batchCount:0}, questions:{totalQuestions:0,activeQuestions:0,boundExistingUrlCount:0,geoGapCount:0,
+      byLane:{defend_lead:0,direct_tutorial:0,blue_ocean:0,component_selection:0}},
+    recommendations:{pendingCount:0,weeklyLimit:null,lookbackDays:null,adoptedCount:0,rejectedCount:0,adoptionRate:null,updateOpportunityCount:0,updatesCompletedCount:0,manualTotalCount:0},
+    drafts:{totalCount:1,draftCount:0,inReviewCount:1,approvedCount:0,wordpressShadowDeliveredCount:0},
+    social:{totalCount:0,linkedinCount:0,facebookCount:0,approvedCount:0,enCount:0,zhCount:0},
+    connectors: [{id:'gsc_api',label:'Google Search Console API'}, {id:'ga4_api',label:'GA4'},{id:'bing_api',label:'Bing Webmaster API'}].map(c => ({
+      ...c,state:'pending_auth',badgeText:'待鉴权（当前使用 CSV 快照导入）',importedBatches:0,importedRows:0,
+    })) as SeoGeoBoardResponse['connectors'],
+    gscPanel:{totalRows:0,latestPeriod:null,strikingDistanceCount:0,lowCtrHighImpressionCount:0,rows:[],batches:[]},
+    semrushPanel:{totalRows:0,latestPeriod:null,competitorGapCount:0,rows:[],batches:[],lanes:CHIPSHOW_STRATEGIC_LANES.map(l =>
+      ({...l,ownSignalCount:0,competitorGapCount:0,totalQuestionCount:0,blankGapQuestionCount:0}))},
+    draftAudits:[{...draft,...evaluateSeoGeoReadiness(draft)}],receiptLedger:ledger,
+  };
+}
+for (const viewport of [{width:1440,height:900},{width:390,height:844}]) test('operator actions and snapshot boundaries at '+viewport.width, async () => {
+  const board = fixture(), writes: {method:string;path:string;input:unknown}[] = [];
+  const gsc: GscRow = {id:'gsc-1',query:'variable message sign',page:'https://www.chipshow.com/vms',position:4.2,period:null,
+    ownership:'own',lane:'defend_lead',matchedQuestionId:null,matchedRecommendationId:null,impressions:1400,clicks:12,
+    ctr:12/1400,lowCtrHighImpression:true,opportunityKind:'striking_distance'};
+  const api = fakeApi(async (url, res, req) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      let raw = '';
+      for await (const chunk of req) raw += chunk;
+      writes.push({method:req.method!,path:url.pathname,input:raw ? JSON.parse(raw) : null});
+    }
+    if (url.pathname === '/api/admin/me') return {name:'Operator',csrf:'fixture',dev:false};
+    if (url.pathname === '/api/admin/studio/pitches' || url.pathname === '/api/admin/studio/questions') return {rows:[]};
+    if (url.pathname === base) return board;
+    if (url.pathname === base+'/seed-baseline') {
+      Object.assign(board.gscPanel,{rows:[gsc],totalRows:1,strikingDistanceCount:1,lowCtrHighImpressionCount:1});
+      Object.assign(board.semrushPanel,{rows:[{id:'sem-1',query:'NovaStar tutorial',page:'https://example.org/manual',position:7,period:null,ownership:'competitor',
+        lane:'direct_tutorial',matchedQuestionId:null,matchedRecommendationId:null,volume:70,competitorGap:true}],totalRows:1,competitorGapCount:1});
+      return {inquiry:0,gsc:1,semrush:1,questions:0,recommendations:0,reused:0};
+    }
+    if (url.pathname === base+'/promote-signal') {
+      if ((writes.at(-1)?.input as {signal_id:string}).signal_id === 'sem-1')
+        return {question_id:'question-tutorial',version:1,created:true};
+      gsc.matchedQuestionId = 'question-1'; return {question_id:'question-1',version:1,created:true};
+    }
+    if (url.pathname === base+'/create-upgrade-card') {
+      gsc.matchedRecommendationId = 'recommendation-1'; return {question_id:'question-1',recommendation_id:'recommendation-1',action:'update_page',created:true};
+    }
+    if (url.pathname === '/api/admin/studio/search-signals/import') {
+      board.gscPanel.batches.push({id:'new-batch',kind:'gsc',row_count:1,created_at:'2026-10-01T12:00:00Z'});
+      return {id:'new-batch',kind:'gsc',row_count:1};
+    }
+    if (url.pathname.endsWith('/batches/new-batch')) { board.gscPanel.batches = []; return {withdrawn:true}; }
+    if (url.pathname.startsWith(base+'/')) { res.statusCode=400; return {detail:'Unexpected action'}; }
+  });
+  const web = await startWebServer(api);
+  let browser;
+  try {
+    browser = await launchBrowser();
+    const page = await browser.newPage({viewport});
+    const errors:string[] = [];
+    page.on('pageerror', e => errors.push(e.message));
+    const html = await (await fetch(web.origin+path)).text();
+    assert.match(html,/SEO 与 GEO 增长作战台/);
+    await visit(page,web.origin+path);
+    await expect(page).toHaveTitle('SEO 与 GEO 增长作战台 · Chipshow Studio');
+    await expect(page.getByRole('heading',{name:'SEO 与 GEO 增长作战台',exact:true})).toBeVisible();
+    for (const name of ['脱敏需求线索','GEO 买家问题地图','周度选题推荐卡','英文采编稿','海外社媒派生'])
+      await expect(page.getByRole('heading',{name:new RegExp(name)})).toBeVisible();
+    await expect(page.getByText('待鉴权（当前使用 CSV 快照导入）',{exact:true})).toHaveCount(3);
+    const observed = page.locator('section').filter({has:page.getByText('GSC 实测查询 · 独立口径',{exact:true})});
+    const estimates = page.locator('section').filter({has:page.getByText('Semrush 地区快照估算 · 严禁与 GSC 实测相加',{exact:true})});
+    await expect(observed.getByText(/最新数据期 UNKNOWN/)).toBeVisible();
+    await expect(estimates.getByText(/最新数据期 UNKNOWN/)).toBeVisible();
+    assert.deepEqual(writes,[]);
+    await page.getByRole('button',{name:'载入 Chipshow 调研基线样本（空库演练）'}).click();
+    await expect(page.getByText(/基线载入完成/)).toBeVisible();
+    await expect(observed.getByText(gsc.query)).toBeVisible();
+    await expect(observed.getByText('NovaStar tutorial')).toHaveCount(0);
+    await expect(estimates.getByText(gsc.query)).toHaveCount(0);
+    await estimates.getByRole('button',{name:/抢占蓝海/}).click();
+    await expect(estimates.getByText('NovaStar tutorial')).toHaveCount(0);
+    await estimates.getByRole('button',{name:'全部赛道'}).click();
+    await expect(estimates.getByText('NovaStar tutorial')).toBeVisible();
+    await observed.getByRole('button',{name:'高展示低点击',exact:true}).click();
+    await observed.getByRole('button',{name:'转入买家问题地图'}).click();
+    await expect(observed.getByRole('link',{name:'已入问题地图 ✓'})).toBeVisible();
+    await expect(observed.getByRole('link',{name:'去命题备料'})).toHaveAttribute('href','/admin/studio/pitch?question_id=question-1');
+    await observed.getByRole('button',{name:'发起旧页升级选题卡'}).click();
+    await expect(observed.getByRole('link',{name:'查看选题卡 →'})).toHaveAttribute('href',/planning#recommendation-recommendation-1/);
+    assert.deepEqual(writes.slice(0,3),[
+      {method:'POST',path:base+'/seed-baseline',input:null},{method:'POST',path:base+'/promote-signal',input:{signal_id:'gsc-1'}},
+      {method:'POST',path:base+'/create-upgrade-card',input:{signal_id:'gsc-1'}},
+    ]);
+    await observed.locator('summary').click();
+    const csv = 'query,page,impressions,clicks,position,period\nvms,https://chipshow.com,100,2,4,';
+    await observed.getByRole('textbox').fill(csv);
+    await observed.getByRole('button',{name:'检查并导入 GSC CSV'}).click();
+    await observed.getByRole('button',{name:'撤回本批'}).click();
+    await expect(observed.getByRole('button',{name:'撤回本批'})).toHaveCount(0);
+    assert.deepEqual(writes.slice(3),[
+      {method:'POST',path:'/api/admin/studio/search-signals/import',input:{kind:'gsc',csv}},
+      {method:'DELETE',path:'/api/admin/studio/search-signals/batches/new-batch',input:null},
+    ]);
+    await expect(page.getByText('技术SEO 0/20',{exact:true})).toBeVisible();
+    await page.context().grantPermissions(['clipboard-read','clipboard-write'],{origin:web.origin});
+    await page.getByRole('button',{name:'复制 JSON-LD'}).click();
+    await expect(page.getByText('已复制 JSON-LD ✓',{exact:true})).toBeVisible();
+    assert.equal(JSON.parse(await page.evaluate(() => navigator.clipboard.readText()))['@type'],'TechArticle');
+    await page.getByText('展开 JSON-LD 与逐项诊断',{exact:true}).click();
+    await expect(page.locator('pre')).toContainText('TechArticle');
+    await page.getByText(/展开孤儿回执明细/).click();
+    await expect(page.getByText(/studio-task:blocked/)).toBeVisible();
+    assert.doesNotMatch(await page.locator('body').innerText(),/已核对|单篇成本|本稿费用/);
+    const palette = new Set<string>();
+    for (const theme of ['light','dark']) {
+      await page.evaluate(t => document.documentElement.dataset.theme=t, theme);
+      palette.add(await observed.evaluate(el => getComputedStyle(el).backgroundColor));
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),theme+' page overflow');
+      const contrast = await observed.getByRole('button',{name:'高展示低点击',exact:true}).evaluate(el => {
+        const luminance = (color:string) => color.match(/[\d.]+/g)!.slice(0,3).map(Number).map(v => {
+          const c = v/255; return c <= 0.04045 ? c/12.92 : ((c+0.055)/1.055)**2.4;
+        }).reduce((sum,c,i) => sum+c*[0.2126,0.7152,0.0722][i],0);
+        const style=getComputedStyle(el),fg=luminance(style.color),bg=luminance(style.backgroundColor);
+        return (Math.max(fg,bg)+0.05)/(Math.min(fg,bg)+0.05);
+      });
+      assert.ok(contrast>=12,theme+' filter contrast '+contrast);
+    }
+    assert.equal(palette.size,2,'the board inherits a distinct dark palette');
+    await estimates.getByRole('button',{name:'去命题备料'}).click();
+    await page.waitForURL('**/admin/studio/pitch?question_id=question-tutorial');
+    assert.deepEqual(writes.at(-1),{method:'POST',path:base+'/promote-signal',input:{signal_id:'sem-1'}});
+    assert.deepEqual(errors,[]);
+  } finally { await browser?.close(); await web.stop(); }
+});
