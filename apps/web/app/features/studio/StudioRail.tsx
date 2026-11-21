@@ -1,9 +1,10 @@
 import { IntentLink } from "../../components/ui/IntentLink";
 import { AsideCard } from "../../components/ui/Page";
-import { IconChevronRight, IconDoc, IconPlug, IconList } from "../../components/icons";
+import { IconBolt, IconChevronRight, IconDoc, IconPlug, IconList } from "../../components/icons";
 
 const entries = [
   { to: "/admin/workbench", title: "工作台", note: "继续处理稿件与交付", icon: IconDoc },
+  { to: "/admin/studio/seo-geo", title: "SEO 与 GEO 作战台", note: "GSC 冲刺词、赛道缺口与 GEO 预检", icon: IconBolt },
   { to: "/admin/studio?tab=materials", title: "新闻材料", note: "挑选和核对新闻材料", icon: IconDoc },
   { to: "/admin/channels", title: "模型连接", note: "配置采编使用的模型与接口", icon: IconPlug },
   { to: "/admin/sources", title: "信源与采集", note: "维护来源、采集方式与启用状态", icon: IconList },

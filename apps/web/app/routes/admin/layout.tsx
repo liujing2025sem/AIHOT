@@ -50,6 +50,7 @@ export default function AdminLayout({ loaderData }: Route.ComponentProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
   useEffect(() => { setMobileOpen(false); }, [location.pathname, location.search]);
   const advanced: WorkbenchNavEntry[] = [
+    { to: '/admin/studio/seo-geo', label: 'SEO 与 GEO 增长作战台', icon: 'ideas' },
     { to: '/admin/studio/pitch', label: '买家问题', icon: 'guide' },
     { to: '/admin/studio/published', label: '上线后抽查', icon: 'published' },
     { to: '/admin/studio/planning', label: '选题与旧页升级', icon: 'ideas' },

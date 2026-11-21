@@ -20,6 +20,7 @@ const fixtureMaterials = [
 ].map(item => ({ url: 'https://maker.example.test/' + item.id, source_name: 'Synthetic manufacturer', published_at: '2026-11-08T08:00:00Z', publication_time: '2026-11-08', discovered_at: '2026-11-08T08:00:00Z', body_status: item.id === 'source-missing' ? 'missing' : 'ok', body_length: item.id === 'source-missing' ? 0 : 500, last_extraction: null, ...item }));
 const api = fakeApi((url, _res, req) => {
   if (req.method !== 'GET' && url.pathname !== '/api/site/track') writes.push(url.pathname);
+  if (url.pathname === '/api/site/timeline') return { filters: { channel: 'all', category: null, tag: null }, cards: [], nextCursor: null, hot: null, dayCounts: {} };
   if (url.pathname === '/api/admin/me') return { name: 'Synthetic editor', csrf: 'fixture', dev: false };
   if (url.pathname === '/api/admin/nav-counts') return {};
   if (url.pathname === '/api/admin/studio/briefs/inspection') {
@@ -45,7 +46,22 @@ test('original workbench home resumes API drafts and exposes original tools with
   for (const text of ['尺寸指南测试稿', '买家如何核对箱体尺寸？', '新闻材料', '选题与旧页升级', '处理进度', '改写社媒稿', '内容诊断', '模型连接']) assert.ok(html.includes(text), text);
   assert.match(html, /href="\/admin\/studio\/drafts\/draft-fixture"/);
   assert.match(html, /href="\/admin\/studio\/pitch\?id=pitch-fixture"/);
+  assert.match(html, /href="\/admin\/studio\/seo-geo"[^>]*>SEO 与 GEO 增长作战台<\/a>/);
+  const links = html.match(/<a\b[^>]*>[\s\S]*?<\/a>/g) ?? [];
+  const boardTool = links.find(link => link.includes('<strong>SEO 与 GEO 增长作战台</strong>'));
+  assert.match(boardTool ?? '', /href="\/admin\/studio\/seo-geo"/);
   assert.deepEqual(writes, []);
+});
+
+test('site sidebar and both Studio rails link to the SEO and GEO board in SSR', async () => {
+  const response = await fetch(web.origin + '/');
+  assert.equal(response.status, 200);
+  const navs = (await response.text()).match(/<nav\b[^>]*>[\s\S]*?<\/nav>/g) ?? [];
+  for (const label of ['主导航', '采编与管理', '采编设置']) {
+    const nav = navs.find(markup => markup.includes(`aria-label="${label}"`));
+    assert.ok(nav, label);
+    assert.match(nav, /href="\/admin\/studio\/seo-geo"/, label);
+  }
 });
 
 before(async () => { web = await startWebServer(api); });

@@ -33,6 +33,7 @@ const SECTIONS: Array<{ title: string; items: NavItem[] }> = [
     title: "工作台",
     items: [
       { to: "/admin/workbench", label: "工作台", icon: IconDoc },
+      { to: "/admin/studio/seo-geo", label: "SEO 与 GEO 作战台", icon: IconBolt },
       { to: "/admin/channels", label: "模型连接", icon: IconPlug },
       { to: "/admin/sources", label: "信源与采集", icon: IconList },
       { to: "/more", label: "阅读设置", icon: IconUser },
