@@ -173,14 +173,14 @@ function BriefFields({ output, setOutput, url, setUrl, links, setLinks, disabled
 }
 
 function History({ rows, activeId }: { rows: PitchRow[]; activeId?: string }) {
-  return <Card title="已保存的选题">
+  return <Card title="已保存的买家问题">
     {rows.length ? <ul className="max-h-80 divide-y divide-line overflow-y-auto">
       {rows.map(row => <li key={row.id} className="flex min-w-0 flex-wrap items-start gap-2 py-2 first:pt-0 last:pb-0">
         <Link to={pitchLink(row.id)} aria-current={activeId === row.id ? 'page' : undefined}
           className="min-w-24 flex-1 break-words text-sm text-accent aria-[current=page]:font-semibold">{row.title}</Link>
         <Badge tone={row.status === 'insufficient' || row.status === 'failed' ? 'warn' : 'muted'}>{statusLabels[row.status]}</Badge>
       </li>)}
-    </ul> : <p className={muted}>保存的选题会显示在这里。</p>}
+    </ul> : <p className={muted}>保存的买家问题会显示在这里。</p>}
   </Card>;
 }
 
@@ -818,7 +818,7 @@ function PitchWork({ pitch }: { pitch: Pitch }) {
   </div>;
 
   if (preparing) return <Card title="正在准备资料与大纲" right={<Badge tone="accent">查找资料中</Badge>}>
-    <p role="status" className={muted}>正在查找素材、对照已有页面并拟定大纲。可以离开，回来后从已保存的选题继续。</p>
+    <p role="status" className={muted}>正在查找素材、对照已有页面并拟定大纲。可以离开，回来后从已保存的买家问题继续。</p>
     {prep?.started_at && <p className="mt-2 text-xs text-ink-3">开始时间：<Time at={prep.started_at} /></p>}
     <Button className="mt-3" disabled={state !== 'idle'} onClick={() => void revalidate()}>刷新状态</Button>
   </Card>;
@@ -855,7 +855,7 @@ function PitchWork({ pitch }: { pitch: Pitch }) {
 export default function StudioPitch({ loaderData }: Route.ComponentProps) {
   const { history, pitch, question, questionId } = loaderData;
   return <AdminPage title="买家问题" subtitle="写下问题，确认方向后生成英文稿。"
-    actions={<><ButtonLink to={desk} tone="ghost">新选题</ButtonLink><Link to="/admin/workbench" className="inline-flex min-h-12 items-center text-sm font-medium text-accent">返回工作台</Link></>}>
+    actions={<><ButtonLink to={desk} tone="ghost">新买家问题</ButtonLink><Link to="/admin/workbench" className="inline-flex min-h-12 items-center text-sm font-medium text-accent">返回工作台</Link></>}>
     <ArticleWorkflow current="direction" directionTo={pitch ? pitchLink(pitch.id) : desk} draftId={pitch?.prep?.v2?.assembled?.draft_id ?? undefined} />
     {pitch ? <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,2.4fr)] lg:items-start">
       <aside className="contents lg:block lg:space-y-4">

@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback, type Ref } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { ExternalLink, FileCheck2, FileText, History, Link2, LocateFixed, MessageSquareText, Save, ShieldAlert } from 'lucide-react';
 import { CATEGORIES } from '@aihot/industry/taxonomy';
+import type { StudioDeliverablesSummary, StudioLedgerSummary } from '@aihot/contracts/studio-ledger';
 import type { Route } from './+types/studio-draft';
 import { adminGet } from '../../lib/admin.server';
 import { scrollBehavior } from '../../lib/motion';
@@ -81,6 +82,8 @@ type UpgradeContext = {
   changes: { operation: string; paragraph: string; reason: string; original_text?: string | null; replacement_text?: string | null }[];
 };
 type Detail = {
+  deliverables?: StudioDeliverablesSummary;
+  ledger?: StudioLedgerSummary;
   body_html: string;
   delivery?: DeliveryCapability;
   pitch_id?: string | null;
@@ -124,6 +127,27 @@ function DraftWorkspace({ row }: { row: Detail }) {
     if (before.id === row.id && before.stage !== stage) stageHeading.current?.focus();
   }, [row.id, stage]);
   return <Editor key={row.version} row={row} stage={stage} stageHeadingRef={stageHeading} note={note} setNote={setNote} />;
+}
+
+const coverStateLabels = { adopted_confirmed: '已采用，已确认', adopted_unconfirmed: '已采用，待确认', none_confirmed: '无封面，已确认', none_unconfirmed: '无封面，待确认' };
+const wordpressLabels = { synced_current: '当前版本已送达', synced_stale: '已送达旧版', pending_recovery: '等待读回核对', mismatch: '读回内容不一致', blocked: '送达受阻', not_sent: '尚无已核对送达记录' };
+const bundleLabels = { ready: '已确认', needs_approval: '待批准正文', needs_confirmation: '待确认成品' };
+const costLabels = { none: '无外部计费调用', unverified: '待核实', verified: '已核对' };
+function LedgerRows({ ledger }: { ledger: StudioLedgerSummary }) {
+  const { units, cost, timing } = ledger;
+  return <>
+    <h3 className="mb-2 mt-4 font-semibold">产出与采用计量</h3>
+    <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
+      <dt>文章</dt><dd>生成 {units.articles.generated} 篇，采用 {units.articles.adopted} 篇，送达 WordPress {units.articles.deliveredWordpress} 篇</dd>
+      <dt>交付包确认</dt><dd>{units.bundles.confirmedCount} 次，重复确认请求 {units.bundles.duplicateConfirmRequests} 次</dd>
+      <dt>封面候选 / 采用</dt><dd>{units.images.candidateCovers} 张 / {units.images.adoptedCovers} 张</dd>
+      <dt>调用费用状态</dt><dd>{costLabels[cost.status]}{cost.unverifiedAttempts > 0 && `（${cost.unverifiedAttempts} 次待核实）`}
+        {Object.entries(cost.byCurrency).map(([currency, amounts]) => <p key={currency}>{currency} {amounts.total}（已记录金额，实计 {amounts.actual}，估算 {amounts.estimated}）</p>)}</dd>
+      <dt>总历时</dt><dd>{timing.wallClockMs / 1000} 秒</dd>
+      <dt>后台等待</dt><dd>{timing.backgroundWaitMs / 1000} 秒</dd>
+      <dt>人工记录</dt><dd>{timing.operatorReviewMinutes === null ? '待核实' : timing.operatorReviewMinutes + ' 分钟'}{timing.parallelOverlap && '（与后台等待有重叠）'}{timing.specialistReviewRecorded && ' · 已记录工程师审阅'}</dd>
+    </dl>
+  </>;
 }
 
 function editableDocument(document: Document) {
@@ -311,6 +335,7 @@ function Editor({ row, stage, stageHeadingRef, note, setNote }: { row: Detail; s
   const draftEndpoint = '/api/admin/studio/drafts/' + row.id;
   const reviewEndpoint = draftEndpoint + '/review';
   const revision = useDraftRevision(reviewEndpoint, row.version, row.revision_request, run);
+  const englishDirty = d.title_en !== row.document.title_en || d.body_en !== row.document.body_en;
   const dirty = JSON.stringify(editableDocument(d)) !== JSON.stringify(editableDocument(row.document));
   const saveDocument = (revalidate = true) => run('PATCH', draftEndpoint, { version: row.version, ...editableDocument(documentInput.current) }, { success: '已保存为待编辑稿。', revalidate });
   const navigation = useDraftEditNavigation({
@@ -332,7 +357,7 @@ function Editor({ row, stage, stageHeadingRef, note, setNote }: { row: Detail; s
     : null;
   const openDraft = (readingTab?: 'en' | 'zh' | 'source') => {
     setTab(readingTab ?? 'en');
-    setEditingEnglish(false);
+    if ((!readingTab || readingTab === 'en') && !englishDirty) setEditingEnglish(false);
     fulltextHeading.current?.scrollIntoView({ block: 'start', behavior: scrollBehavior() });
     fulltextHeading.current?.focus({ preventScroll: true });
   };
@@ -343,7 +368,7 @@ function Editor({ row, stage, stageHeadingRef, note, setNote }: { row: Detail; s
   const locate = (f: Finding | undefined, trigger: HTMLButtonElement) => {
     const targetField = f?.field ?? 'body_en';
     setStage('review');
-    setEditingEnglish(true);
+    if (targetField === 'title_en' || targetField === 'body_en') setEditingEnglish(true);
     setReturnTarget(trigger);
     setTab(targetField === 'source.body_text'||targetField.startsWith('source[') ? 'source' : targetField.endsWith('_zh') ? 'zh' : 'en');
     if (targetField === 'meta_description_en' || targetField === 'keyword_hypothesis') setMetadataOpen('metadata');
@@ -424,7 +449,7 @@ function Editor({ row, stage, stageHeadingRef, note, setNote }: { row: Detail; s
     setD(next);
   };
   const field = (key: keyof Document, title: string, large = false) => <div className="mb-5"><Field label={title}>
-    {large ? <Textarea ref={focusLocation} data-field={key} lang={key.endsWith('_en') ? 'en' : undefined} aria-describedby={key === 'body_en' ? 'draft-body-edit-help' : undefined} readOnly={busy} value={String(d[key])} onChange={e => change(key, e.target.value)} className={'min-h-[440px] text-[15px] leading-8' + (key === 'body_en' ? ' draft-english-body' : '')} /> : <Input ref={focusLocation} data-field={key} lang={key.endsWith('_en') ? 'en' : undefined} readOnly={busy} value={String(d[key])} onChange={e => change(key, e.target.value)} />}
+    {large ? <Textarea ref={focusLocation} data-field={key} lang={key.endsWith('_en') ? 'en' : undefined} aria-describedby={key === 'body_en' ? 'draft-body-edit-help' : undefined} readOnly={busy} value={String(d[key])} onChange={e => change(key, e.target.value)} className={'min-h-[440px] sm:text-[15px] leading-8' + (key === 'body_en' ? ' draft-english-body' : '')} /> : <Input ref={focusLocation} data-field={key} lang={key.endsWith('_en') ? 'en' : undefined} readOnly={busy} value={String(d[key])} onChange={e => change(key, e.target.value)} />}
   </Field></div>;
   const history = <div className="divide-y divide-line">
     {row.history.map((h, i) => <div className="py-3 text-xs leading-6" key={i}>
@@ -486,6 +511,10 @@ function Editor({ row, stage, stageHeadingRef, note, setNote }: { row: Detail; s
                 <Button onClick={() => setEditingEnglish(value => !value)}>{editingEnglish ? '返回阅读' : '编辑源稿'}</Button>
               </div>
               {row.upgrade_context && <UpgradeChanges context={row.upgrade_context} />}
+              {!editingEnglish && englishDirty && <div role="status" className="mb-4 rounded-control bg-amber-soft p-3 text-sm text-amber-ink">
+                <p>当前阅读视图展示的是已保存版本 {row.version}；尚未保存的英文修改不会在此预览中显示。</p>
+                <div className="mt-2 flex flex-wrap gap-2"><Button size="sm" onClick={() => setEditingEnglish(true)}>继续编辑源稿</Button><Button size="sm" disabled={busy} onClick={() => void saveDocument()}>保存修改</Button></div>
+              </div>}
               {editingEnglish ? <>
                 {field('title_en', 'English title')}
                 <p id="draft-body-edit-help" className="mb-3 text-xs leading-6 text-ink-3">沿用现有 Markdown 或 HTML 格式，保留来源链接。分片稿只修改新增或计划调整的内容；原文保留段和外层格式保持不变。</p>
@@ -638,11 +667,16 @@ function Editor({ row, stage, stageHeadingRef, note, setNote }: { row: Detail; s
     <section hidden={stage !== 'delivery'} aria-label="交付" className="draft-stage-content space-y-5">
       {stage === 'delivery' && <DraftCovers key={coverReset} id={row.id} version={row.version} approved={row.status === 'approved'} disabled={busy || dirty} stage="delivery" onEditStateChange={navigation.reportCoverEdit} onDelivery={() => setStage('delivery')} onReview={() => setStage('review')} />}
       <Card title="当前稿件与交付版本">
-        <dl className="space-y-2 text-sm" aria-label="稿件版本对应">
-          <div className="flex justify-between gap-3"><dt>当前稿件</dt><dd>版本 {row.version}{dirty && '，尚有未保存修改'}</dd></div>
-          <div className="flex justify-between gap-3"><dt>最近人工批准</dt><dd>{row.wordpress.approvedVersion != null ? '版本 ' + row.wordpress.approvedVersion : '尚未批准'}</dd></div>
-          <div className="flex justify-between gap-3"><dt>已核对送达 WP</dt><dd>{row.wordpress.syncedVersion != null ? '版本 ' + row.wordpress.syncedVersion : '尚未核对送达'}</dd></div>
-        </dl>
+        {row.deliverables && <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm" aria-label="稿件版本对应">
+          <dt>正文版本</dt><dd>版本 {row.deliverables.prose.version} · {label[row.deliverables.prose.status]}{dirty && '，尚有未保存修改'}</dd>
+          <dt>最近人工批准</dt><dd>{row.deliverables.prose.approvedVersion == null ? '尚未批准' : '版本 ' + row.deliverables.prose.approvedVersion}</dd>
+          <dt>封面状态</dt><dd>{coverStateLabels[row.deliverables.cover.state]} · 封面版本 {row.deliverables.cover.revision}</dd>
+          <dt>正文配图</dt><dd>{row.deliverables.figures.configuredCount} 张，绑定正文版本 {row.deliverables.figures.boundVersion}</dd>
+          <dt>交付包</dt><dd>{bundleLabels[row.deliverables.bundle.state]}</dd>
+          <dt>社媒派生</dt><dd>当前版本 {row.deliverables.social.currentVersionCount} 条，旧版 {row.deliverables.social.staleVersionCount} 条</dd>
+          <dt>WordPress 送达</dt><dd>{wordpressLabels[row.deliverables.wordpress.state]}{row.deliverables.wordpress.syncedVersion != null && ` · 版本 ${row.deliverables.wordpress.syncedVersion}`}</dd>
+        </dl>}
+        {row.ledger && <LedgerRows ledger={row.ledger} />}
         <p className="mt-3 text-sm leading-7 text-ink-3">{row.wordpress.currentSynced && !dirty ? '当前版本与已核对的 WordPress 草稿对应。' : delivery.wordpressWritesAllowed ? '修改稿件后，需要审核当前版本，再更新原 WordPress 草稿。' : '正文变更后重新审核。确认当前成品后可下载交付包。'}</p>
       </Card>
       <Card title="单独下载正文">

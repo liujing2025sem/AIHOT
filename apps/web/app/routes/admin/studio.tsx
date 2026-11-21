@@ -4,9 +4,10 @@ import type { Route } from './+types/studio';
 import { adminGet } from '../../lib/admin.server';
 import { useAdminAction } from '../../features/admin/action';
 import { AdminPage, Badge, Button, ButtonLink, Card, healthTone, Input, Stat, Time } from '../../features/admin/ui';
-import { DirectPublish } from '../../features/admin/publishing';
+import { DirectPublish, usePublishingSettings } from '../../features/admin/publishing';
 import { useDelivery } from '../../features/admin/delivery';
 import { CATEGORIES } from '@aihot/industry/taxonomy';
+import type { BriefSelectionInspection } from '@aihot/contracts/studio-handoff';
 import { ArrowRight, BookOpenText, ExternalLink, FileCheck2, Newspaper, SlidersHorizontal, X } from 'lucide-react';
 import { Checkbox } from '../../components/ui/primitives/checkbox';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../../components/ui/primitives/dialog';
@@ -14,7 +15,7 @@ import { studioPageLabels } from '../../features/admin/navigation';
 
 type ExtractionState = 'ok' | 'partial' | 'unconfirmed' | 'skipped' | 'conflict' | 'unsupported' | 'failed';
 type Editorial = { decision: 'KEEP' | 'SKIP' | 'HOLD'; reason_zh: string; task_id?: string };
-type Material = { id: string; title: string; url: string; source_name: string; published_at: string | null; publication_time: string | null; discovered_at: string; body_status: string; body_length: number | null; body_text?: string | null; analysis?: { category: string | null; item_type: string | null; reason_zh: string | null } | null; editorial?: Editorial | null; last_extraction: { state: ExtractionState; notice: string; at: string } | null };
+type Material = { id: string; revision?: number; title: string; url: string; source_name: string; published_at: string | null; publication_time: string | null; discovered_at: string; body_status: string; body_length: number | null; body_text?: string | null; analysis?: { category: string | null; item_type: string | null; reason_zh: string | null } | null; editorial?: Editorial | null; last_extraction: { state: ExtractionState; notice: string; at: string } | null };
 type Extraction = { state: ExtractionState; notice: string; changes: { body: boolean; date: boolean }; material: Material };
 type BatchResult = { id: string; title: string; result: Extraction | null };
 type Draft = { id: string; title_zh: string; title_en: string; status: string; updated_at: string; version: number };
@@ -59,6 +60,7 @@ function MaterialAssessment({ material }: { material: Material }) {
 }
 const labels: Record<string, string> = { draft: '待编辑', in_review: '待审稿', approved: '正文已通过' };
 const extractionLabels: Record<ExtractionState, string> = { ok: '补齐完成', partial: '部分补齐', unconfirmed: '仍待核实', skipped: '已齐', conflict: '版本冲突', unsupported: '暂不支持', failed: '补齐失败' };
+const duplicateBasisLabels: Record<string, string> = { event_id: '已有事件归组', canonical_url: '原文链接', title: '标题', body: '正文' };
 const healthLabels: Record<string, string> = { ok: '正常', degraded: '不稳定', failing: '采集失败', paused: '已暂停', unknown: '待检查' };
 const fetchLabels: Record<string, string> = { ok: '采集完成', failed: '采集失败', error: '采集失败', running: '采集中', skipped: '已齐', partial: '部分完成', aborted: '已中断' };
 const bodyReady = (a: Material) => a.body_status === 'ok' && (a.body_length ?? a.body_text?.length ?? 0) > 0;
@@ -77,7 +79,7 @@ export async function loader({ request }: Route.LoaderArgs) {
   ]);
   return {...overview,reviewMetrics,planningMetrics:planning?.metrics??null};
 }
-export const meta = () => [{ title: '采编工作台 · Chipshow Studio' }];
+export const meta = () => [{ title: '新闻材料 · Chipshow Studio' }];
 export default function Studio({ loaderData: data }: Route.ComponentProps) {
   const [sp, setSp] = useSearchParams();
   const delivery = useDelivery();
@@ -85,6 +87,9 @@ export default function Studio({ loaderData: data }: Route.ComponentProps) {
   const binding=bindingCard||bindingTask;
   const tab = sp.get('tab') || 'materials';
   const [selected, setSelected] = useState<Material[]>([]);
+  const [inspection, setInspection] = useState<BriefSelectionInspection | null>(null);
+  const [inspectionError, setInspectionError] = useState('');
+  const [inspectionRefresh, setInspectionRefresh] = useState(0);
   const [target, setTarget] = useState('');
   const [pageType, setPageType] = useState('行业资讯');
   const [optionsOpen, setOptionsOpen] = useState(false);
@@ -107,13 +112,44 @@ export default function Studio({ loaderData: data }: Route.ComponentProps) {
   const page = studioPageLabels[tab] ?? studioPageLabels.materials;
   const nextDraft = data.drafts.find(d => d.status === 'in_review') ?? data.drafts.find(d => d.status === 'draft');
   const isBriefSelection = selected.length >= 5;
+  const publishingSettings = usePublishingSettings(delivery.wordpressWritesAllowed && !binding && tab === 'materials' && selected.length > 0 && !isBriefSelection);
+  const selectedIds = selected.map(a => a.id).join('\u0000');
+  const selectedVersion = selected.map(a => `${a.id}:${a.revision ?? ''}:${a.body_status}:${a.body_length ?? ''}:${a.published_at ?? ''}`).join('|');
+  const currentInspection = isBriefSelection && inspection?.article_ids.join('\u0000') === selectedIds ? inspection : null;
+  const firstInspectionProblem = currentInspection?.materials.find(item => item.issues.length)?.issues[0];
+  const inspectionHold = isBriefSelection ? inspectionError || (!currentInspection ? '正在核对独立事件与来源…' : !currentInspection.can_compose
+    ? firstInspectionProblem ? `${firstInspectionProblem.message_zh} ${firstInspectionProblem.action_zh}` : `还差 ${currentInspection.counts.additional_events_needed} 个可用独立事件，请补选近期材料。` : null) : null;
   const generationHold = missingBodies ? `还缺 ${missingBodies} 条完整正文，请先补齐或移除。`
+    : inspectionHold ? inspectionHold
     : !data.generation.ready ? data.generation.reason || '写作模型尚未就绪，请检查模型连接。'
     : !isBriefSelection && !targetValid ? '目标页面须为允许的 Chipshow 站点 HTTPS 地址。'
     : busy ? generationStep || '正在处理当前操作，请稍候。' : null;
   useEffect(() => {
     setSelected(items => items.map(a => data.rows.find(row => row.id === a.id) ?? a));
   }, [data.rows]);
+  useEffect(() => {
+    if (binding || !isBriefSelection || tab !== 'materials') {
+      setInspection(prev => prev ? null : prev);
+      setInspectionError(prev => prev ? '' : prev);
+      return;
+    }
+    setInspection(null); setInspectionError('');
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      try {
+        const query = new URLSearchParams();
+        for (const id of selectedIds.split('\u0000')) query.append('article_ids', id);
+        const response = await fetch(`/api/admin/studio/briefs/inspection?${query}`, { credentials: 'same-origin', signal: controller.signal });
+        if (response.status === 401) { window.location.href = `/api/auth/login?return=${encodeURIComponent(window.location.pathname + window.location.search)}`; return; }
+        if (!response.ok) throw Error('检查暂时失败，请重试。');
+        const next: BriefSelectionInspection = await response.json();
+        if (!controller.signal.aborted) setInspection(next);
+      } catch {
+        if (!controller.signal.aborted) setInspectionError('选材检查暂时不可用，点击“重新核对”后再合成。');
+      }
+    }, 240);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [binding, isBriefSelection, selectedIds, selectedVersion, tab, inspectionRefresh]);
   useEffect(() => () => { stopRef.current = true; }, []);
   const extract = async () => {
     if (busy || extractingRef.current || !selected.length || selected.length > 12) return;
@@ -148,9 +184,9 @@ export default function Studio({ loaderData: data }: Route.ComponentProps) {
   };
   const create = async (generate = false) => {
     if (busy || extractingRef.current || generatingRef.current || !selected.length || selected.length > (generate ? 4 : 12) || missingBodies) return;
-    if (!targetValid || generate && !data.generation.ready) return;
+    if ((!isBriefSelection && !targetValid) || (generate && !data.generation.ready)) return;
     generatingRef.current = true;
-    const writing = target.trim() ? { site: new URL(target).hostname.replace(/^www\./, ''), target_url: target.trim(), page_type: pageType } : undefined;
+    const writing = !isBriefSelection && target.trim() ? { site: new URL(target).hostname.replace(/^www\./, ''), target_url: target.trim(), page_type: pageType } : undefined;
     try {
       if (generate) setGenerationStep('正在保存本次素材与写作要求…');
       const result = await run<{ id: string }>('POST', '/api/admin/studio/tasks', { article_ids: selected.map(a => a.id), writing }, { revalidate: false, ...(generate ? {} : { success: '任务已保存，可下载后交给 Codex。' }) });
@@ -169,7 +205,7 @@ export default function Studio({ loaderData: data }: Route.ComponentProps) {
     }
   };
   const composeBrief = async () => {
-    if(busy||generatingRef.current||selected.length<5||selected.length>12||generationHold)return;
+    if(busy||generatingRef.current||selected.length<5||selected.length>12||generationHold||!currentInspection?.can_compose)return;
     generatingRef.current=true;
     try {
       const result=await run<{task_id:string;state:string}>('POST','/api/admin/studio/briefs',{article_ids:selected.map(a=>a.id)}, {success:'短讯合集任务已保存，完成后进入待审。不会直接发布。'});
@@ -196,7 +232,7 @@ export default function Studio({ loaderData: data }: Route.ComponentProps) {
       <div role="progressbar" aria-valuenow={results.length} aria-valuemin={0} aria-valuemax={batchTotal} aria-label="素材补齐进度" className="mt-3 h-1.5 overflow-hidden rounded-full bg-bg-sunk"><div className="h-full bg-accent" style={{width: `${results.length / batchTotal * 100}%`}} /></div>
       <ul className="mt-3 divide-y divide-line">{results.map(({ id, title, result }) => <li key={id} className="py-3 text-sm"><p className="font-medium text-ink">{title}</p><div className="mt-2 flex flex-wrap gap-2"><Badge tone={result?.state === 'ok' || result?.state === 'skipped' ? 'ok' : !result || result.state === 'failed' || result.state === 'conflict' ? 'bad' : 'warn'}>{result ? extractionLabels[result.state] : '请求失败'}</Badge><Badge tone={result?.changes.body ? 'ok' : 'muted'}>{!result ? '正文未确认' : result.changes.body ? '已补正文' : result.material?.body_status === 'ok' ? '正文已齐' : '待补正文'}</Badge><Badge tone={result?.changes.date ? 'ok' : 'muted'}>{!result ? '日期未确认' : result.changes.date ? '已补日期' : result.material?.published_at ? '日期已齐' : '日期待核'}</Badge></div><p className="mt-2 break-words text-xs leading-5 text-ink-3">{result?.notice || '未取得补齐结果，请查看错误提示后重试。'}</p></li>)}</ul>
     </Card>}
-    {tab==='review'&&<><div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4"><Stat label="当前审稿策略" value={`${data.reviewMetrics.tier}%档`} hint="档位名称，不代表实际工时占比"/><Stat label="零漏检全审样本" value={data.reviewMetrics.zeroMissStreak}/><Stat label="人工观察覆盖" value={`${data.reviewMetrics.observedDrafts}/${data.reviewMetrics.totalDrafts}`} hint={`${data.reviewMetrics.unobservedDrafts}篇未记录`}/><Stat label="人工介入率" value={data.reviewMetrics.interventionRate===null?'未知':`${(data.reviewMetrics.interventionRate*100).toFixed(1)}%`}/></div><Card title="先回测，再决定是否降档"><p className="text-sm leading-6 text-ink-3">{data.reviewMetrics.note} 30档每篇全审；20档审WARN并每5篇抽1篇；10档仍逐字审认证、商务、客户案例和新领域首篇。</p><p className="mt-3 text-sm">历史回测人工评审：{data.reviewMetrics.backtestConfirmed?'已记录':'尚未记录'}。20档：{data.reviewMetrics.eligible20?'条件满足':'条件不足'}；10档：{data.reviewMetrics.eligible10?'条件满足':'条件不足'}。</p><textarea aria-label="档位评审说明" placeholder="填写回测报告位置、误报结论或档位变更理由" value={policyNote} onChange={e=>setPolicyNote(e.target.value)} className="my-3 min-h-24 w-full rounded-control border border-line bg-surface p-3 text-sm"/><label className="flex gap-2 text-sm"><input type="checkbox" checked={backtestConfirmed} onChange={e=>setBacktestConfirmed(e.target.checked)}/>我已评审历史BLOCK回测和误报，确认可用于降档判断</label><div className="mt-4 flex flex-wrap gap-3"><Button disabled={busy||!policyNote.trim()||!backtestConfirmed} onClick={()=>void run('POST','/api/admin/studio/review-policy',{tier:data.reviewMetrics.tier,backtest_confirmed:true,note:policyNote},{success:'已记录回测人工评审。'})}>记录回测评审</Button>{[20,10].map(tier=><Button key={tier} disabled={busy||!policyNote.trim()||!(tier===20?data.reviewMetrics.eligible20:data.reviewMetrics.eligible10)} onClick={()=>void run('POST','/api/admin/studio/review-policy',{tier,backtest_confirmed:true,note:policyNote},{success:'审稿策略已调整。'})}>采用{tier}%档</Button>)}</div></Card><Card className="mt-5" title="最近稿件的人工介入"><div className="divide-y divide-line">{data.reviewMetrics.trend.map((r,i)=><p key={i} className="py-3 text-sm"><Time at={r.at}/> · {r.substantive?'实质修改':'无需实质修改'} · {r.minutes===null?'耗时未知':`${r.minutes}分钟`} · {r.fullReview?'全审':'局部审查'}{r.majorFactError?' · 重大事实错误，已退档':''}</p>)}{!data.reviewMetrics.trend.length&&<p className="py-6 text-sm text-ink-3">尚无人工观察记录。请在稿件页填写本稿修改类型、耗时和全审情况。</p>}</div></Card></>}
+    {tab==='review'&&<><div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4"><Stat label="当前审稿策略" value={`${data.reviewMetrics.tier}%档`} hint="档位名称，不代表实际工时占比"/><Stat label="零漏检全审样本" value={data.reviewMetrics.zeroMissStreak}/><Stat label="人工观察覆盖" value={`${data.reviewMetrics.observedDrafts}/${data.reviewMetrics.totalDrafts}`} hint={`${data.reviewMetrics.unobservedDrafts}篇未记录`}/><Stat label="人工介入率" value={data.reviewMetrics.interventionRate===null?'未知':`${(data.reviewMetrics.interventionRate*100).toFixed(1)}%`}/></div><Card title="先回测，再决定是否降档"><p className="text-sm leading-6 text-ink-3">{data.reviewMetrics.note} 30档每篇全审；20档审WARN并每5篇抽1篇；10档仍逐字审认证、商务、客户案例和新领域首篇。</p><p className="mt-3 text-sm">历史回测人工评审：{data.reviewMetrics.backtestConfirmed?'已记录':'尚未记录'}。20档：{data.reviewMetrics.eligible20?'条件满足':'条件不足'}；10档：{data.reviewMetrics.eligible10?'条件满足':'条件不足'}。</p><textarea aria-label="档位评审说明" placeholder="填写回测报告位置、误报结论或档位变更理由" value={policyNote} onChange={e=>setPolicyNote(e.target.value)} className="my-3 min-h-24 w-full rounded-control border border-control-border bg-surface p-3 text-sm"/><label className="flex gap-2 text-sm"><input type="checkbox" checked={backtestConfirmed} onChange={e=>setBacktestConfirmed(e.target.checked)}/>我已评审历史BLOCK回测和误报，确认可用于降档判断</label><div className="mt-4 flex flex-wrap gap-3"><Button disabled={busy||!policyNote.trim()||!backtestConfirmed} onClick={()=>void run('POST','/api/admin/studio/review-policy',{tier:data.reviewMetrics.tier,backtest_confirmed:true,note:policyNote},{success:'已记录回测人工评审。'})}>记录回测评审</Button>{[20,10].map(tier=><Button key={tier} disabled={busy||!policyNote.trim()||!(tier===20?data.reviewMetrics.eligible20:data.reviewMetrics.eligible10)} onClick={()=>void run('POST','/api/admin/studio/review-policy',{tier,backtest_confirmed:true,note:policyNote},{success:'审稿策略已调整。'})}>采用{tier}%档</Button>)}</div></Card><Card className="mt-5" title="最近稿件的人工介入"><div className="divide-y divide-line">{data.reviewMetrics.trend.map((r,i)=><p key={i} className="py-3 text-sm"><Time at={r.at}/> · {r.substantive?'实质修改':'无需实质修改'} · {r.minutes===null?'耗时未知':`${r.minutes}分钟`} · {r.fullReview?'全审':'局部审查'}{r.majorFactError?' · 重大事实错误，已退档':''}</p>)}{!data.reviewMetrics.trend.length&&<p className="py-6 text-sm text-ink-3">尚无人工观察记录。请在稿件页填写本稿修改类型、耗时和全审情况。</p>}</div></Card></>}
     {tab === 'materials' && <>
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2 text-sm text-ink-3"><Newspaper className="size-4" aria-hidden="true"/><span>已采集 {data.stats.materials ?? data.total} 条</span><span className="text-line-strong">·</span><span>可读正文 {data.stats.body_ready ?? 0} 条</span></div>
@@ -206,8 +242,8 @@ export default function Studio({ loaderData: data }: Route.ComponentProps) {
         <input type="hidden" name="tab" value="materials"/>
         {bindingCard ? <input type="hidden" name="bind_card" value={bindingCard}/> : bindingTask && <input type="hidden" name="bind_task" value={bindingTask}/>}
         <Input name="q" defaultValue={sp.get('q') || ''} placeholder="搜索你关心的厂商、产品或新闻" aria-label="搜索素材" className="min-w-0 flex-1 basis-60"/>
-        <select aria-label="筛选信源" name="source" defaultValue={sp.get('source') || ''} className="h-10 min-w-0 max-w-full rounded-control border border-line bg-surface px-3 text-sm"><option value="">全部信源</option>{data.sources.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
-        <select aria-label="筛选素材状态" name="quality" defaultValue={sp.get('quality') ?? 'ready'} className="h-10 min-w-0 max-w-full rounded-control border border-line bg-surface px-3 text-sm"><option value="">全部材料</option><option value="ready">正文可读</option><option value="missing-body">待补正文</option><option value="missing-date">待核发布日期</option></select>
+        <select aria-label="筛选信源" name="source" defaultValue={sp.get('source') || ''} className="h-10 min-w-0 max-w-full rounded-control border border-control-border bg-surface px-3 text-sm"><option value="">全部信源</option>{data.sources.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
+        <select aria-label="筛选素材状态" name="quality" defaultValue={sp.get('quality') ?? 'ready'} className="h-10 min-w-0 max-w-full rounded-control border border-control-border bg-surface px-3 text-sm"><option value="">全部材料</option><option value="ready">正文可读</option><option value="missing-body">待补正文</option><option value="missing-date">待核发布日期</option></select>
         <Button type="submit">筛选</Button>
       </Form>
       <p className="mb-3 text-sm leading-6 text-ink-3">先看已有分类和选题理由，再选材料。选中后可逐条成稿，或合成一期短讯。</p>
@@ -224,6 +260,7 @@ export default function Studio({ loaderData: data }: Route.ComponentProps) {
             </div>
             <h2><Link to={'/admin/studio/materials/' + a.id} className="break-words text-[15px] font-semibold leading-6 text-ink hover:text-accent">{a.title}</Link></h2>
             <MaterialAssessment material={a}/>
+            {checked && currentInspection?.materials.find(item => item.article_id === a.id)?.issues.map(issue => <p key={issue.code} className="mt-2 rounded-control bg-amber-soft px-3 py-2 text-xs leading-5 text-amber-ink">{issue.message_zh} 建议：{issue.action_zh}</p>)}
             <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-line-soft pt-3"><Badge tone={bodyReady(a) ? 'ok' : 'warn'}>{bodyReady(a) ? '正文可读' : '缺少正文'}</Badge><a className="inline-flex min-h-10 items-center gap-1 text-xs text-accent" href={a.url} target="_blank" rel="noreferrer">查看原文<ExternalLink className="size-3" aria-hidden="true"/></a></div>
             {a.last_extraction && <p className="mt-2 break-words text-xs leading-5 text-ink-3">最近补齐：{extractionLabels[a.last_extraction.state]} · {a.last_extraction.notice}</p>}
           </article>;
@@ -233,17 +270,19 @@ export default function Studio({ loaderData: data }: Route.ComponentProps) {
       <div className="mt-5 flex flex-wrap justify-between gap-3 text-xs text-ink-3"><span>共 {data.total} 条 · 第 {data.page} 页</span><span className="flex gap-4">{data.page > 1 && <Link to={'?' + new URLSearchParams({...Object.fromEntries(sp), page: String(data.page - 1)})}>上一页</Link>}{data.page * 30 < data.total && <Link to={'?' + new URLSearchParams({...Object.fromEntries(sp), page: String(data.page + 1)})}>下一页</Link>}</span></div>
       {selected.length > 0 && <section role="region" aria-label="已选素材操作" className="fixed inset-x-3 bottom-3 z-40 rounded-panel border border-line-strong bg-surface p-4 shadow-[0_8px_32px_rgba(0,0,0,0.12)] sm:inset-x-6 lg:left-[calc(var(--studio-sidebar-width)+2rem)] lg:right-8">
         <div className="flex flex-wrap items-center gap-3">
-          <div className="min-w-0 flex-1 basis-full sm:basis-0"><p className="text-sm font-semibold text-ink">已选 {selected.length} 条 <span className="ml-1 text-xs font-normal text-ink-4">/ 12</span></p><p className="mt-1 text-xs leading-5 text-ink-3">{binding ? '将材料补回原任务。' : isBriefSelection ? '去重后满 5 个独立事件，合成 1 篇短讯待审稿。' : `可逐条成稿；再选 ${5-selected.length} 条可尝试合成一期短讯。`}</p></div>
+          <div className="min-w-0 flex-1 basis-full sm:basis-0"><p className="text-sm font-semibold text-ink">已选 {selected.length} 条 <span className="ml-1 text-xs font-normal text-ink-4">/ 12</span></p><p className="mt-1 text-xs leading-5 text-ink-3" role="status" aria-live="polite">{binding ? '将材料补回原任务。' : currentInspection ? `初步识别 ${currentInspection.counts.independent_events} 个事件，其中 ${currentInspection.counts.eligible_independent_events} 个可用于短讯。${isBriefSelection && currentInspection.can_compose ? '可以合成 1 篇待审稿。' : currentInspection.counts.additional_events_needed ? `还差 ${currentInspection.counts.additional_events_needed} 个可用独立事件。` : '请处理下方选材问题。'}` : isBriefSelection ? inspectionError || '正在核对独立事件与来源…' : `可逐条成稿；再选 ${5-selected.length} 条可尝试合成一期短讯。`}</p></div>
           <Button tone="ghost" size="sm" disabled={busy} aria-label="清空选择" onClick={() => setSelected([])}><X className="size-4" aria-hidden="true"/>清空</Button>
           <Button ref={optionsTrigger} disabled={busy} onClick={() => setOptionsOpen(true)}><SlidersHorizontal className="size-4" aria-hidden="true"/>选稿设置</Button>
           {binding ? <Button tone="primary" disabled={busy || missingBodies > 0} onClick={() => void bindMaterials()}>绑定证据并返回</Button> : <Button tone="primary" disabled={!!generationHold} onClick={() => void (isBriefSelection ? composeBrief() : create(true))}>{isBriefSelection?'合成一期短讯':'一键评估并成稿'}<ArrowRight className="size-4" aria-hidden="true"/></Button>}
         </div>
-        {((!binding && generationHold) || missingBodies > 0) && <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3 text-xs leading-5 text-amber-ink" role="status"><span>{binding && missingBodies ? '还缺 ' + missingBodies + ' 条正文，请先补齐。' : generationHold}</span>{missingBodies > 0 && <Button size="sm" disabled={busy} onClick={() => void extract()}>补齐所选正文 / 日期</Button>}{!data.generation.ready && !binding && <Link to="/admin/channels" className="text-accent">检查模型连接 →</Link>}</div>}
+        {((!binding && generationHold) || missingBodies > 0) && <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3 text-xs leading-5 text-amber-ink" role="status"><span>{binding && missingBodies ? '还缺 ' + missingBodies + ' 条正文，请先补齐。' : generationHold}</span>{missingBodies > 0 && <Button size="sm" type="button" disabled={busy} onClick={() => void extract()}>补齐所选正文 / 日期</Button>}{isBriefSelection && firstInspectionProblem && <Button size="sm" type="button" tone="ghost" onClick={() => setOptionsOpen(true)}>查看并处理问题</Button>}{inspectionError && <Button size="sm" type="button" tone="ghost" onClick={() => setInspectionRefresh(count => count + 1)}>重新核对</Button>}{!data.generation.ready && !binding && <Link to="/admin/channels" className="text-accent">检查模型连接 →</Link>}</div>}
       </section>}
       <Dialog open={optionsOpen} onOpenChange={setOptionsOpen}><DialogContent className="space-y-4" onCloseAutoFocus={event => { const target = optionsTrigger.current?.isConnected ? optionsTrigger.current : document.querySelector<HTMLInputElement>('input[name="q"]'); if (target) { event.preventDefault(); target.focus(); } }}><DialogTitle>所选材料与写作设置</DialogTitle><DialogDescription>{binding ? '检查所选原文，补齐后绑定回原任务。' : isBriefSelection ? '本次合成一期短讯：核对独立事件、出处和 14/30 天时效，生成后进入待审。' : '本次逐条成稿，生成后进入待审。专业长文可从“买家问题”开始。'}</DialogDescription>
-        <ul className="max-h-44 divide-y divide-line overflow-y-auto">{selected.map(a => <li key={a.id} className="flex items-start gap-2 py-3 text-sm"><span className="min-w-0 flex-1">{a.title}<span className="mt-1 block text-xs text-ink-4">{bodyReady(a) ? '正文可读' : '缺少正文'}</span></span><Button size="sm" tone="ghost" disabled={busy} aria-label={'移除 ' + a.title} onClick={() => setSelected(items => items.filter(item => item.id !== a.id))}>移除</Button></li>)}</ul>
+        {!binding && currentInspection && <div className="rounded-control bg-bg-sunk p-3 text-sm" role="status"><p>初步识别 {currentInspection.counts.independent_events} 个事件，{currentInspection.counts.eligible_independent_events} 个符合短讯选材条件。</p>{currentInspection.duplicates.map(group => <p key={group.article_ids.join('|')} className="mt-2 text-xs leading-5 text-amber-ink">同一事件线索：{group.article_ids.map(id => currentInspection.materials.find(item => item.article_id === id)?.title ?? id).join(' / ')}。依据：{group.matched_by.map(basis => duplicateBasisLabels[basis] ?? basis).join('、')}。请核对后只保留一条。</p>)}</div>}
+        <ul className="max-h-64 divide-y divide-line overflow-y-auto">{selected.map(a => {const checkedMaterial = currentInspection?.materials.find(item => item.article_id === a.id);return <li key={a.id} className="flex items-start gap-2 py-3 text-sm"><span className="min-w-0 flex-1 break-words">{a.title}<span className="mt-1 block text-xs text-ink-4">{checkedMaterial?.date_basis === 'observed_version' ? '依据新版本观察时间' : checkedMaterial?.window_days ? `新闻时效窗口 ${checkedMaterial.window_days} 天` : bodyReady(a) ? '正文可读' : '缺少正文'}</span>{checkedMaterial?.issues.map(issue => <span key={issue.code} className="mt-1 block text-xs leading-5 text-amber-ink">{issue.message_zh} 建议：{issue.action_zh}</span>)}{checkedMaterial?.issues.some(issue => ['missing_date','invalid_date','future_date','invalid_url'].includes(issue.code)) && <Link to={`/admin/studio/materials/${a.id}`} className="mt-1 inline-block text-xs text-accent">打开材料详情核对</Link>}</span><Button size="sm" tone="ghost" disabled={busy} aria-label={'移除 ' + a.title} onClick={() => setSelected(items => items.filter(item => item.id !== a.id))}>移除</Button></li>;})}</ul>
         <Button disabled={busy || !selected.length} onClick={() => { setOptionsOpen(false); void extract(); }}>{extracting ? '正在补齐…' : '补齐所选正文 / 日期'}</Button>
-        {!binding && !isBriefSelection && <><label htmlFor="material-target-url" className="block text-sm text-ink-2">目标页面（选填）<Input id="material-target-url" value={target} onChange={e => setTarget(e.target.value)} placeholder="https://www.chipshow.com/..." className="mt-2"/></label><label htmlFor="material-page-type" className="block text-sm text-ink-2">内容类型<Input id="material-page-type" value={pageType} onChange={e => setPageType(e.target.value)} className="mt-2"/></label><DirectPublish materialIds={selected.map(a => a.id)} disabled={busy || !data.generation.ready || missingBodies > 0} onQueued={() => {setSelected([]); setOptionsOpen(false); switchTab('tasks');}}/><Button disabled={busy || !selected.length || missingBodies > 0 || !targetValid} onClick={async () => {await create(); setOptionsOpen(false);}}>另存为 Agent 文件任务</Button><p className="text-xs leading-5 text-ink-4">{delivery.wordpressWritesAllowed ? '直接上线沿用当前设置。' : '成稿后继续审稿。'}</p></>}
+        {!binding && !isBriefSelection && <><label htmlFor="material-target-url" className="block text-sm text-ink-2">目标页面（选填）<Input id="material-target-url" value={target} onChange={e => setTarget(e.target.value)} placeholder="https://www.chipshow.com/..." className="mt-2"/></label><label htmlFor="material-page-type" className="block text-sm text-ink-2">内容类型<Input id="material-page-type" value={pageType} onChange={e => setPageType(e.target.value)} className="mt-2"/></label><DirectPublish settings={publishingSettings} materialIds={selected.map(a => a.id)} disabled={busy || !data.generation.ready || missingBodies > 0} onQueued={() => {setSelected([]); setOptionsOpen(false); switchTab('tasks');}}/><p className="text-xs leading-5 text-ink-4">{delivery.wordpressWritesAllowed ? '直接上线沿用当前设置。' : '成稿后继续审稿。'}</p></>}
+        {!binding && <Button disabled={busy || !selected.length || missingBodies > 0 || (!isBriefSelection && !targetValid)} onClick={async () => {await create(false); setOptionsOpen(false);}}>另存为 Agent 文件任务</Button>}
       </DialogContent></Dialog>
     </>}
     {tab==='tasks'&&<Card title="采编任务">

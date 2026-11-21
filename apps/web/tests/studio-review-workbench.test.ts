@@ -7,6 +7,21 @@ import path from 'node:path';
 
 type FixtureRevision = { status: string; version: number; goals: string[]; note: string; receipt_id?: number; error?: string };
 
+function fixtureReviewedHtml(source: string) {
+  const inline = (text: string) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+  return source.trim().split(/\r?\n\s*\n/).map(block => {
+    if (/^<(?:p|section|article|div|table)\b/i.test(block)) return block;
+    if (block.startsWith('## ')) return `<h2>${inline(block.slice(3))}</h2>`;
+    if (block.startsWith('|')) {
+      const [header, , ...rows] = block.split(/\r?\n/);
+      const row = (line: string, cell: 'th' | 'td') => '<tr>' + line.trim().slice(1, -1).split('|')
+        .map(value => `<${cell}>${inline(value.trim())}</${cell}>`).join('') + '</tr>';
+      return `<table><thead>${row(header!, 'th')}</thead><tbody>${rows.map(line => row(line, 'td')).join('')}</tbody></table>`;
+    }
+    return `<p>${inline(block)}</p>`;
+  }).join('\n');
+}
+
 function reviewFixture() {
   const writes: { path: string; body: Record<string, unknown> }[] = [];
   let reads = 0;
@@ -18,7 +33,7 @@ function reviewFixture() {
     quote: '5760', reason: '请把这处计算结果与绑定原文对照。',
   });
   const draft = {
-    body_html: `<p>${body}</p>`,
+    body_html: fixtureReviewedHtml(body),
     id: 'review-fixture', version: 7, status: 'in_review', updated_at: '2026-11-09T08:00:00Z',
     manual_edit_recovery: undefined as { available: boolean } | null | undefined,
     revision_request: null as FixtureRevision | null,
@@ -41,6 +56,12 @@ function reviewFixture() {
       summary: { findingCount: 2, issueCount: 2, requiredCount: 2, recommendedCount: 0 },
     },
     confirmed_issues: [] as { issueId: string; fingerprint: string }[], history: [],
+    deliverables: {
+      prose: { version: 7, approvedVersion: 6, status: 'in_review', currentApproved: false },
+      cover: { state: 'adopted_unconfirmed', revision: 3, candidateCount: 3, selectedHash: 'cover' },
+      figures: { configuredCount: 2, boundVersion: 7 }, bundle: { state: 'needs_approval', confirmedVersion: null, coverRevision: 3 },
+      social: { total: 3, currentVersionCount: 1, staleVersionCount: 2 }, wordpress: { state: 'synced_stale', syncedVersion: 6 },
+    },
     wordpress: { ready: false, message: '人审草稿通道未启用。', receipt: null },
   };
   const setRevision = (revision: FixtureRevision) => {
@@ -65,7 +86,7 @@ function reviewFixture() {
         }
         const { version: _, ...fields } = input;
         Object.assign(draft.document, fields);
-        draft.body_html = draft.document.body_en;
+        draft.body_html = fixtureReviewedHtml(draft.document.body_en);
         draft.status = 'draft';
         draft.version++;
         draft.manual_edit_recovery = null;
@@ -98,6 +119,28 @@ function reviewFixture() {
   return { api, draft, writes, setRevision, get reads() { return reads; } };
 }
 
+test('delivery renders draft bindings and separate accounting from the detail response', async () => {
+  const fixture = reviewFixture();
+  Object.assign(fixture.draft, {
+    ledger: {
+      units: { articles: { generated: 1, adopted: 1, deliveredWordpress: 1 }, bundles: { confirmedCount: 2, duplicateConfirmRequests: 1 },
+        images: { candidateCovers: 3, adoptedCovers: 1 } },
+      cost: { status: 'unverified', unverifiedAttempts: 1, byCurrency: { CNY: { actual: '0.100000', estimated: '0.200000', total: '0.300000' } } },
+      timing: { wallClockMs: 25000, backgroundWaitMs: 10000, operatorReviewMinutes: null, specialistReviewRecorded: false, parallelOverlap: false },
+    },
+  });
+  const web = await startWebServer(fixture.api);
+  try {
+    const response = await fetch(web.origin + '/admin/studio/drafts/review-fixture?stage=delivery');
+    assert.equal(response.status, 200);
+    const text = (await response.text()).split('当前稿件与交付版本').at(1)!.split('单独下载正文')[0].replace(/<[^>]*>/g, '');
+    for (const value of ['已采用，待确认', '2 张，绑定正文版本 7', '当前版本 1 条，旧版 2 条', '已送达旧版', '生成 1 篇，采用 1 篇',
+      '交付包确认2 次', 'CNY 0.300000', '调用费用状态待核实（1 次待核实）', '总历时25 秒', '后台等待10 秒', '人工记录待核实']) assert.ok(text.includes(value), value);
+    assert.equal(fixture.reads, 1);
+    assert.deepEqual(fixture.writes, []);
+  } finally { await web.stop(); }
+});
+
 async function openEnglishDraft(page: Page) {
   await expect(page.getByRole('navigation', { name: '当前稿件流程' }).getByRole('button', { name: '审稿', exact: true })).toHaveAttribute('aria-current', 'step');
   const expand = page.getByRole('button', { name: '阅读英文稿', exact: true });
@@ -107,6 +150,30 @@ async function openEnglishDraft(page: Page) {
   if (await edit.isVisible()) await edit.click();
   return page.getByLabel('英文正文（源稿）', { exact: true });
 }
+
+test('the saved manuscript has readable ink on white when the OS uses dark colors', async () => {
+  const web = await startWebServer(reviewFixture().api); let browser;
+  try {
+    browser = await chromium.launch();
+    const page = await browser.newPage({ colorScheme: 'dark' });
+    await visit(page, web.origin + '/admin/studio/drafts/review-fixture');
+    const manuscript = page.locator('.draft-manuscript-body');
+    await expect(manuscript).toBeVisible();
+    const colors = await manuscript.evaluate(node => {
+      for (let surface: Element | null = node; surface; surface = surface.parentElement) {
+        const paper = getComputedStyle(surface).backgroundColor;
+        if (paper !== 'rgba(0, 0, 0, 0)') return { ink: getComputedStyle(node).color, paper };
+      }
+      throw Error('The manuscript has no painted background');
+    });
+    assert.deepEqual(colors, { ink: 'rgb(31, 41, 55)', paper: 'rgb(255, 255, 255)' });
+    const luminance = (rgb: string) => rgb.match(/\d+/g)!.reduce((sum, channel, index) => {
+      const s = Number(channel) / 255;
+      return sum + [0.2126, 0.7152, 0.0722][index]! * (s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4);
+    }, 0);
+    assert.ok((luminance(colors.paper) + 0.05) / (luminance(colors.ink) + 0.05) >= 10);
+  } finally { await browser?.close(); await web.stop(); }
+});
 
 async function captureReviewState(page: Page, name: string, width: number, fullPage = true) {
   const directory = process.env.AIHOT_UI_REVIEW_DIR;
@@ -120,7 +187,7 @@ for (const width of [390, 768, 1440]) test('formatted reading preserves the comp
   const paragraphs = Array.from({ length: 85 }, (_, index) => `<p id="kept-${index}">Retained paragraph ${index + 1}: check the cabinet layout.</p>`).join('\n');
   const original = `## Installation checklist\n\n**Read the full drawing.**\n\n| Check | Value |\n| --- | --- |\n| Cabinet | 960 mm |\n\n${paragraphs}`;
   fixture.draft.document.body_en = original;
-  fixture.draft.body_html = '<h2>Installation checklist</h2><p><strong>Read the full drawing.</strong></p><table><thead><tr><th>Check</th><th>Value</th></tr></thead><tbody><tr><td>Cabinet</td><td>960 mm</td></tr></tbody></table>' + paragraphs;
+  fixture.draft.body_html = fixtureReviewedHtml(original);
   const web = await startWebServer(fixture.api); let browser;
   try {
     browser = await chromium.launch();
@@ -144,12 +211,20 @@ for (const width of [390, 768, 1440]) test('formatted reading preserves the comp
     const body = await openEnglishDraft(page);
     await expect(body).toHaveValue(original);
     await body.fill(original + '\nLocal wording awaiting save.');
+    await page.getByRole('button', { name: '阅读英文稿', exact: true }).click();
+    await expect(body).toBeVisible();
     await page.getByRole('button', { name: '返回阅读', exact: true }).click();
     await expect(page.getByText('已保存版本 7 · 本地修改尚未保存', { exact: true })).toBeVisible();
     await expect(reading.getByText('Local wording awaiting save.', { exact: true })).toHaveCount(0);
-    await page.getByRole('button', { name: '编辑源稿', exact: true }).click();
+    const notice = page.getByRole('status').filter({ hasText: '尚未保存的英文修改不会在此预览中显示' });
+    await expect(notice.getByRole('button', { name: '保存修改', exact: true })).toBeEnabled();
+    await notice.getByRole('button', { name: '继续编辑源稿' }).click();
     await expect(body).toHaveValue(original + '\nLocal wording awaiting save.');
     assert.equal(fixture.writes.length, 0, 'reading and view switches never serialize or write the manuscript');
+    await page.getByRole('button', { name: '返回阅读', exact: true }).click();
+    await notice.getByRole('button', { name: '保存修改', exact: true }).click();
+    await expect.poll(() => fixture.draft.version).toBe(8);
+    assert.equal(fixture.draft.document.body_en, original + '\nLocal wording awaiting save.');
   } finally { await browser?.close(); await web.stop(); }
 });
 
@@ -431,9 +506,12 @@ test('five-event evidence keeps each canonical source and never guesses the firs
       await expect(desk.getByRole('link', { name: '打开原始来源', exact: true })).toHaveCount(0);
       await expect(desk.getByText('这条摘录暂时无法唯一定位来源。', { exact: true })).toBeVisible();
     }
+    const englishEditor = await openEnglishDraft(page);
     await desk.getByRole('button', { name: '查看全部绑定原文', exact: true }).click();
     await expect(page.getByRole('tab', { name: '查看依据', exact: true })).toHaveAttribute('aria-selected', 'true');
     for (const source of snapshots) await expect(page.getByText(source.title, { exact: true })).toBeVisible();
+    await page.getByRole('tab', { name: '英文正文', exact: true }).click();
+    await expect(englishEditor).toBeVisible();
     assert.equal(fixture.writes.length, 0, 'source lookup and opening bound originals do not generate, approve or publish');
     assert.equal(fixture.draft.version, 7);
     assert.equal(fixture.draft.status, 'in_review');
@@ -442,6 +520,7 @@ test('five-event evidence keeps each canonical source and never guesses the firs
 
 test('an older unknown delivery can be checked from an unapproved current draft without resending', async () => {
   const fixture = reviewFixture();
+  fixture.draft.deliverables.wordpress = { state: 'pending_recovery', syncedVersion: 4 };
   Object.assign(fixture.draft.wordpress, { recoveryReady: true, currentVersion: 7, approvedVersion: 6, syncedVersion: 4, currentSynced: false,
     receipt: { version: 6, kind: 'guide', section: 'industry', state: 'unknown', editUrl: 'https://example.test/wp-admin/post.php?post=123&action=edit', recoveryKey: 'fixture-only' } });
   const web = await startWebServer(fixture.api); let browser;
@@ -599,6 +678,8 @@ test('review remedies open the bound source and position-free review without wri
     await expect(source).toBeInViewport();
     assert.equal(await page.evaluate(() => getSelection()?.toString()), '6 × ');
     await captureReviewState(page, 'source-target', 390, false);
+    await page.getByRole('tab', { name: '英文正文', exact: true }).click();
+    await expect(page.getByRole('article', { name: '已保存英文稿' })).toBeVisible();
     const wholeReview = page.getByRole('listitem').filter({ has: page.getByText('新领域首篇逐字核对', { exact: true }) });
     await wholeReview.getByRole('button', { name: '打开英文稿核对', exact: true }).click();
     const body = page.getByLabel('英文正文（源稿）', { exact: true });
@@ -740,7 +821,7 @@ for (const width of [1440, 390]) test('a stale Chinese review explains the Engli
   } });
   fixture.draft.document.body_en = '<p id="kept-source">A whole-cabinet layout is 5760 mm wide.</p>\n<p>Confirm cabinet alignment before installation.</p>';
   const savedBody = fixture.draft.document.body_en;
-  fixture.draft.body_html = savedBody;
+  fixture.draft.body_html = fixtureReviewedHtml(savedBody);
   const web=await startWebServer(fixture.api);let browser;
   try{
     browser=await chromium.launch();const page=await browser.newPage({viewport:{width,height:900}});

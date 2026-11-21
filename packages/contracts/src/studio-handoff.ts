@@ -1,6 +1,7 @@
 // Versioned JSON passed between Studio and the handoff CLI.
 import { z } from 'zod';
 import { CATEGORIES } from '@aihot/industry/taxonomy';
+import type { NewsEligibility } from '@aihot/industry/news-eligibility';
 import { pitchSchema, figureSpecSchema } from './studio-pitch.ts';
 
 export const safeId = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$/);
@@ -28,6 +29,21 @@ export const briefMetadataSchema = z.object({
   }).strict()).min(5).max(12),
 }).strict();
 export type BriefSelection = z.infer<typeof briefSelectionSchema>;
+export type BriefIssueCode = 'missing_article' | 'missing_body' | 'invalid_url' | 'duplicate' | Exclude<NewsEligibility['reason'], 'eligible'>;
+export type BriefDuplicateBasis = 'event_id' | 'canonical_url' | 'title' | 'body';
+export type BriefSelectionInspection = {
+  checked_at: string;
+  article_ids: string[];
+  counts: { selected: number; independent_events: number; eligible_independent_events: number; additional_events_needed: number };
+  can_compose: boolean;
+  materials: Array<{
+    article_id: string; revision: number | null; title: string; source_name: string | null;
+    code: 'eligible' | BriefIssueCode; issues: { code: BriefIssueCode; message_zh: string; action_zh: string }[]; duplicate_of: string | null;
+    kind: NewsEligibility['kind'] | null; window_days: 14 | 30 | null; age_days: number | null;
+    date_basis: NewsEligibility['dateBasis']; effective_at: string | null;
+  }>;
+  duplicates: Array<{ article_ids: string[]; matched_by: BriefDuplicateBasis[] }>;
+};
 export type BriefMetadata = z.infer<typeof briefMetadataSchema>;
 
 const plain = z.string().trim().min(1);

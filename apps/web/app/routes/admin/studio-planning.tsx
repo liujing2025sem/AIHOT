@@ -75,7 +75,7 @@ export async function loader({request}:Route.LoaderArgs){
   ]);
   return {map,profiles,batches,demandOptions,recommendations,search};
 }
-export const meta=()=>[{title:'今日值得处理 · Chipshow Studio'}];
+export const meta=()=>[{title:'选题与旧页升级 · Chipshow Studio'}];
 export default function Planning({loaderData:data}:Route.ComponentProps){return <PlanningEditor data={data}/>}
 function PlanningEditor({data}:{data:Data}){
   const [sp,setSp]=useSearchParams(),tab=sp.get('tab')??'recommendations',navigate=useNavigate();

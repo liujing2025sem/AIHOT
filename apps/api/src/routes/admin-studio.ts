@@ -2,15 +2,16 @@ import type { FastifyInstance } from 'fastify';
 import { actorOf } from '@aihot/backend/admin/auth';
 import { adminHandler } from './admin-auth.ts';
 import { param, body, q, orNotFound } from './admin.ts';
-import { studioOverview, studioMaterial, createStudioTask, bindStudioTaskMaterials, exportStudioTask, receiveStudioTask, generateStudioTask, studioDraft, studioDraftFigures, applyStudioReviewEdit, saveStudioDraft, reviewStudioDraft, exportStudioDraft, collectStudioSource, extractStudioMaterial } from '@aihot/backend/studio/studio';
+import { studioOverview, studioMaterial, createStudioTask, bindStudioTaskMaterials, exportStudioTask, receiveStudioTask, generateStudioTask, studioDraftFigures, applyStudioReviewEdit, saveStudioDraft, reviewStudioDraft, exportStudioDraft, collectStudioSource, extractStudioMaterial } from '@aihot/backend/studio/studio';
 import { studioReviewMetrics, recordStudioReview, setStudioReviewPolicy } from '@aihot/backend/studio/studio-review';
-import { pushStudioWordPressDraft, studioWordPressDetail } from '@aihot/backend/studio/studio-wordpress';
+import { pushStudioWordPressDraft } from '@aihot/backend/studio/studio-wordpress';
 import { registerAdminStudioPlanning } from './admin-studio-planning.ts';
 import { registerAdminStudioPublishing } from './admin-studio-publishing.ts';
 import { registerAdminStudioBrief } from './admin-studio-brief.ts';
 import { studioDeliveryCapabilities } from '@aihot/backend/studio/studio-delivery';
 import { studioCovers, studioCoverAsset, uploadStudioCover, selectStudioCover, removeStudioCover, confirmStudioDelivery } from '@aihot/backend/studio/studio-covers';
 import { exportStudioManualPackage } from '@aihot/backend/studio/studio-manual-package';
+import { studioDraftReport, studioDraftWithReport } from '@aihot/backend/studio/studio-ledger';
 import { renderReviewedBody } from '@aihot/backend/studio/studio-reviewed-html';
 export function registerAdminStudio(app: FastifyInstance) {
   registerAdminStudioPlanning(app);
@@ -34,10 +35,10 @@ export function registerAdminStudio(app: FastifyInstance) {
   app.post('/api/admin/studio/tasks/:id/receive', adminHandler(async (req,reply,admin) => orNotFound(req,reply,await receiveStudioTask(param(req,'id'),body(req),actorOf(admin)))));
   app.post('/api/admin/studio/tasks/:id/generate', adminHandler(async (req,reply,admin) => orNotFound(req,reply,await generateStudioTask(param(req,'id'),actorOf(admin)))));
   app.get('/api/admin/studio/drafts/:id', adminHandler(async (req,reply) => {
-    const id=param(req,'id');
-    const draft=await studioDraft(id);
-    return orNotFound(req,reply,draft ? { ...draft, body_html: renderReviewedBody(draft.document.body_en), wordpress: await studioWordPressDetail(id), delivery: studioDeliveryCapabilities() } : null);
+    const draft = await studioDraftWithReport(param(req, 'id'));
+    return orNotFound(req, reply, draft && { ...draft, body_html: renderReviewedBody(draft.document.body_en), delivery: studioDeliveryCapabilities() });
   }));
+  app.get('/api/admin/studio/drafts/:id/ledger', adminHandler(async (req, reply) => orNotFound(req, reply, await studioDraftReport(param(req, 'id')))));
   app.patch('/api/admin/studio/drafts/:id', adminHandler(async (req,reply,admin) => orNotFound(req,reply,await saveStudioDraft(param(req,'id'),body(req),actorOf(admin)))));
   app.get('/api/admin/studio/drafts/:id/figures',adminHandler(async(req,reply)=>orNotFound(req,reply,await studioDraftFigures(param(req,'id')))));
   app.get('/api/admin/studio/drafts/:id/covers',adminHandler(async(req,reply)=>orNotFound(req,reply,await studioCovers(param(req,'id')))));

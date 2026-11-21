@@ -41,7 +41,11 @@ for (const width of [1440, 768, 390]) test(`manual delivery keeps upload, adopti
       assert.equal(body.version, draft.version);
       assert.equal(body.revision, covers.revision);
       if (url.pathname.endsWith('/covers')) {
-        covers.candidates.push({ hash: 'candidate-one', fileName: body.fileName as string, alt_en: body.alt_en as string, caption_en: body.caption_en as string, width: 480, height: 270, src: image });
+        covers.candidates.push({ hash: 'candidate-' + (covers.revision + 1), fileName: body.fileName as string, alt_en: body.alt_en as string, caption_en: body.caption_en as string, width: 480, height: 270, src: image });
+        covers.revision++;
+      }
+      if (request.method === 'DELETE') {
+        covers.candidates = covers.candidates.filter(candidate => candidate.hash !== url.pathname.split('/').at(-1));
         covers.revision++;
       }
       if (url.pathname.endsWith('/cover-selection')) { covers.selectedHash = body.hash as string | null; covers.confirmed = false; covers.confirmedVersion = null; covers.revision++; }
@@ -147,6 +151,8 @@ for (const width of [1440, 768, 390]) test(`manual delivery keeps upload, adopti
 
     await page.getByRole('navigation', { name: '当前稿件流程' }).getByRole('button', { name: '配图', exact: true }).click();
     await expect(page.getByRole('navigation', { name: '当前稿件流程' }).getByRole('link', { name: '选题' })).toHaveAttribute('href', '/admin/studio/pitch?id=original-pitch');
+    const disclosure = page.locator('details').filter({ has: page.getByLabel('封面图片文件', { exact: true }) });
+    await expect(disclosure).toHaveJSProperty('open', true);
     await page.getByLabel('封面图片文件', { exact: true }).setInputFiles({ name: 'cabinet.png', mimeType: 'image/png', buffer: Buffer.from(image.split(',')[1], 'base64') });
     await page.getByLabel('封面图片说明（英文 ALT）', { exact: true }).fill(coverAlt);
     await page.getByRole('button', { name: '上传为候选', exact: true }).click();
@@ -160,6 +166,8 @@ for (const width of [1440, 768, 390]) test(`manual delivery keeps upload, adopti
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
     await expect.poll(() => page.getByRole('img', { name: coverAlt, exact: true }).evaluate(image => (image as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
     await screenshot('cover-selected');
+    await visit(page, web.origin + '/admin/studio/drafts/manual-fixture?stage=cover');
+    await expect(disclosure).toHaveJSProperty('open', false);
     const replacement = page.locator('summary').filter({ hasText: '添加或替换封面' });
     const replacementFile = page.getByLabel('封面图片文件', { exact: true });
     const replacementAlt = page.getByLabel('封面图片说明（英文 ALT）', { exact: true });
@@ -174,12 +182,19 @@ for (const width of [1440, 768, 390]) test(`manual delivery keeps upload, adopti
     await expect(replacementAlt).toHaveValue('Replacement panel');
     await expect(replacementCaption).toHaveValue('Retain this description.');
     assert.equal(await replacementFile.evaluate(input => (input as HTMLInputElement).files?.[0]?.name), 'replacement.png');
-    await replacementFile.setInputFiles([]); await replacementAlt.fill(''); await replacementCaption.fill('');
     assert.equal(writes.length, 2, 'opening and closing replacement controls retains inputs without writing');
+    await page.getByRole('button', { name: '上传为候选', exact: true }).click();
+    const unused = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'replacement.png', exact: true }) });
+    await expect(unused).toBeVisible();
+    await expect(disclosure).toHaveJSProperty('open', true);
+    await unused.getByRole('button', { name: '移除候选', exact: true }).click();
+    await expect(unused).toHaveCount(0);
+    await expect(disclosure).toHaveJSProperty('open', true);
+    await expect(page.getByRole('button', { name: '当前采用', exact: true })).toBeDisabled();
     await page.getByRole('button', { name: '检查交付文件', exact: true }).click();
     await expect(page.getByRole('link', { name: '下载交付包', exact: true })).toHaveCount(0);
     await page.getByRole('button', { name: '确认当前成品', exact: true }).click();
-    await expect(page.getByRole('link', { name: '下载交付包', exact: true })).toHaveAttribute('href', '/api/admin/studio/drafts/manual-fixture/export?format=bundle&version=4&coverRevision=3');
+    await expect(page.getByRole('link', { name: '下载交付包', exact: true })).toHaveAttribute('href', '/api/admin/studio/drafts/manual-fixture/export?format=bundle&version=4&coverRevision=5');
     await expect(page.getByRole('link', { name: '英文 HTML', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: '直接上线', exact: true })).toHaveCount(0);
     await expect(page.getByRole('button', { name: '推送WordPress草稿', exact: true })).toHaveCount(0);
@@ -187,7 +202,7 @@ for (const width of [1440, 768, 390]) test(`manual delivery keeps upload, adopti
     await screenshot('delivery-confirmed');
     await page.reload();
     await expect(page.getByRole('link', { name: '下载交付包', exact: true })).toBeVisible();
-    assert.equal(writes.length, 3, 'reload and stage changes issue no writes');
+    assert.equal(writes.length, 5, 'reload and stage changes issue no writes');
     assert.equal(writes.some(write => /\/(wordpress|publish|review)$/.test(write.path)), false);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
     await page.goto(web.origin + '/admin/settings');

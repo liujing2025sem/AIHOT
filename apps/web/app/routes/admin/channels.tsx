@@ -92,7 +92,7 @@ export default function Channels() {
       {!data.modelCallsEnabled && <p className="mb-4 text-[13px] text-ink-3">当前生成总开关关闭：可以保存配置和检查模型列表，实际生成暂停。</p>}
       {data.activeId === null && <p className="mb-4 text-[13px] text-ink-3">尚未切换渠道，现有调用继续使用原环境配置。点击“保存并使用此渠道”后生效。</p>}
       <Tabs value={selected} onValueChange={(value) => setSelected(value as AdminChannelId)}>
-        <TabsList aria-label="API 渠道" className="flex flex-wrap justify-start">
+        <TabsList aria-label="模型连接" className="flex flex-wrap justify-start">
           {data.channels.map((channel) => <TabsTrigger key={channel.id} value={channel.id}>{channel.name}{channel.active ? " · 当前" : ""}</TabsTrigger>)}
         </TabsList>
         {data.channels.map((channel) => (

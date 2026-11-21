@@ -22,6 +22,12 @@ const api = fakeApi((url, _res, req) => {
   if (req.method !== 'GET' && url.pathname !== '/api/site/track') writes.push(url.pathname);
   if (url.pathname === '/api/admin/me') return { name: 'Synthetic editor', csrf: 'fixture', dev: false };
   if (url.pathname === '/api/admin/nav-counts') return {};
+  if (url.pathname === '/api/admin/studio/briefs/inspection') {
+    const ids = url.searchParams.getAll('article_ids'), valid = ids.filter(id => fixtureMaterials.find(a => a.id === id)?.body_status === 'ok').length;
+    return { article_ids: ids, counts: { selected: ids.length, independent_events: ids.length, eligible_independent_events: valid, additional_events_needed: Math.max(0, 5 - valid) }, can_compose: valid === ids.length && ids.length >= 5, duplicates: [],
+      materials: ids.map(id => { const material = fixtureMaterials.find(a => a.id === id)!; return { article_id: id, title: material.title, source_name: material.source_name, code: material.body_status === 'ok' ? 'eligible' : 'missing_body', duplicate_of: null, window_days: 14, date_basis: 'published',
+        issues: material.body_status === 'ok' ? [] : [{ code: 'missing_body', message_zh: '尚无完整正文。', action_zh: '请先补齐正文或移除。' }] }; }) };
+  }
   if (url.pathname === '/api/admin/studio/review-metrics') return {};
   if (url.pathname === '/api/admin/studio/pitches') return { rows: [{ id: 'pitch-fixture', title: '买家如何核对箱体尺寸？', version: 2, status: 'ready', task_id: null }] };
   if (url.pathname === '/api/admin/studio') return {
@@ -55,7 +61,7 @@ test('home resumes an English-only draft, a saved pitch and waiting database tas
   homeTasks = [{ id: 'task-existing', state: 'waiting' }];
   html = await (await fetch(web.origin + '/admin/workbench')).text();
   assert.match(html, /<h2[^>]*id="resume-title"[^>]*>买家如何核对箱体尺寸？<\/h2>/);
-  assert.match(html, /href="\/admin\/studio\/pitch\?id=pitch-fixture"[^>]*>继续选题</);
+  assert.match(html, /href="\/admin\/studio\/pitch\?id=pitch-fixture"[^>]*>继续买家问题</);
   assert.match(html, /项未完成任务/);
   assert.deepEqual(writes, []);
 });
@@ -127,7 +133,7 @@ for (const width of [1440, 390, 320]) test(`candidate choices expose stored cont
     await page.keyboard.press('Escape');
     await page.getByRole('checkbox', { name: '选择 ' + fixtureMaterials[4].title, exact: true }).check();
     await expect(page.getByRole('button', { name: '合成一期短讯', exact: true })).toBeDisabled();
-    await expect(page.getByRole('region', { name: '已选素材操作' })).toContainText('去重后满 5 个独立事件');
+    await expect(page.getByRole('region', { name: '已选素材操作' })).toContainText('初步识别 5 个事件，其中 5 个可用于短讯');
     await screenshot('selected');
 
     const options = page.getByRole('button', { name: '选稿设置', exact: true });
@@ -137,7 +143,7 @@ for (const width of [1440, 390, 320]) test(`candidate choices expose stored cont
     await expect(dialog).toContainText('本次合成一期短讯');
     await expect(dialog.getByLabel('目标页面（选填）', { exact: true })).toHaveCount(0);
     await expect(dialog.getByLabel('内容类型', { exact: true })).toHaveCount(0);
-    await expect(dialog.getByRole('button', { name: '另存为 Agent 文件任务', exact: true })).toHaveCount(0);
+    await expect(dialog.getByRole('button', { name: '另存为 Agent 文件任务', exact: true })).toBeEnabled();
     await expect(dialog.getByText(/直接上线|一键成文并上线/)).toHaveCount(0);
     await screenshot('manual-options');
     await dialog.getByRole('button', { name: '移除 ' + fixtureMaterials[4].title, exact: true }).click();

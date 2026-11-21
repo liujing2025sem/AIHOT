@@ -23,7 +23,7 @@ export async function loader({ request }: Route.LoaderArgs) {
   ]);
   return { ...overview, pitches: pitches.rows };
 }
-export const meta = () => [{ title: '工作台 · AIHOT' }];
+export const meta = () => [{ title: '工作台 · Chipshow Studio' }];
 
 export default function Workbench({ loaderData: data }: Route.ComponentProps) {
   const drafts = [...data.drafts].sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at));
@@ -34,7 +34,7 @@ export default function Workbench({ loaderData: data }: Route.ComponentProps) {
   const next = resume
     ? { title: approved ? '准备交付' : '核对内容', hint: approved ? '检查配图和交付文件。' : '核对待确认原句，需要修改时采纳建议或编辑正文。', button: approved ? '检查交付文件' : '继续审稿', to: `/admin/studio/drafts/${encodeURIComponent(resume.id)}${approved ? '?stage=delivery' : ''}` }
     : savedPitch
-      ? { title: '继续已保存的选题', hint: '打开原选题，查看已备好的资料和处理进度。', button: '继续选题', to: `/admin/studio/pitch?id=${encodeURIComponent(savedPitch.id)}` }
+      ? { title: '继续已保存的买家问题', hint: '打开原买家问题，查看已备好的资料和处理进度。', button: '继续买家问题', to: `/admin/studio/pitch?id=${encodeURIComponent(savedPitch.id)}` }
       : { title: '写下买家问题', hint: '写下问题，确认方向后生成英文稿。', button: '写下买家问题', to: '/admin/studio/pitch' };
   return <AdminPage title="工作台">
     {activeTasks.length > 0 && <p className="mb-4 text-sm"><Link to="/admin/studio?tab=tasks" className="inline-flex min-h-12 items-center gap-2 rounded-control font-medium text-accent focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent">查看 {activeTasks.length} 项未完成任务<ArrowUpRight className="size-4" aria-hidden="true" /></Link></p>}
@@ -58,7 +58,7 @@ export default function Workbench({ loaderData: data }: Route.ComponentProps) {
       </section>
       <section aria-labelledby="recent-pitches-title">
         <header><h2 id="recent-pitches-title">已保存的买家问题</h2><Link to="/admin/studio/pitch">全部买家问题</Link></header>
-        {data.pitches.length ? <ul className="workbench-document-list" role="list">{data.pitches.slice(0, 6).map(pitch => <li key={pitch.id}><Link to={`/admin/studio/pitch?id=${encodeURIComponent(pitch.id)}`}><BookOpenText aria-hidden="true" /><span><strong>{pitch.title}</strong><span>{pitchLabels[pitch.status] || pitch.status}</span></span><ArrowUpRight aria-hidden="true" /></Link></li>)}</ul> : <p className="workbench-empty">保存的选题会显示在这里。</p>}
+        {data.pitches.length ? <ul className="workbench-document-list" role="list">{data.pitches.slice(0, 6).map(pitch => <li key={pitch.id}><Link to={`/admin/studio/pitch?id=${encodeURIComponent(pitch.id)}`}><BookOpenText aria-hidden="true" /><span><strong>{pitch.title}</strong><span>{pitchLabels[pitch.status] || pitch.status}</span></span><ArrowUpRight aria-hidden="true" /></Link></li>)}</ul> : <p className="workbench-empty">保存的买家问题会显示在这里。</p>}
       </section>
     </div>
 

@@ -97,6 +97,43 @@ test('receive, edit, review and export persist; duplicate receives do not overwr
  assert.equal(d.status,'approved');assert.match((await exportStudioDraft(d.id,'html'))!.body,/LED driver sample plan/);assert.doesNotMatch((await exportStudioDraft(d.id,'html'))!.body,/人工改过/);assert.match((await exportStudioDraft(d.id,'review'))!.body,/人工改过/);
  await saveStudioDraft(d.id,{...edit,version:d.version,title_zh:'再次修改'},actor);assert.equal((await studioDraft(d.id))!.status,'draft');await assert.rejects(exportStudioDraft(d.id,'md'),/审稿/);
 });
+test('private draft detail and ledger read the same article, task and pitch receipts without prefix collisions',async()=>{
+ const {task,response}=await input();await receiveStudioTask(task.id,response,actor);
+ const [draft]=await sql`SELECT id,version FROM studio_drafts WHERE task_id=${task.id}`;
+ const pitchId='pitch_'+task.id;
+ await sql`UPDATE studio_tasks SET request=jsonb_set(request,'{editorial_plan}',${sql.json({card_id:pitchId,question_id:null,action:'new_brief',question:'Evidence',existing_url:'',requires_first_party:false})}) WHERE id=${task.id}`;
+ const subjects=[`studio-task:${task.id}`,`studio-draft:${draft.id}:rev:2`,`studio-revision:${draft.id}:3`,
+   `studio-fragment:${task.id}:0`,`studio-pitch:${pitchId}:1`,`studio-recommendation:${pitchId}`,
+   `studio-draft:${draft.id}0:rev:2`,`studio-pitch:${pitchId.replace('_','X')}:1`];
+ for(const subject of subjects){
+   const [r]=await sql`INSERT INTO receipts(logical_key,service,purpose,subject,status) VALUES(${subject},'fixture','studio_editorial',${subject},'failed') RETURNING id`;
+   await sql`INSERT INTO receipt_attempts(receipt_id,attempt,service,status,cost,currency,cost_basis,finished_at)
+     VALUES(${r.id},1,'fixture','failed',0.1,'CNY','actual',now())`;
+ }
+ const url='/api/admin/studio/drafts/'+draft.id;
+ assert.equal((await app.inject({url:url+'/ledger'})).statusCode,401);
+ const {token}=await passwordLogin(config.adminPassword!,'/admin','ledger-test'), headers={cookie:`${SESSION_COOKIE}=${token}`};
+ assert.equal((await app.inject({url:'/api/admin/studio/drafts/missing-'+suffix+'/ledger',headers})).statusCode,404);
+ const [detail,report]=await Promise.all([app.inject({url,headers}),app.inject({url:url+'/ledger',headers})]);
+ assert.equal(detail.statusCode,200,detail.body);assert.equal(report.statusCode,200,report.body);
+ const {deliverables,ledger}=detail.json();
+ assert.deepEqual(report.json(),{deliverables,ledger});
+ assert.equal(deliverables.prose.version,draft.version);
+ assert.equal(ledger.units.articles.generated,1);
+ assert.equal(ledger.cases.billedFailedOrUnknownAttempts,6);
+ assert.equal(ledger.cost.byCurrency.CNY.actual,'0.600000');
+ assert.equal(ledger.timing.operatorReviewMinutes,null);
+ await sql`UPDATE studio_tasks SET request=request-'editorial_plan' WHERE id=${task.id}`;
+ await sql`INSERT INTO studio_recommendations(id,input_key,document,task_id,updated_by)
+   VALUES(${pitchId},${pitchId},'{}',${task.id},${actor})`;
+ await sql`UPDATE studio_drafts SET document=jsonb_set(document,'{figures}','null') WHERE id=${draft.id}`;
+ const linked=await app.inject({url:url+'/ledger',headers});
+ assert.equal(linked.statusCode,200,linked.body);
+ assert.equal(linked.json().deliverables.figures.configuredCount,0);
+ assert.deepEqual(linked.json().ledger.attempts,ledger.attempts);
+ assert.deepEqual(linked.json().ledger.cost,ledger.cost);
+});
+
 test('draft GET renders complete Markdown and HTML safely without changing source or review state',async()=>{
  const {task,response}=await input();await receiveStudioTask(task.id,response,actor);
  const [row]=await sql`SELECT id FROM studio_drafts WHERE task_id=${task.id}`;

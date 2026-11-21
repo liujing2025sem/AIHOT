@@ -1,12 +1,11 @@
 import { createHash } from 'node:crypto';
-import { marked } from 'marked';
 import { z } from 'zod';
 import { CATEGORIES } from '@aihot/industry/taxonomy';
 import { audit, Conflict } from '../audit.ts';
 import { config, credential } from '../config.ts';
 import { sql, type Tx } from '../db.ts';
 import { lockStudioPublication } from './studio.ts';
-import { sanitizeReviewedHtml } from './studio-reviewed-html.ts';
+import { renderReviewedBody } from './studio-reviewed-html.ts';
 import { publicStudioTitle, studioUpgradeContext } from './studio-upgrade.ts';
 import { wpFigures, wpUpdateTarget, type PublishedFigure } from './studio-publishing-wordpress.ts';
 import type { PublicationIssue } from './studio-publishing-content.ts';
@@ -83,19 +82,21 @@ function receiptView(receipt: Receipt, target: Settings, draftId: string) {
   const { site: _site, ...result } = receipt;
   return { ...result, editUrl, recoveryKey: !postId && (receipt.state === 'pending' || receipt.state === 'unknown') ? slugOf(draftId) : null };
 }
-export async function studioWordPressDetail(id: string) {
+export async function studioWordPressDetail(id: string, db: Tx | typeof sql = sql) {
   const delivery = studioDeliveryCapabilities();
   const target = settings(false);
-  const [draft] = await sql<{ version: number }[]>`SELECT version FROM studio_drafts WHERE id=${id}`;
-  const [approval] = await sql<{ after: { version?: number } }[]>`SELECT after FROM audit_log WHERE subject=${`studio-draft:${id}`}
-    AND action='studio.draft.approve' ORDER BY id DESC LIMIT 1`;
-  const [synced] = await sql<{ after: Receipt }[]>`SELECT after FROM audit_log WHERE subject=${subjectOf(id)}
-    AND action=${auditAction} AND after->>'state'='pushed' AND after ? 'expected' ORDER BY id DESC LIMIT 1`;
+  const [[draft], [approval], [synced], receipt] = await Promise.all([
+    db<{ version: number }[]>`SELECT version FROM studio_drafts WHERE id=${id}`,
+    db<{ after: { version?: number } }[]>`SELECT after FROM audit_log WHERE subject=${`studio-draft:${id}`}
+      AND action='studio.draft.approve' ORDER BY id DESC LIMIT 1`,
+    db<{ after: Receipt }[]>`SELECT after FROM audit_log WHERE subject=${subjectOf(id)}
+      AND action=${auditAction} AND after->>'state'='pushed' AND after ? 'expected' ORDER BY id DESC LIMIT 1`,
+    target.ready ? latest(id, db) : null,
+  ]);
   const versions = { currentVersion: draft?.version ?? null, approvedVersion: approval?.after.version ?? null,
     syncedVersion: target.ready && synced?.after.site === target.base.href ? synced.after.version : null };
   const state = { ...versions, currentSynced: versions.currentVersion !== null && versions.currentVersion === versions.syncedVersion };
   if (!target.ready) return { ...state, ready: false, recoveryReady: false, message: target.message, receipt: null };
-  const receipt = await latest(id);
   if (receipt && receipt.state !== 'not_sent' && receipt.site !== target.base.href) {
     return { ...state, currentSynced: false, ready: false, recoveryReady: false, message: '此稿已绑定另一 WordPress 站点，请让维护人核对站点配置。', receipt: null };
   }
@@ -201,7 +202,7 @@ export async function pushStudioWordPressDraft(id: string, raw: unknown, actor: 
       throw new Conflict('影子稿须独立于原已发布页面；原页绑定或状态无法确认时不会写入。');
     }
     const base = { ...receiptBase, ...(upgrade && existing ? { ...upgrade, target_post_id: existing.id } : {}) };
-    const html = sanitizeReviewedHtml(marked.parse(publication.body, { async: false }));
+    const html = renderReviewedBody(publication.body);
     const content = input.kind === 'brief' && !/<(?:section|div)\b[^>]*class=["'][^"']*\bcs-brief\b/i.test(html)
       ? `<section class="cs-brief">${html}</section>` : html;
     return { base, content };

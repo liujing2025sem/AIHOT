@@ -90,14 +90,14 @@ export async function studioOverview(f: { q?: string; source?: string; quality?:
 }
 
 export async function studioGenerationStatus() {
-  if (!config.modelCallsEnabled) return { ready: false, reason: '尚未开启写作：到 API 渠道选择写作模型、配置密钥并开启生成。' };
+  if (!config.modelCallsEnabled) return { ready: false, reason: '尚未开启写作：到“模型连接”选择写作模型、配置密钥并开启生成。' };
   try {
     const channel = await resolveChannel();
-    if (!(channel ? channel.apiKey : credential('models', 'LLM_API_KEY'))) return { ready: false, reason: '写作渠道缺少密钥，请在 API 渠道中配置。' };
-    if (!(channel?.model ?? credential('models', 'LLM_MODEL'))) return { ready: false, reason: '尚未选择写作模型，请在 API 渠道中配置。' };
+    if (!(channel ? channel.apiKey : credential('models', 'LLM_API_KEY'))) return { ready: false, reason: '写作渠道缺少密钥，请在“模型连接”中配置。' };
+    if (!(channel?.model ?? credential('models', 'LLM_MODEL'))) return { ready: false, reason: '尚未选择写作模型，请在“模型连接”中配置。' };
     return { ready: true, reason: '写作配置已就绪；点击后调用模型，按渠道计费。尚不代表真实写作已测试通过。' };
   } catch {
-    return { ready: false, reason: '当前写作渠道不可用，请到 API 渠道检查启用状态和模型配置。' };
+    return { ready: false, reason: '当前写作渠道不可用，请到“模型连接”检查启用状态和模型配置。' };
   }
 }
 
@@ -239,7 +239,7 @@ export async function generateStudioTask(id: string, actor: string) {
   if (!task) return null;
   if (task.state === 'received' || task.state === 'blocked') return { id, state: task.state, reused: true, gate: task.response?.editorial_gate };
   const packet = packetSchema.parse(task.request);
-  if(packet.brief)invalid('短讯合集使用专用合成任务，请回到今日选稿查看进度；不会再逐条生成散稿。');
+  if(packet.brief)invalid('短讯合集使用专用合成任务，请回到新闻材料查看进度；不会再逐条生成散稿。');
   if(packet.pitch?.fragments_plan)invalid('此命题按片段成稿，请回到命题采编页查看或启动片段；不会再调用整页模型。');
   if(!packet.articles.length)invalid('该选题尚未绑定完整原文，请先补证据；画像不是事实来源。');
   if (packet.articles.length > (packet.pitch?9:4)) invalid('单次成稿素材超过上限，请减少选择。');
@@ -262,18 +262,21 @@ async function draftReviewState(row: DraftRow, packet: Packet, db: Db = sql) {
   const issues=buildEditorialIssues(packet,storedDraft(row.document),gate);
   return { gate, issues, confirmed_issues:await priorConfirmations(row.id,issues,db) };
 }
-export async function studioDraft(id: string) {
-  const [row] = await sql<DraftRow[]>`SELECT * FROM studio_drafts WHERE id=${id}`;
+export async function studioDraft(id: string, db: Db = sql) {
+  const [row] = await db<DraftRow[]>`SELECT * FROM studio_drafts WHERE id=${id}`;
   if (!row) return null;
-  const task=await studioTask(row.task_id);
+  const task=await studioTask(row.task_id, db);
   const packet=packetSchema.parse(task.request);
   const draft=storedDraft(row.document);
   const reconciled=(row.status==='draft'||row.status==='in_review')&&!packet.brief&&!draft.brief&&packet.pitch?.fragments_plan?.fragments?.length
     ? manuallyEditedFragmentPacket(packet,draft) : null;
-  const state=await draftReviewState(row,packet);
-  const [approval]=await sql<{after:{version?:number}}[]>`SELECT after FROM audit_log WHERE subject=${`studio-draft:${id}`}
-    AND action='studio.draft.approve' ORDER BY id DESC LIMIT 1`;
-  const [pitch]=await sql<{id:string}[]>`SELECT id FROM studio_recommendations WHERE task_id=${row.task_id} ORDER BY created_at DESC LIMIT 1`;
+  const [state, [approval], [pitch], material, history] = await Promise.all([
+    draftReviewState(row,packet,db),
+    db<{after:{version?:number}}[]>`SELECT after FROM audit_log WHERE subject=${`studio-draft:${id}`}
+      AND action='studio.draft.approve' ORDER BY id DESC LIMIT 1`,
+    db<{id:string}[]>`SELECT id FROM studio_recommendations WHERE task_id=${row.task_id} ORDER BY created_at DESC LIMIT 1`,
+    studioMaterial(row.article_id, db), auditHistory(`studio-draft:${id}`, 20, db),
+  ]);
   return { ...row, ...state, pitch_id:pitch?.id??null, currentVersion:row.version, approvedVersion:approval?.after.version??null,
     manual_edit_recovery:reconciled&&reconciled!==packet?{available:true as const}:null,
     suggestions:reviewEditSuggestions(packet,draft,state.issues),
@@ -283,7 +286,7 @@ export async function studioDraft(id: string) {
       scope_question:packet.pitch?.scope?.question,
       unanswered_questions:packet.pitch?.scope?.omitted_questions??[],additions:packet.pitch?.editorial_choices?.additions??[]},
     engineer_review:packet.pitch?.engineer??null,
-    source_snapshots:packet.articles, source_snapshot:packet.articles.find(a=>a.binding.article_id===row.article_id)!, material: await studioMaterial(row.article_id), history: await auditHistory(`studio-draft:${id}`) };
+    source_snapshots:packet.articles, source_snapshot:packet.articles.find(a=>a.binding.article_id===row.article_id)!, material, history };
 }
 export async function studioDraftFigures(id:string){
   const [row]=await sql<DraftRow[]>`SELECT * FROM studio_drafts WHERE id=${id}`;
