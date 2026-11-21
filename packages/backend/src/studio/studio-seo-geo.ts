@@ -1,0 +1,330 @@
+import {
+  CHIPSHOW_STRATEGIC_LANES, chipshowPageOwnership, classifyChipshowLane, evaluateSeoGeoReadiness,
+  signalCommand, summarizeGlobalStudioReceipts, type GlobalReceiptAttemptInput, type GscRow, type SearchBatch,
+  type SeedCounts, type SemrushRow, type SeoGeoBoardResponse, type SeoGeoDraftAuditInput, type SignalKind,
+} from '@aihot/contracts/studio-seo-geo';
+import { audit } from '../audit.ts';
+import { sql, type Tx } from '../db.ts';
+import { newUuid, sha256 } from '../lib/ids.ts';
+import { demandProfiles, DemandCsvError } from './studio-demand.ts';
+import { demandCsvFields, demandCsvOptions, parseDemandCsv } from './studio-demand-csv.ts';
+
+type Signal = { kind: SignalKind; query: string; page: string; position: number; period: string | null;
+  clicks: number | null; impressions: number | null; volume: number | null };
+type QuestionDoc = { question: string; question_en?: string; keywords: string[]; keywords_en?: string[]; keywords_zh?: string[];
+  active: boolean; existing_url: string; requires_first_party: boolean; content_type: string };
+type Question = { id: string; version: number; document: QuestionDoc };
+const weeklyKey = 'studio.recommendations.weekly_limit', daysKey = 'studio.recommendations.lookback_days';
+const signalKey = (s: Signal) => 'seo-geo-signal:' + sha256(`${s.kind}:${s.query.toLowerCase()}:${s.page}`).slice(0, 24);
+const questionTitle = (query: string) => `围绕“${query.slice(0, 420)}”，采购与工程落地前需要核对哪些条件与参数？`;
+const normalize = (text: string) => text.trim().toLowerCase();
+const terms = (doc: QuestionDoc) => [...doc.keywords, ...(doc.keywords_en ?? []), ...(doc.keywords_zh ?? [])];
+const laneOf = (s: Signal) => classifyChipshowLane(s.query + ' ' + s.page);
+const readQuestions = (tx: Tx) => tx<Question[]>`SELECT id, version, document, updated_at FROM studio_questions ORDER BY updated_at DESC, id`;
+
+function questionIndex(rows: Question[]) {
+  const keyword = new Map<string, Question>(), title = new Map<string, Question>(), pages = new Map<string, Question[]>();
+  for (const q of rows) {
+    for (const term of terms(q.document).map(normalize)) if (!keyword.has(term)) keyword.set(term, q);
+    title.set(normalize(q.document.question), q);
+    const url = q.document.existing_url;
+    if (!pages.has(url)) pages.set(url, []);
+    pages.get(url)!.push(q);
+  }
+  return (s: Signal, allowPageOnly: boolean) => {
+    const exact = keyword.get(normalize(s.query)) ?? title.get(normalize(questionTitle(s.query)));
+    if (exact) return exact;
+    const candidates = pages.get(s.page);
+    if (!candidates) return undefined;
+    const tokens = new Set(normalize(s.query).match(/[\p{L}\p{N}]+/gu));
+    return candidates.find(q => terms(q.document).some(t => normalize(t).split(/\s+/).some(word => tokens.has(word))))
+      ?? (allowPageOnly ? candidates[0] : undefined);
+  };
+}
+
+// Imports may backfill older periods. Preserve the original label, including its market.
+function latestPeriod(rows: {period: string | null}[]) {
+  let latest: string | null = null, latestDate = '';
+  for (const {period} of rows) {
+    if (!period) continue;
+    const date = period.match(/^\d{4}-\d{2}(?:-\d{2})?/)?.[0] ?? '';
+    if (latest === null || date > latestDate) { latest = period; latestDate = date; }
+  }
+  return latest;
+}
+
+async function searchPanels(tx: Tx, questions: Question[]) {
+  const batches = await tx<(Omit<SearchBatch,'created_at'> & {created_at: Date})[]>`
+    SELECT id, kind, row_count, created_at FROM studio_import_batches WHERE kind IN ('gsc','semrush') ORDER BY created_at DESC, id`;
+  const signals = await tx<{ id: string; record: Signal }[]>`
+    SELECT s.id, s.record FROM studio_search_signals s JOIN studio_import_batches b ON b.id=s.batch_id
+    WHERE b.kind IN ('gsc','semrush') ORDER BY b.created_at DESC, b.id, s.id`;
+  const cards = await tx<{id: string; question_id: string; input_key: string}[]>`
+    SELECT id, question_id, input_key FROM studio_recommendations WHERE question_id IS NOT NULL ORDER BY updated_at, id`;
+  const byQuestion = new Map(cards.map(c => [c.question_id, c.id])), byKey = new Map(cards.map(c => [c.input_key, c.id]));
+  const findQuestion = questionIndex(questions);
+  const gsc: GscRow[] = [], semrush: SemrushRow[] = [];
+  for (const { id, record: s } of signals) {
+    const { query, page, position, period } = s, ownership = chipshowPageOwnership(page);
+    const q = findQuestion(s, true);
+    const common = { id, query, page, position, period, ownership, lane: laneOf(s),
+      matchedQuestionId: q?.id ?? null, matchedRecommendationId: byKey.get(signalKey(s)) ?? (q && byQuestion.get(q.id)) ?? null };
+    if (s.kind === 'gsc') {
+      const { clicks, impressions } = s;
+      const ctr = impressions && impressions > 0 && clicks !== null ? clicks / impressions : null;
+      const lowCtrHighImpression = impressions !== null && impressions >= 100 && ctr !== null && ctr < 0.02;
+      const opportunityKind = position >= 4 && position <= 20 ? 'striking_distance' : lowCtrHighImpression ? 'low_ctr' : position <= 3 ? 'defend_top3' : 'deep_rank';
+      gsc.push({ ...common, clicks, impressions, ctr, lowCtrHighImpression, opportunityKind });
+    } else {
+      const competitorGap = (ownership === 'competitor' && position <= 10) || (ownership === 'own' && position > 10);
+      semrush.push({ ...common, volume: s.volume, competitorGap });
+    }
+  }
+  const serialized = batches.map(b => ({ ...b, created_at: b.created_at.toISOString() }));
+  const active = questions.filter(q => q.document.active).map(({document: d}) => ({
+    lane: classifyChipshowLane([d.question, d.question_en, ...terms(d)].join(' ')), blank: !d.existing_url.trim(),
+  }));
+  const lanes = CHIPSHOW_STRATEGIC_LANES.map(lane => ({ ...lane,
+    ownSignalCount: semrush.filter(s => s.lane === lane.key && s.ownership === 'own').length,
+    competitorGapCount: semrush.filter(s => s.lane === lane.key && s.competitorGap).length,
+    totalQuestionCount: active.filter(q => q.lane === lane.key).length,
+    blankGapQuestionCount: active.filter(q => q.lane === lane.key && q.blank).length,
+  }));
+  const striking = (r: GscRow) => r.opportunityKind === 'striking_distance';
+  return {
+    questions: { totalQuestions: questions.length, activeQuestions: active.length, boundExistingUrlCount: active.filter(q => !q.blank).length,
+      geoGapCount: active.filter(q => q.blank).length, byLane: Object.fromEntries(lanes.map(l => [l.key, l.totalQuestionCount])) as SeoGeoBoardResponse['questions']['byLane'] },
+    gscPanel: { totalRows: gsc.length, latestPeriod: latestPeriod(gsc), strikingDistanceCount: gsc.filter(striking).length,
+      lowCtrHighImpressionCount: gsc.filter(r => r.lowCtrHighImpression).length, batches: serialized.filter(b => b.kind === 'gsc'),
+      rows: gsc.sort((a,b) => Number(striking(b)) - Number(striking(a)) || (b.impressions ?? -1) - (a.impressions ?? -1) || a.position - b.position).slice(0,100) },
+    semrushPanel: { totalRows: semrush.length, latestPeriod: latestPeriod(semrush), competitorGapCount: semrush.filter(r => r.competitorGap).length,
+      lanes, batches: serialized.filter(b => b.kind === 'semrush'),
+      rows: semrush.sort((a,b) => Number(b.competitorGap) - Number(a.competitorGap) || (b.volume ?? -1) - (a.volume ?? -1) || a.position - b.position).slice(0,100) },
+  };
+}
+
+async function receiptLedger(tx: Tx) {
+  const studio = await tx<GlobalReceiptAttemptInput[]>`
+    SELECT a.receipt_id AS "receiptId", a.attempt, r.purpose, r.subject, a.service, a.model, a.status,
+      a.cost::text AS cost, a.currency, a.cost_basis AS "costBasis"
+    FROM receipt_attempts a JOIN receipts r ON r.id=a.receipt_id
+    WHERE starts_with(r.purpose,'studio_') OR starts_with(coalesce(r.subject,''),'studio-') ORDER BY a.receipt_id, a.attempt`;
+  const pipeline = await tx<GlobalReceiptAttemptInput[]>`
+    WITH groups AS (
+      SELECT r.purpose, a.status, a.cost_basis, CASE WHEN a.cost IS NOT NULL THEN nullif(a.currency,'') END AS currency,
+        sum(a.cost)::text AS amount, count(*)::int AS calls, min(a.service) AS service
+      FROM receipt_attempts a JOIN receipts r ON r.id=a.receipt_id
+      WHERE NOT (starts_with(r.purpose,'studio_') OR starts_with(coalesce(r.subject,''),'studio-'))
+      GROUP BY r.purpose, a.status, a.cost_basis, CASE WHEN a.cost IS NOT NULL THEN nullif(a.currency,'') END
+    )
+    SELECT (-row_number() OVER (ORDER BY purpose, currency, cost_basis, status))::int AS "receiptId",
+      1 AS attempt, calls AS "attemptCount", purpose, null::text AS subject, service, null::text AS model,
+      status, CASE WHEN currency IS NOT NULL THEN amount END AS cost, currency, cost_basis AS "costBasis" FROM groups`;
+  const draftRows = await tx<{id: string; task_id: string}[]>`SELECT id, task_id FROM studio_drafts`;
+  const counts = new Map<string, number>();
+  for (const d of draftRows) counts.set(d.task_id, (counts.get(d.task_id) ?? 0) + 1);
+  const tasks = await tx<{id: string; state: string}[]>`SELECT id, state FROM studio_tasks`;
+  const recs = await tx<{id: string; task_id: string | null}[]>`SELECT id, task_id FROM studio_recommendations`;
+  return summarizeGlobalStudioReceipts([...studio, ...pipeline], {
+    draftIds: new Set(draftRows.map(d => d.id)),
+    tasks: new Map(tasks.map(t => [t.id, {state: t.state, draftCount: counts.get(t.id) ?? 0}])),
+    recommendations: new Map(recs.map(r => [r.id, {taskId: r.task_id, draftCount: r.task_id ? counts.get(r.task_id) ?? 0 : 0}])),
+  });
+}
+
+async function draftAudits(tx: Tx) {
+  const rows = await tx<(Omit<SeoGeoDraftAuditInput,'updatedAt'> & {updatedAt: Date})[]>`
+    SELECT d.id AS "draftId", d.task_id AS "taskId", d.version, d.status, d.updated_at AS "updatedAt",
+      d.document->>'title_en' AS "titleEn", d.document->>'title_zh' AS "titleZh", d.document->>'body_en' AS "bodyEn",
+      d.document->>'meta_description_en' AS "metaDescriptionEn", d.document->>'keyword_hypothesis' AS "keywordHypothesis",
+      d.document#>>'{source,url}' AS "sourceUrl", d.document#>>'{source,published_at}' AS "sourcePublishedAt",
+      coalesce(nullif(t.request#>>'{editorial_plan,existing_url}',''), t.request#>>'{pitch,existing_url}', '') AS "existingUrl",
+      (d.document->>'brief' IS NOT NULL) AS "isNewsBrief",
+      coalesce(d.document->'evidence','[]') AS evidence, coalesce(d.document->'figures','[]') AS figures
+    FROM studio_drafts d JOIN studio_tasks t ON t.id=d.task_id ORDER BY d.updated_at DESC, d.id LIMIT 50`;
+  return rows.map(row => {
+    const { draftId, taskId, version, status, titleEn, titleZh } = row, updatedAt = row.updatedAt.toISOString();
+    return { draftId, taskId, version, status, titleEn, titleZh, updatedAt, ...evaluateSeoGeoReadiness({...row, updatedAt}) };
+  });
+}
+
+export async function getSeoGeoCommandBoard(): Promise<SeoGeoBoardResponse> {
+  return sql.begin('isolation level repeatable read read only', async tx => {
+    const profiles = await demandProfiles(tx);
+    const [batches] = await tx<{n:number}[]>`SELECT count(*)::int AS n FROM studio_import_batches WHERE kind='inquiry'`;
+    const panels = await searchPanels(tx, await readQuestions(tx));
+    const { gscPanel, semrushPanel } = panels;
+    const [rec] = await tx<Omit<SeoGeoBoardResponse['recommendations'],'adoptionRate'>[]>`
+      SELECT count(*) FILTER (WHERE status IN ('pending','later'))::int AS "pendingCount",
+        count(*) FILTER (WHERE doc_trigger <> 'M' AND status='adopted')::int AS "adoptedCount",
+        count(*) FILTER (WHERE doc_trigger <> 'M' AND status='rejected')::int AS "rejectedCount",
+        count(*) FILTER (WHERE doc_trigger <> 'M' AND action='update_page')::int AS "updateOpportunityCount",
+        count(*) FILTER (WHERE doc_trigger <> 'M' AND action='update_page' AND completed)::int AS "updatesCompletedCount",
+        count(*) FILTER (WHERE doc_trigger='M')::int AS "manualTotalCount",
+        (SELECT value::int FROM settings WHERE key=${weeklyKey}) AS "weeklyLimit",
+        (SELECT value::int FROM settings WHERE key=${daysKey}) AS "lookbackDays"
+      FROM (SELECT status, completed, document->>'trigger' AS doc_trigger, document->>'action' AS action FROM studio_recommendations) r`;
+    const decided = rec.adoptedCount + rec.rejectedCount;
+    const [drafts] = await tx<SeoGeoBoardResponse['drafts'][]>`
+      SELECT count(*)::int AS "totalCount", count(*) FILTER (WHERE status='draft')::int AS "draftCount",
+        count(*) FILTER (WHERE status='in_review')::int AS "inReviewCount", count(*) FILTER (WHERE status='approved')::int AS "approvedCount",
+        (SELECT count(DISTINCT d.id)::int FROM studio_drafts d JOIN audit_log l ON l.subject='studio-draft:'||d.id
+          AND l.action='studio.draft.wordpress' AND l.after->>'state'='pushed') AS "wordpressShadowDeliveredCount" FROM studio_drafts`;
+    const [social] = await tx<SeoGeoBoardResponse['social'][]>`
+      SELECT count(*)::int AS "totalCount", count(*) FILTER (WHERE status='approved')::int AS "approvedCount",
+        count(*) FILTER (WHERE document->>'platform'='linkedin')::int AS "linkedinCount",
+        count(*) FILTER (WHERE document->>'platform'='facebook')::int AS "facebookCount",
+        count(*) FILTER (WHERE document->>'language'='en')::int AS "enCount",
+        count(*) FILTER (WHERE document->>'language'='zh')::int AS "zhCount" FROM studio_social_drafts`;
+    const pending = {state: 'pending_auth', badgeText: '待鉴权（当前使用 CSV 快照导入）', importedBatches: 0, importedRows: 0} as const;
+    const connectors: SeoGeoBoardResponse['connectors'] = [
+      {...pending, id: 'gsc_api', label: 'Google Search Console API', importedBatches: gscPanel.batches.length, importedRows: gscPanel.totalRows},
+      {...pending, id: 'ga4_api', label: 'GA4 站点转化 API'}, {...pending, id: 'bing_api', label: 'Bing Webmaster API'},
+      {id: 'semrush_csv', label: 'Semrush 竞争对标快照', state: 'csv_snapshot', badgeText: '地区快照估算 CSV（禁与实测相加）',
+        importedBatches: semrushPanel.batches.length, importedRows: semrushPanel.totalRows},
+    ];
+    return { demand: {...profiles.totals, roleCount: new Set(profiles.groups.map(g => g.role).filter(r => r !== '未知')).size, batchCount: batches.n},
+      ...panels, recommendations: {...rec, adoptionRate: decided ? rec.adoptedCount / decided : null},
+      drafts, social, connectors, draftAudits: await draftAudits(tx), receiptLedger: await receiptLedger(tx) };
+  });
+}
+
+const roles = demandCsvOptions.role;
+const laneQuestion = {
+  defend_lead: {role: roles[3], scenario: '交通与户外 DOOH', dimension: '场景', term: '交通诱导屏', english: 'traffic sign'},
+  direct_tutorial: {role: roles[0], scenario: '控制系统实机调试', dimension: '控制软件', term: '控制软件', english: 'receiving card'},
+  blue_ocean: {role: roles[2], scenario: '户外招牌运营与合规', dimension: '费用', term: '运营工况', english: 'operating conditions'},
+  component_selection: {role: roles[1], scenario: '商显器件与选型', dimension: '部件', term: '器件选型', english: 'display components'},
+};
+function questionDocument(s: Signal, title = questionTitle(s.query)) {
+  const lane = laneOf(s), { role, scenario, dimension, term, english } = laneQuestion[lane];
+  const keyword = s.query.trim().slice(0,80), en = /^[\x20-\x7e]+$/.test(keyword) && /[a-z]{2}/i.test(keyword) ? [keyword] : [english];
+  const zh = [term], tutorial = lane === 'direct_tutorial';
+  return { question: title, question_en: `What specifications and operating conditions matter for ${s.query.slice(0,420)}?`,
+    roles: [role], scenario, dimension, existing_url: chipshowPageOwnership(s.page) === 'own' ? s.page : '',
+    existing_url_provenance: 'operator_entered', condition_refs: [], source_ids: [],
+    demand_evidence: [{ type: s.kind, reference: `${s.kind.toUpperCase()} 排名 #${s.position}（数据期：${s.period ?? 'UNKNOWN'}）` }],
+    keywords_zh: zh, keywords_en: en, keywords: [...new Set([...zh, ...en, ...(keyword.length >= 2 ? [keyword] : [])])],
+    content_type: tutorial ? 'tutorial' : 'explainer', requires_first_party: tutorial, active: true };
+}
+async function insertQuestion(tx: Tx, doc: ReturnType<typeof questionDocument>, actor: string) {
+  const [inserted] = await tx<Question[]>`INSERT INTO studio_questions(id, document, created_by, updated_by)
+    VALUES(${'question-' + newUuid()}, ${tx.json(doc)}, ${actor}, ${actor})
+    ON CONFLICT ((document->>'question')) DO NOTHING RETURNING id, version, document`;
+  if (inserted) return { question: inserted, created: true };
+  const [question] = await tx<Question[]>`SELECT id, version, document FROM studio_questions WHERE document->>'question'=${doc.question}`;
+  return { question, created: false };
+}
+async function promote(tx: Tx, id: string, actor: string) {
+  const [row] = await tx<{record: Signal}[]>`SELECT record FROM studio_search_signals WHERE id=${id} FOR SHARE`;
+  if (!row) throw Object.assign(new Error('搜索信号不存在或批次已撤回。'), {statusCode: 400});
+  const signal = row.record, existing = questionIndex(await readQuestions(tx))(signal, false);
+  if (existing) return {signal, question: existing, created: false};
+  const result = await insertQuestion(tx, questionDocument(signal), actor);
+  if (result.created) await audit(actor, 'studio.seo_geo.promote_signal', 'studio-question:' + result.question.id,
+    null, null, {signal_id: id, version: result.question.version}, {db: tx});
+  return {signal, ...result};
+}
+export async function promoteSearchSignalToQuestion(input: unknown, actor: string) {
+  const {signal_id} = signalCommand.parse(input);
+  return sql.begin(async tx => {
+    const {question, created} = await promote(tx, signal_id, actor);
+    return {question_id: question.id, version: question.version, created};
+  });
+}
+type CardAction = 'update_page' | 'new_tutorial' | 'new_explainer';
+async function insertCard(tx: Tx, s: Signal, question: Question, actor: string, key: string) {
+  const q = question.document, existing = chipshowPageOwnership(q.existing_url) === 'own' ? q.existing_url : '';
+  const action: CardAction = existing ? 'update_page' : q.content_type === 'tutorial' ? 'new_tutorial' : 'new_explainer';
+  const id = 'recommendation-' + sha256(key).slice(0,32);
+  const doc = { key, trigger: 'C', question_id: question.id, article_id: null, article_revision: null, title: q.question,
+    change: `${s.kind.toUpperCase()} 查询“${s.query}”排名 #${s.position}（${s.period ?? 'UNKNOWN'}）`,
+    evidence: [{url: s.page, date: null, revision: null, query: s.query}],
+    reason: q.requires_first_party ? '备齐实机截图、版本和操作步骤后再成稿。' : '依据搜索快照选题，成稿前须绑定原文并核对参数。',
+    action, channels: ['blog','social'], existing_url: existing, requires_first_party: q.requires_first_party, needs_material: true,
+    demand_mentions: 0, priority: 3 };
+  const inserted = await tx`INSERT INTO studio_recommendations(id,input_key,question_id,document,updated_by)
+    VALUES(${id},${key},${question.id},${tx.json(doc)},${actor}) ON CONFLICT (input_key) DO NOTHING RETURNING id`;
+  if (inserted.length) return {recommendation_id: id, question_id: question.id, action, created: true};
+  const [card] = await tx<{recommendation_id:string; question_id:string; action:CardAction}[]>`
+    SELECT id AS recommendation_id, question_id, document->>'action' AS action FROM studio_recommendations WHERE input_key=${key}`;
+  return {...card, created: false};
+}
+export async function createSignalRecommendationCard(input: unknown, actor: string) {
+  const {signal_id} = signalCommand.parse(input);
+  return sql.begin(async tx => {
+    const {signal, question} = await promote(tx, signal_id, actor);
+    const card = await insertCard(tx, signal, question, actor, signalKey(signal));
+    if (card.created) await audit(actor, 'studio.seo_geo.create_card', 'studio-recommendation:' + card.recommendation_id,
+      null, null, {signal_id, question_id: card.question_id, action: card.action}, {db: tx});
+    return card;
+  });
+}
+
+const sample = '[基线样本 2026-10/11]';
+function baselineSignals(): {gsc: Signal[]; semrush: Signal[]} {
+  const own = 'https://www.chipshow.com/', example = 'https://example.org/';
+  const page = (host: string, query: string) => host + query.replaceAll(' ', '-') + '/';
+  const observed: [string, number, number, number][] = [
+    ['variable message sign', 4.2, 1400, 12], ['led billboard cost', 5.1, 830, 41],
+    ['front service outdoor led display', 8.4, 730, 18], ['outdoor led sign power consumption', 11.6, 650, 9],
+    ['digital billboard maintenance checklist', 14.3, 320, 7], ['stadium perimeter led display', 17.8, 240, 4],
+  ];
+  const estimates: [string, string, number, number][] = [
+    ['novastar vx1000 manual',example,4,320], ['viplex express configuration',example,7,140],
+    ['digital billboard annual operating costs breakdown',own,16,90], ['outdoor led sign brightness regulation',example,6,110],
+    ['led display 40hq container loading',example,5,70], ['led screen water damage protection',example,8,90],
+    ['cob vs mip led display',example,3,260], ['highway variable message sign ntcip',own,12,140],
+  ];
+  return {
+    gsc: observed.map(([query,position,impressions,clicks]) => ({kind:'gsc',query,page:page(own,query),position,impressions,clicks,volume:null,period:'2026-10 ' + sample})),
+    semrush: estimates.map(([query,host,position,volume]) => ({kind:'semrush',query,page:page(host,query),position,volume,impressions:null,clicks:null,period:'2026-10-17 US ' + sample})),
+  };
+}
+export async function seedChipshowSeoGeoBaseline(actor: string): Promise<SeedCounts> {
+  const inquiry = parseDemandCsv([demandCsvFields.join(','), ...[
+    ['北美',roles[0],'户外招牌','前维护','安装前要预留多大检修空间？'],
+    ['欧洲',roles[3],'交通 VMS','合规','诱导屏验收要核对哪些标准？'],
+    ['中非拉美',roles[1],'户外 DOOH','海运','装柜前要核对哪些箱体尺寸？'],
+    ['亚太',roles[0],'控制室与舞台','控制软件','怎样核对接收卡与软件版本？'],
+    ['北美',roles[2],'户外招牌','电费','怎样按亮灯时段试算电费？'],
+    ['欧洲',roles[2],'户外 DOOH','夜间亮度','怎样核对夜间调光条件？'],
+  ].map(([region,role,scenario,tag,q]) =>
+    ['2026-W44',region,'网站',role,'LED 显示屏 ' + sample,scenario,tag,q + '（基线样本 2026-10/11）','未知'].join(','))].join('\n'));
+  if (!inquiry.ok) throw new DemandCsvError(inquiry.errors);
+  const {gsc, semrush} = baselineSignals();
+  return sql.begin(async tx => {
+    const counts: SeedCounts = {inquiry:0, gsc:0, semrush:0, questions:0, recommendations:0, reused:0};
+    for (const kind of ['inquiry','gsc','semrush'] as const) {
+      const records = {inquiry: inquiry.records, gsc, semrush}[kind];
+      const id = 'studio-import-' + newUuid();
+      const batch = await tx`INSERT INTO studio_import_batches(id,kind,row_count,created_by,content_fingerprint)
+        VALUES(${id},${kind},${records.length},${actor},${sha256('chipshow-seo-geo-baseline-v1:' + kind)})
+        ON CONFLICT (kind,content_fingerprint) WHERE content_fingerprint IS NOT NULL DO NOTHING RETURNING id`;
+      if (!batch.length) { counts.reused += records.length; continue; }
+      const rows = records.map(record => ({id: kind + '-' + newUuid(), batch_id: id, record: tx.json(record)}));
+      if (kind === 'inquiry') await tx`INSERT INTO studio_demand_signals ${tx(rows, 'id','batch_id','record')}`;
+      else await tx`INSERT INTO studio_search_signals ${tx(rows, 'id','batch_id','record')}`;
+      counts[kind] = rows.length;
+    }
+    const topics: [Signal, string, boolean][] = [
+      [gsc[0], '交通 VMS 要核对哪些显示与验收条件？', false],
+      [gsc[3], '户外招牌运营方怎样按功耗试算电费？', true],
+      [gsc[4], '户外广告牌巡检要记录哪些维护参数？', false],
+      [semrush[0], 'NovaStar VX1000 实机调试怎样复现配置步骤？', true],
+      [semrush[4], '40HQ 装柜时怎样核对箱体与包装尺寸？', false],
+      [semrush[6], 'COB 与 MiP 封装怎样匹配观看距离？', false],
+    ];
+    for (const [signal, title, needsCard] of topics) {
+      const inserted = await insertQuestion(tx, questionDocument(signal, sample + ' ' + title), actor);
+      if (inserted.created) counts.questions++; else counts.reused++;
+      if (needsCard) {
+        const result = await insertCard(tx, signal, inserted.question, actor, signalKey(signal));
+        if (result.created) counts.recommendations++; else counts.reused++;
+      }
+    }
+    await tx`INSERT INTO settings(key,value,updated_by) VALUES(${weeklyKey},'8',${actor}),(${daysKey},'30',${actor}) ON CONFLICT (key) DO NOTHING`;
+    await audit(actor, 'studio.seo_geo.seed_baseline', 'studio-seo-geo:baseline', null, null, counts, {db: tx});
+    return counts;
+  });
+}
