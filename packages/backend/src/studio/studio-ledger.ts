@@ -1,8 +1,9 @@
 import { sql, type Tx } from '../db.ts';
 import { storedStudioCovers, studioDeliveryConfirmed } from './studio-covers.ts';
 import { studioDraft } from './studio.ts';
+import { reviewObservationCategorySchema } from './studio-review.ts';
 import { studioWordPressDetail } from './studio-wordpress.ts';
-import type { DraftStatus, StudioDeliverablesSummary, StudioLedgerSummary } from '@aihot/contracts/studio-ledger';
+import type { DraftStatus, ReviewObservationCategory, StudioCostBucket, StudioCostStatus, StudioDeliverablesSummary, StudioLedgerSummary } from '@aihot/contracts/studio-ledger';
 export type { StudioDeliverablesSummary, StudioLedgerSummary } from '@aihot/contracts/studio-ledger';
 
 export type DeliverablesInput = {
@@ -47,22 +48,44 @@ export type LedgerAuditInput = { id: number; action: string; createdAt: string; 
 export type StudioLedgerInput = {
   draftId: string; taskId: string; taskCreatedAt: string; taskReceivedAt: string | null; currentVersion: number; currentStatus: DraftStatus;
   figureSpecsCount: number; coverCandidateCount: number; selectedCoverHash: string | null; engineerReviewed: boolean;
-  attempts: LedgerAttemptInput[]; audits: LedgerAuditInput[];
+  attempts: LedgerAttemptInput[]; audits: LedgerAuditInput[]; siblingDraftCount?: number;
 };
 
-function ledgerCosts(attempts: LedgerAttemptInput[]): StudioLedgerSummary['cost'] {
-  const byCurrency = new Map<string, { actual: bigint; estimated: bigint; total: bigint }>();
+export function parseCostMicros(cost: string | number | null | undefined): bigint | null {
+  if (cost == null) return null;
+  if (typeof cost === 'number') {
+    if (!Number.isFinite(cost)) return null;
+    cost = cost.toFixed(6);
+  }
+  const match = /^([+-])?(\d+)(?:\.(\d+))?$/.exec(cost.trim());
+  if (!match) return null;
+  const [, sign, integer, fraction = ''] = match;
+  const padded = fraction.padEnd(7, '0');
+  const micros = BigInt(integer) * 1_000_000n + BigInt(padded.slice(0, 6)) + (padded[6] >= '5' ? 1n : 0n);
+  return sign === '-' ? -micros : micros;
+}
+
+function costStatus(attempts: LedgerAttemptInput[], unverifiedAttempts: number): StudioCostStatus {
+  if (!attempts.length) return 'none';
+  if (unverifiedAttempts) return 'unverified';
+  if (attempts.some(a => a.costBasis == null)) return 'unspecified_basis';
+  return attempts.some(a => a.costBasis === 'estimated') ? 'includes_estimate' : 'actual_only';
+}
+
+function costBucket(attempts: LedgerAttemptInput[]): StudioCostBucket {
+  const byCurrency = new Map<string, { actual: bigint; estimated: bigint; unspecified: bigint; total: bigint }>();
   let unverifiedAttempts = 0;
   for (const { cost, currency, costBasis } of attempts) {
-    if (cost == null || !currency || !Number.isFinite(Number(cost)) || String(cost).trim() === '') {
+    const micros = parseCostMicros(cost);
+    const code = currency?.trim();
+    if (micros === null || !code) {
       unverifiedAttempts++;
       continue;
     }
-    const micros = BigInt(Math.round(Number(cost) * 1_000_000));
-    const amounts = byCurrency.get(currency) ?? { actual: 0n, estimated: 0n, total: 0n };
+    const amounts = byCurrency.get(code) ?? { actual: 0n, estimated: 0n, unspecified: 0n, total: 0n };
     amounts.total += micros;
-    if (costBasis) amounts[costBasis] += micros;
-    byCurrency.set(currency, amounts);
+    amounts[costBasis ?? 'unspecified'] += micros;
+    byCurrency.set(code, amounts);
   }
   const decimal = (micros: bigint) => {
     const digits = (micros < 0n ? -micros : micros).toString().padStart(7, '0');
@@ -70,9 +93,25 @@ function ledgerCosts(attempts: LedgerAttemptInput[]): StudioLedgerSummary['cost'
   };
   return {
     byCurrency: Object.fromEntries([...byCurrency].map(([currency, amounts]) => [currency,
-      { actual: decimal(amounts.actual), estimated: decimal(amounts.estimated), total: decimal(amounts.total) }] as const)),
-    unverifiedAttempts, status: !attempts.length ? 'none' : unverifiedAttempts ? 'unverified' : 'verified',
+      { actual: decimal(amounts.actual), estimated: decimal(amounts.estimated), unspecified: decimal(amounts.unspecified), total: decimal(amounts.total) }] as const)),
+    attemptCount: attempts.length, unverifiedAttempts, status: costStatus(attempts, unverifiedAttempts),
   };
+}
+
+function ledgerCosts({ attempts, taskId, siblingDraftCount: count }: StudioLedgerInput): StudioLedgerSummary['cost'] {
+  const siblingDraftCount = Math.max(1, count ?? 1);
+  const scopes = { exclusive: [] as LedgerAttemptInput[], sharedTask: [] as LedgerAttemptInput[], sharedPitch: [] as LedgerAttemptInput[] };
+  for (const attempt of attempts) {
+    const subject = attempt.subject;
+    if (subject?.startsWith('studio-pitch:') || subject?.startsWith('studio-recommendation:')) scopes.sharedPitch.push(attempt);
+    else if (siblingDraftCount > 1 && (subject === 'studio-task:' + taskId || subject?.startsWith('studio-fragment:' + taskId + ':'))) scopes.sharedTask.push(attempt);
+    else scopes.exclusive.push(attempt);
+  }
+  const exclusive = costBucket(scopes.exclusive);
+  const sharedTask = { ...costBucket(scopes.sharedTask), siblingDraftCount };
+  const sharedPitch = costBucket(scopes.sharedPitch);
+  const unverifiedAttempts = exclusive.unverifiedAttempts + sharedTask.unverifiedAttempts + sharedPitch.unverifiedAttempts;
+  return { exclusive, sharedTask, sharedPitch, unverifiedAttempts, status: costStatus(attempts, unverifiedAttempts) };
 }
 
 // Worker completions also carry the initiating operator's actor.
@@ -102,7 +141,7 @@ function ledgerTiming(input: StudioLedgerInput, audits: LedgerAuditInput[]) {
     backgroundWaitMs += Math.max(0, end - Math.max(start, previousEnd));
     previousEnd = Math.max(previousEnd, end);
   }
-  const observations = new Map<number, number | null>();
+  const observations = new Map<number, Record<string, unknown>>();
   let parallelOverlap = false;
   for (const { action, createdAt, after } of audits) {
     const time = Date.parse(createdAt);
@@ -111,15 +150,22 @@ function ledgerTiming(input: StudioLedgerInput, audits: LedgerAuditInput[]) {
       latest = Math.max(latest, time);
     }
     if (action === 'studio.review.observation' && typeof after?.version === 'number') {
-      observations.set(after.version, typeof after.minutes === 'number' ? after.minutes : null);
+      observations.set(after.version, after);
     }
     if (operatorActions.has(action)) {
       parallelOverlap ||= intervals.some(([start, end]) => start < time && time < end);
     }
   }
-  const minutes = [...observations.values()].filter(value => value !== null);
+  let operatorReviewMinutes: number | null = null;
+  const reviewMinutesByCategory: Partial<Record<ReviewObservationCategory, number>> = {};
+  for (const { minutes, category } of observations.values()) {
+    if (typeof minutes !== 'number') continue;
+    operatorReviewMinutes = (operatorReviewMinutes ?? 0) + minutes;
+    const parsed = reviewObservationCategorySchema.safeParse(category);
+    if (parsed.success) reviewMinutesByCategory[parsed.data] = (reviewMinutesByCategory[parsed.data] ?? 0) + minutes;
+  }
   return { wallClockMs: Math.max(0, latest - earliest), backgroundWaitMs,
-    operatorReviewMinutes: minutes.length ? minutes.reduce((sum, value) => sum + value, 0) : null,
+    operatorReviewMinutes, ...(Object.keys(reviewMinutesByCategory).length ? { reviewMinutesByCategory } : {}),
     specialistReviewRecorded: input.engineerReviewed, parallelOverlap };
 }
 
@@ -154,10 +200,10 @@ export function summarizeStudioLedger(input: StudioLedgerInput): StudioLedgerSum
     },
     attempts: { total: attempts.length, generationAttempts: attempts.filter(a => ['studio_editorial', 'studio_fragment', 'studio_revision'].includes(a.purpose)).length },
     cases: { adopted: input.currentStatus === 'approved' || approvals.size > 0, generatedUnadopted: approvals.size === 0,
-      billedFailedOrUnknownAttempts: attempts.filter(a => (a.status === 'failed' || a.status === 'unknown') && a.cost != null && Number(a.cost) > 0).length,
+      billedFailedOrUnknownAttempts: attempts.filter(a => (a.status === 'failed' || a.status === 'unknown') && (parseCostMicros(a.cost) ?? 0n) > 0n).length,
       partialRetryAttempts: attempts.filter(a => a.attempt > 1 || a.editPlanRetry || a.purpose === 'studio_fragment' || a.purpose === 'studio_revision' || a.subject?.includes(':rev:')).length,
       duplicateDeliveryRequests: duplicatePushes + duplicateConfirmRequests },
-    cost: ledgerCosts(attempts),
+    cost: ledgerCosts(input),
     timing: ledgerTiming(input, audits),
   };
 }
@@ -165,8 +211,9 @@ export function summarizeStudioLedger(input: StudioLedgerInput): StudioLedgerSum
 async function readReport(id: string, db: Tx) {
   const [draft] = await db<{
     taskId: string; version: number; status: DraftStatus; figureSpecsCount: number; engineerReviewed: boolean;
-    pitchId: string | null; taskCreatedAt: string; taskReceivedAt: string | null;
+    pitchId: string | null; taskCreatedAt: string; taskReceivedAt: string | null; siblingDraftCount: number;
   }[]>`SELECT d.task_id AS "taskId", d.version, d.status,
+    (SELECT count(*)::int FROM studio_drafts s WHERE s.task_id = d.task_id) AS "siblingDraftCount",
     CASE WHEN jsonb_typeof(d.document->'figures') = 'array' THEN jsonb_array_length(d.document->'figures') ELSE 0 END AS "figureSpecsCount",
     coalesce(t.request #>> '{pitch,engineer,mode}' = 'engineer', false) AS "engineerReviewed",
     coalesce(t.request #>> '{editorial_plan,card_id}',
@@ -182,7 +229,7 @@ async function readReport(id: string, db: Tx) {
       parent_version AS "parentVersion", status FROM studio_social_drafts WHERE draft_id=${id}`,
     db<LedgerAuditInput[]>`SELECT id, action, created_at::text AS "createdAt",
       jsonb_build_object('version', after->'version', 'state', after->'state',
-        'confirmation', after->'confirmation', 'minutes', after->'minutes') AS after
+        'confirmation', after->'confirmation', 'minutes', after->'minutes', 'category', after->'category') AS after
       FROM audit_log WHERE subject IN (${draftSubject}, ${taskSubject})`,
     db<LedgerAttemptInput[]>`SELECT a.receipt_id AS "receiptId", a.attempt, a.service, a.model, r.purpose, r.subject,
       (r.purpose='studio_prep_edit_plan' AND r.logical_key LIKE '%:edit-plan-after-%') AS "editPlanRetry",

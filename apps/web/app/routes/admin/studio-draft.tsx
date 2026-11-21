@@ -12,6 +12,7 @@ import { DirectPublish } from '../../features/admin/publishing';
 import { useDelivery, type DeliveryCapability } from '../../features/admin/delivery';
 import { ArticleWorkflow, type DraftStage } from '../../features/admin/workflow';
 import { DraftCovers } from '../../features/admin/draft-covers';
+import { DraftLedgerCard } from '../../features/admin/draft-ledger-card';
 import { useDraftEditNavigation } from '../../features/admin/draft-edit-navigation';
 import { DraftRevisionStatus, useDraftRevision, type DraftRevisionRequest } from '../../features/admin/draft-revision';
 import { Checkbox } from '../../components/ui/primitives/checkbox';
@@ -132,24 +133,6 @@ function DraftWorkspace({ row }: { row: Detail }) {
 const coverStateLabels = { adopted_confirmed: '已采用，已确认', adopted_unconfirmed: '已采用，待确认', none_confirmed: '无封面，已确认', none_unconfirmed: '无封面，待确认' };
 const wordpressLabels = { synced_current: '当前版本已送达', synced_stale: '已送达旧版', pending_recovery: '等待读回核对', mismatch: '读回内容不一致', blocked: '送达受阻', not_sent: '尚无已核对送达记录' };
 const bundleLabels = { ready: '已确认', needs_approval: '待批准正文', needs_confirmation: '待确认成品' };
-const costLabels = { none: '无外部计费调用', unverified: '待核实', verified: '已核对' };
-function LedgerRows({ ledger }: { ledger: StudioLedgerSummary }) {
-  const { units, cost, timing } = ledger;
-  return <>
-    <h3 className="mb-2 mt-4 font-semibold">产出与采用计量</h3>
-    <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
-      <dt>文章</dt><dd>生成 {units.articles.generated} 篇，采用 {units.articles.adopted} 篇，送达 WordPress {units.articles.deliveredWordpress} 篇</dd>
-      <dt>交付包确认</dt><dd>{units.bundles.confirmedCount} 次，重复确认请求 {units.bundles.duplicateConfirmRequests} 次</dd>
-      <dt>封面候选 / 采用</dt><dd>{units.images.candidateCovers} 张 / {units.images.adoptedCovers} 张</dd>
-      <dt>调用费用状态</dt><dd>{costLabels[cost.status]}{cost.unverifiedAttempts > 0 && `（${cost.unverifiedAttempts} 次待核实）`}
-        {Object.entries(cost.byCurrency).map(([currency, amounts]) => <p key={currency}>{currency} {amounts.total}（已记录金额，实计 {amounts.actual}，估算 {amounts.estimated}）</p>)}</dd>
-      <dt>总历时</dt><dd>{timing.wallClockMs / 1000} 秒</dd>
-      <dt>后台等待</dt><dd>{timing.backgroundWaitMs / 1000} 秒</dd>
-      <dt>人工记录</dt><dd>{timing.operatorReviewMinutes === null ? '待核实' : timing.operatorReviewMinutes + ' 分钟'}{timing.parallelOverlap && '（与后台等待有重叠）'}{timing.specialistReviewRecorded && ' · 已记录工程师审阅'}</dd>
-    </dl>
-  </>;
-}
-
 function editableDocument(document: Document) {
   const { title_zh, title_en, review_zh, body_en, keyword_hypothesis, meta_description_en, questions_zh, news_status = 'reported' } = document;
   return { title_zh, title_en, review_zh, body_en, keyword_hypothesis, meta_description_en, questions_zh, news_status };
@@ -313,6 +296,7 @@ function Editor({ row, stage, stageHeadingRef, note, setNote }: { row: Detail; s
   const allConfirmed = row.issues.items.every(i => i.confirmable && confirmed.includes(i.id));
   const remaining = row.issues.items.filter(i => !i.confirmable || !confirmed.includes(i.id)).length;
   const [substantive, setSubstantive] = useState(false), [categories, setCategories] = useState<string[]>([]), [minutes, setMinutes] = useState(''), [fullReview, setFullReview] = useState(false);
+  const [timingCategory, setTimingCategory] = useState('');
   const [d, setD] = useState(row.document), [tab, setTab] = useState('en');
   const documentInput = useRef(row.document);
   const [englishReviewed,setEnglishReviewed]=useState(false);
@@ -642,9 +626,13 @@ function Editor({ row, stage, stageHeadingRef, note, setNote }: { row: Detail; s
                 <label className="flex items-start gap-2.5 text-sm leading-6"><Checkbox checked={substantive} onCheckedChange={value => setSubstantive(value === true)} className="mt-0.5" />本稿需要实质修改才能发布</label>
                 <div className="my-4 flex flex-wrap gap-3">{[['fact', '事实'], ['attribution', '归属'], ['conclusion', '结论'], ['title', '标题'], ['format', '格式']].map(([key, name]) => <label key={key} className="flex items-center gap-2 text-xs"><Checkbox checked={categories.includes(key)} onCheckedChange={value => setCategories(v => value === true ? [...v, key] : v.filter(x => x !== key))} />{name}</label>)}</div>
                 <Field label="人工耗时（分钟，可留空）"><Input type="number" min="0" max="1440" value={minutes} onChange={e => setMinutes(e.target.value)} /></Field>
+                <Field label="耗时归类（选填）"><Select aria-label="耗时归类" value={timingCategory} onChange={e => setTimingCategory(e.target.value)}>
+                  <option value="">未归类</option><option value="verify_source">核查原文</option><option value="rewrite_candidate">改写候选</option>
+                  <option value="ui_operation">界面操作</option><option value="specialist_check">专业复核</option>
+                </Select></Field>
                 <label className="my-4 flex items-start gap-2.5 text-sm leading-6"><Checkbox checked={fullReview} onCheckedChange={value => setFullReview(value === true)} className="mt-0.5" />本次完成了逐篇全审</label>
-                <Button className="w-full" disabled={busy || dirty || !note.trim()} onClick={() => void run('POST', '/api/admin/studio/drafts/' + row.id + '/intervention', { version: row.version, substantive, categories, minutes: minutes === '' ? null : Number(minutes), full_review: fullReview, missed_block: false, major_fact_error: false, note }, { success: '人工介入记录已保存。' })}>保存审稿观察</Button>
-                <Button className="mt-3 w-full" disabled={busy || dirty || !note.trim()} onClick={() => void run('POST', '/api/admin/studio/drafts/' + row.id + '/intervention', { version: row.version, substantive: true, categories: ['fact'], minutes: minutes === '' ? null : Number(minutes), full_review: fullReview, missed_block: true, major_fact_error: true, note }, { success: '已记录重大事实错误，审稿策略退回上一档。' })}>记录重大事实错误并退档</Button>
+                <Button className="w-full" disabled={busy || dirty || !note.trim()} onClick={() => void run('POST', '/api/admin/studio/drafts/' + row.id + '/intervention', { version: row.version, substantive, categories, minutes: minutes === '' ? null : Number(minutes), ...(timingCategory ? { category: timingCategory } : {}), full_review: fullReview, missed_block: false, major_fact_error: false, note }, { success: '人工介入记录已保存。' })}>保存审稿观察</Button>
+                <Button className="mt-3 w-full" disabled={busy || dirty || !note.trim()} onClick={() => void run('POST', '/api/admin/studio/drafts/' + row.id + '/intervention', { version: row.version, substantive: true, categories: ['fact'], minutes: minutes === '' ? null : Number(minutes), ...(timingCategory ? { category: timingCategory } : {}), full_review: fullReview, missed_block: true, major_fact_error: true, note }, { success: '已记录重大事实错误，审稿策略退回上一档。' })}>记录重大事实错误并退档</Button>
                 <p className="mt-3 text-xs leading-5 text-ink-3">以上使用“审稿意见”作为说明。记录严重错误时写清原文位置。</p>
               </AccordionContent>
             </AccordionItem>
@@ -676,7 +664,7 @@ function Editor({ row, stage, stageHeadingRef, note, setNote }: { row: Detail; s
           <dt>社媒派生</dt><dd>当前版本 {row.deliverables.social.currentVersionCount} 条，旧版 {row.deliverables.social.staleVersionCount} 条</dd>
           <dt>WordPress 送达</dt><dd>{wordpressLabels[row.deliverables.wordpress.state]}{row.deliverables.wordpress.syncedVersion != null && ` · 版本 ${row.deliverables.wordpress.syncedVersion}`}</dd>
         </dl>}
-        {row.ledger && <LedgerRows ledger={row.ledger} />}
+        {row.ledger && <DraftLedgerCard ledger={row.ledger} />}
         <p className="mt-3 text-sm leading-7 text-ink-3">{row.wordpress.currentSynced && !dirty ? '当前版本与已核对的 WordPress 草稿对应。' : delivery.wordpressWritesAllowed ? '修改稿件后，需要审核当前版本，再更新原 WordPress 草稿。' : '正文变更后重新审核。确认当前成品后可下载交付包。'}</p>
       </Card>
       <Card title="单独下载正文">

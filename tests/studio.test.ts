@@ -97,6 +97,13 @@ test('receive, edit, review and export persist; duplicate receives do not overwr
  assert.equal(d.status,'approved');assert.match((await exportStudioDraft(d.id,'html'))!.body,/LED driver sample plan/);assert.doesNotMatch((await exportStudioDraft(d.id,'html'))!.body,/人工改过/);assert.match((await exportStudioDraft(d.id,'review'))!.body,/人工改过/);
  await saveStudioDraft(d.id,{...edit,version:d.version,title_zh:'再次修改'},actor);assert.equal((await studioDraft(d.id))!.status,'draft');await assert.rejects(exportStudioDraft(d.id,'md'),/审稿/);
 });
+async function addUnreviewedSibling(draftId: string) {
+ const id = 'sibling-' + tag();
+ await sql`INSERT INTO articles(id,source_id,identity_key,url,title,discovered_at,timeline_at)
+   VALUES(${id},${source},${id},${'https://example.com/'+id},'Second material',now(),now())`;
+ await sql`INSERT INTO studio_drafts(id,task_id,article_id,document,updated_by)
+   SELECT ${id},task_id,${id},document,${actor} FROM studio_drafts WHERE id=${draftId}`;
+}
 test('private draft detail and ledger read the same article, task and pitch receipts without prefix collisions',async()=>{
  const {task,response}=await input();await receiveStudioTask(task.id,response,actor);
  const [draft]=await sql`SELECT id,version FROM studio_drafts WHERE task_id=${task.id}`;
@@ -121,7 +128,10 @@ test('private draft detail and ledger read the same article, task and pitch rece
  assert.equal(deliverables.prose.version,draft.version);
  assert.equal(ledger.units.articles.generated,1);
  assert.equal(ledger.cases.billedFailedOrUnknownAttempts,6);
- assert.equal(ledger.cost.byCurrency.CNY.actual,'0.600000');
+ assert.equal(ledger.cost.status,'actual_only');
+ assert.equal(ledger.cost.exclusive.byCurrency.CNY.actual,'0.400000');
+ assert.deepEqual(ledger.cost.sharedTask,{siblingDraftCount:1,byCurrency:{},attemptCount:0,unverifiedAttempts:0,status:'none'});
+ assert.equal(ledger.cost.sharedPitch.byCurrency.CNY.actual,'0.200000');
  assert.equal(ledger.timing.operatorReviewMinutes,null);
  await sql`UPDATE studio_tasks SET request=request-'editorial_plan' WHERE id=${task.id}`;
  await sql`INSERT INTO studio_recommendations(id,input_key,document,task_id,updated_by)
@@ -132,6 +142,19 @@ test('private draft detail and ledger read the same article, task and pitch rece
  assert.equal(linked.json().deliverables.figures.configuredCount,0);
  assert.deepEqual(linked.json().ledger.attempts,ledger.attempts);
  assert.deepEqual(linked.json().ledger.cost,ledger.cost);
+ await addUnreviewedSibling(draft.id);
+ const withSibling=await app.inject({url,headers});
+ assert.equal(withSibling.statusCode,200,withSibling.body);
+ const {cost}=withSibling.json().ledger;
+ assert.equal(cost.exclusive.byCurrency.CNY.total,'0.200000');
+ assert.equal(cost.sharedTask.byCurrency.CNY.total,'0.200000');
+ assert.equal(cost.sharedTask.siblingDraftCount,2);
+ assert.deepEqual(cost.sharedPitch,ledger.cost.sharedPitch);
+ assert.equal('byCurrency' in cost,false);
+ await recordStudioReview(draft.id,{version:draft.version,substantive:false,categories:[],category:'verify_source',minutes:4,
+   full_review:true,missed_block:false,major_fact_error:false,note:'核查原文'},actor);
+ const observed=await app.inject({url:url+'/ledger',headers});
+ assert.deepEqual(observed.json().ledger.timing.reviewMinutesByCategory,{verify_source:4});
 });
 
 test('draft GET renders complete Markdown and HTML safely without changing source or review state',async()=>{
@@ -869,10 +892,15 @@ test('BLOCK stops draft insertion, cannot be approved, and corrected reimport ca
 test('manual observations stay unknown when incomplete, reject premature reduction and retreat on major error',async()=>{
  const {task,response}=await input();await receiveStudioTask(task.id,response,actor);
  const [row]=await sql`SELECT id,version FROM studio_drafts WHERE task_id=${task.id}`;
+ const missing=await input();await receiveStudioTask(missing.task.id,missing.response,actor);
+ const [other]=await sql`SELECT id,version FROM studio_drafts WHERE task_id=${missing.task.id}`;
+ await reviewStudioDraft(other.id,{version:other.version,action:'submit'},actor);
  const before=await studioReviewMetrics();assert.equal(before.interventionRate,null);
  await assert.rejects(setStudioReviewPolicy({tier:20,backtest_confirmed:true,note:'not enough observed drafts'},actor),/条件/);
- await recordStudioReview(row.id,{version:row.version,substantive:false,categories:['format'],minutes:3,full_review:true,missed_block:false,major_fact_error:false,note:'只改格式，事实未改'},actor);
+ await recordStudioReview(row.id,{version:row.version,substantive:false,categories:['format'],category:'verify_source',minutes:3,full_review:true,missed_block:false,major_fact_error:false,note:'只改格式，事实未改'},actor);
  const metrics=await studioReviewMetrics();assert.equal(metrics.observedDrafts,before.observedDrafts+1);assert.equal(metrics.interventionRate,null);
+ assert.equal(metrics.minutesByCategory.verify_source,before.minutesByCategory.verify_source+3);
+ assert.equal(metrics.trend[0].category,'verify_source');
  await sql`INSERT INTO audit_log(actor,action,subject,after) VALUES (${actor},'studio.review.policy','studio-review-policy',${sql.json({tier:20,backtest_confirmed:true})})`;
  await recordStudioReview(row.id,{version:row.version,substantive:true,categories:['fact'],minutes:5,full_review:true,missed_block:true,major_fact_error:true,note:'发现重大事实错误'},actor);
  assert.equal((await studioReviewMetrics()).tier,30);
@@ -896,9 +924,13 @@ test('CAMOS connected tasks require per-draft supplied rule IDs and persist decl
 
 test('lower review tiers need a new complete sample in the current stage and major errors roll back',async()=>{
  for(let i=0;i<10;i++){const {task,response}=await input();await receiveStudioTask(task.id,response,actor);}
- for(const d of await sql`SELECT id,version FROM studio_drafts`){await recordStudioReview(d.id,{version:d.version,substantive:false,categories:['format'],minutes:1,full_review:true,missed_block:false,major_fact_error:false,note:'test full review reference'},actor);}
+ const reviewed=await sql`SELECT id,version FROM studio_drafts`;
+ for(const d of reviewed){await recordStudioReview(d.id,{version:d.version,substantive:false,categories:['format'],minutes:1,full_review:true,missed_block:false,major_fact_error:false,note:'test full review reference'},actor);}
+ await addUnreviewedSibling(reviewed[0].id);
  await setStudioReviewPolicy({tier:30,backtest_confirmed:true,note:'reference backtest reviewed'},actor);
  const initialMetrics=await studioReviewMetrics();assert.equal(initialMetrics.eligible20,true,JSON.stringify(initialMetrics));
+ assert.equal(initialMetrics.unadoptedDrafts,1);
+ assert.equal(initialMetrics.totalDrafts,reviewed.length);
  await setStudioReviewPolicy({tier:20,backtest_confirmed:true,note:'adopt stage twenty'},actor);
  assert.equal((await studioReviewMetrics()).eligible10,false,'prior-stage observations cannot qualify the next stage');
  let last:any;for(let i=0;i<20;i++){const {task,response}=await input();await receiveStudioTask(task.id,response,actor);[last]=await sql`SELECT id,version FROM studio_drafts WHERE task_id=${task.id}`;await recordStudioReview(last.id,{version:last.version,substantive:false,categories:[],minutes:1,full_review:true,missed_block:false,major_fact_error:false,note:'new stage full review'},actor);}

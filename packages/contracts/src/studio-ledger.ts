@@ -8,6 +8,17 @@ export type StudioDeliverablesSummary = {
   social: { total: number; currentVersionCount: number; staleVersionCount: number };
 };
 
+export type ReviewObservationCategory = 'verify_source' | 'rewrite_candidate' | 'ui_operation' | 'specialist_check';
+export type StudioCostStatus = 'none' | 'actual_only' | 'includes_estimate' | 'unspecified_basis' | 'unverified';
+export type StudioCurrencyAmounts = { actual: string; estimated: string; unspecified: string; total: string };
+export type StudioCostBucket = {
+  byCurrency: Record<string, StudioCurrencyAmounts>;
+  attemptCount: number;
+  unverifiedAttempts: number;
+  status: StudioCostStatus;
+};
+export type StudioSharedTaskCostBucket = StudioCostBucket & { siblingDraftCount: number };
+
 export type StudioLedgerSummary = {
   units: {
     articles: { generated: number; adopted: number; deliveredWordpress: number; adoptedVersions: number[]; deliveredVersions: number[] };
@@ -16,6 +27,13 @@ export type StudioLedgerSummary = {
   };
   attempts: { total: number; generationAttempts: number };
   cases: { adopted: boolean; generatedUnadopted: boolean; billedFailedOrUnknownAttempts: number; partialRetryAttempts: number; duplicateDeliveryRequests: number };
-  cost: { byCurrency: Record<string, { actual: string; estimated: string; total: string }>; unverifiedAttempts: number; status: 'none' | 'unverified' | 'verified' };
-  timing: { wallClockMs: number; backgroundWaitMs: number; operatorReviewMinutes: number | null; specialistReviewRecorded: boolean; parallelOverlap: boolean };
+  cost: {
+    status: StudioCostStatus; unverifiedAttempts: number;
+    exclusive: StudioCostBucket; sharedTask: StudioSharedTaskCostBucket; sharedPitch: StudioCostBucket;
+  };
+  timing: {
+    wallClockMs: number; backgroundWaitMs: number; operatorReviewMinutes: number | null;
+    specialistReviewRecorded: boolean; parallelOverlap: boolean;
+    reviewMinutesByCategory?: Partial<Record<ReviewObservationCategory, number>>;
+  };
 };

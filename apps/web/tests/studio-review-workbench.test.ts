@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { StudioLedgerSummary } from '@aihot/contracts/studio-ledger';
 import { chromium, expect, type Page } from '@playwright/test';
 import { fakeApi, startWebServer, visit } from './web-server.ts';
 import { mkdirSync, readFileSync } from 'node:fs';
@@ -121,22 +122,46 @@ function reviewFixture() {
 
 test('delivery renders draft bindings and separate accounting from the detail response', async () => {
   const fixture = reviewFixture();
+  const empty = { byCurrency: {}, status: 'none', unverifiedAttempts: 0, attemptCount: 0 } as const;
+  const cost: StudioLedgerSummary['cost'] = {
+    status: 'unverified', unverifiedAttempts: 1,
+    exclusive: { status: 'includes_estimate', unverifiedAttempts: 0, attemptCount: 2, byCurrency: {
+      CNY: { actual: '0.100000', estimated: '0.200000', unspecified: '0.000000', total: '0.300000' } } },
+    sharedTask: { status: 'unspecified_basis', unverifiedAttempts: 0, attemptCount: 1, siblingDraftCount: 3, byCurrency: {
+      USD: { actual: '0.000000', estimated: '0.000000', unspecified: '1.000000', total: '1.000000' } } },
+    sharedPitch: { ...empty, status: 'unverified', unverifiedAttempts: 1, attemptCount: 1 },
+  };
   Object.assign(fixture.draft, {
     ledger: {
       units: { articles: { generated: 1, adopted: 1, deliveredWordpress: 1 }, bundles: { confirmedCount: 2, duplicateConfirmRequests: 1 },
         images: { candidateCovers: 3, adoptedCovers: 1 } },
-      cost: { status: 'unverified', unverifiedAttempts: 1, byCurrency: { CNY: { actual: '0.100000', estimated: '0.200000', total: '0.300000' } } },
+      cost,
       timing: { wallClockMs: 25000, backgroundWaitMs: 10000, operatorReviewMinutes: null, specialistReviewRecorded: false, parallelOverlap: false },
     },
   });
   const web = await startWebServer(fixture.api);
   try {
-    const response = await fetch(web.origin + '/admin/studio/drafts/review-fixture?stage=delivery');
-    assert.equal(response.status, 200);
-    const text = (await response.text()).split('当前稿件与交付版本').at(1)!.split('单独下载正文')[0].replace(/<[^>]*>/g, '');
-    for (const value of ['已采用，待确认', '2 张，绑定正文版本 7', '当前版本 1 条，旧版 2 条', '已送达旧版', '生成 1 篇，采用 1 篇',
-      '交付包确认2 次', 'CNY 0.300000', '调用费用状态待核实（1 次待核实）', '总历时25 秒', '后台等待10 秒', '人工记录待核实']) assert.ok(text.includes(value), value);
+    const delivery = async () => {
+      const response = await fetch(web.origin + '/admin/studio/drafts/review-fixture?stage=delivery');
+      assert.equal(response.status, 200);
+      const html = (await response.text()).split('当前稿件与交付版本')[1].split('单独下载正文')[0];
+      const details = html.match(/<details\b([^>]*)>\s*<summary\b[^>]*>计量与费用（展开）<\/summary>[\s\S]*?<\/details>/);
+      assert.ok(details, 'ledger has a native disclosure');
+      assert.doesNotMatch(details[1], /\bopen\b/);
+      const ledger = details[0].replace(/<[^>]*>/g, '');
+      for (const word of ['已核对', '本稿费用', '单篇成本', '平均', '约', '≈']) {
+        assert.ok(!details[0].includes(word) && !ledger.includes(word), word);
+      }
+      return { ledger, text: html.replace(/<[^>]*>/g, '') };
+    };
+    const { text, ledger } = await delivery();
+    for (const value of ['已采用，待确认', '2 张，绑定正文版本 7', '当前版本 1 条，旧版 2 条', '已送达旧版']) assert.ok(text.includes(value), value);
+    for (const value of ['生成 1 篇，采用 1 篇', '交付包确认2 次', '本稿独占', 'CNY 0.300000 · 含估算（实计 0.100000，估算 0.200000）',
+      '共享整笔（3 篇共用这一笔，未分摊，请勿相加）', 'USD 1.000000 · 含未注明口径（实计 0.000000，估算 0.000000，未注明 1.000000）',
+      '选题阶段（可能被同卡多个任务共用）', '待核实（1 次调用未回金额）', '总历时25 秒', '后台等待10 秒', '人工记录待核实']) assert.ok(ledger.includes(value), value);
     assert.equal(fixture.reads, 1);
+    Object.assign(cost, { status: 'none', unverifiedAttempts: 0, exclusive: empty, sharedTask: { ...empty, siblingDraftCount: 1 }, sharedPitch: empty });
+    assert.match((await delivery()).ledger, /系统内无计费调用 · 离线 Agent 费用未入本账本（待核实）/);
     assert.deepEqual(fixture.writes, []);
   } finally { await web.stop(); }
 });
@@ -150,6 +175,31 @@ async function openEnglishDraft(page: Page) {
   if (await edit.isVisible()) await edit.click();
   return page.getByLabel('英文正文（源稿）', { exact: true });
 }
+
+test('both review actions preserve the legacy payload and send a selected timing category', async () => {
+  const fixture = reviewFixture();
+  const web = await startWebServer(fixture.api); let browser;
+  try {
+    browser = await chromium.launch();
+    const page = await browser.newPage();
+    await visit(page, web.origin + '/admin/studio/drafts/review-fixture');
+    await page.getByLabel('审稿意见', { exact: true }).fill('核对原文');
+    await page.getByRole('button', { name: '记录人工介入', exact: true }).click();
+    const category = page.getByLabel('耗时归类', { exact: true });
+    for (const selected of ['', 'verify_source']) {
+      await category.selectOption(selected);
+      for (const major of [false, true]) {
+        const count = fixture.writes.length;
+        await page.getByRole('button', { name: major ? '记录重大事实错误并退档' : '保存审稿观察', exact: true }).click();
+        await expect.poll(() => fixture.writes.length).toBe(count + 1);
+        assert.deepEqual(fixture.writes[count], { path: '/api/admin/studio/drafts/review-fixture/intervention', body: {
+          version: 7, substantive: major, categories: major ? ['fact'] : [], minutes: null, ...(selected ? { category: selected } : {}),
+          full_review: false, missed_block: major, major_fact_error: major, note: '核对原文',
+        } });
+      }
+    }
+  } finally { await browser?.close(); await web.stop(); }
+});
 
 test('the saved manuscript has readable ink on white when the OS uses dark colors', async () => {
   const web = await startWebServer(reviewFixture().api); let browser;

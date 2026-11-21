@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { evaluateStudioDeliverables, summarizeStudioLedger,
+import { evaluateStudioDeliverables, parseCostMicros, summarizeStudioLedger,
   type DeliverablesInput, type LedgerAttemptInput, type LedgerAuditInput, type StudioLedgerInput } from '@aihot/backend/studio/studio-ledger';
 
 const draft: DeliverablesInput = {
@@ -64,7 +64,7 @@ test('an offline generated article has one lineage, no adoption, no billed calls
   assert.equal(ledger.cases.generatedUnadopted, true);
   assert.equal(ledger.cases.adopted, false);
   assert.equal(ledger.cost.status, 'none');
-  assert.deepEqual(ledger.cost.byCurrency, {});
+  assert.deepEqual(ledger.cost.exclusive.byCurrency, {});
   assert.equal(ledger.timing.operatorReviewMinutes, null);
 });
 
@@ -92,8 +92,9 @@ test('failed and unknown bills, partial retries and exact currency totals surviv
     attempt({ receiptId: 18, currency: 'USD', cost: '0.000001', purpose: 'studio_fragment' }),
     attempt({ receiptId: 19, cost: null, purpose: 'studio_revision' }), attempt({ receiptId: 20, currency: null, subject: 'draft:rev:3' }),
   ] });
-  assert.deepEqual(ledger.cost, { byCurrency: { CNY: { actual: '0.100000', estimated: '0.200000', total: '0.300000' },
-    USD: { actual: '0.000001', estimated: '0.000000', total: '0.000001' } }, unverifiedAttempts: 2, status: 'unverified' });
+  assert.deepEqual(ledger.cost.exclusive, { byCurrency: { CNY: { actual: '0.100000', estimated: '0.200000', unspecified: '0.000000', total: '0.300000' },
+    USD: { actual: '0.000001', estimated: '0.000000', unspecified: '0.000000', total: '0.000001' } }, attemptCount: 5, unverifiedAttempts: 2, status: 'unverified' });
+  assert.equal(ledger.cost.unverifiedAttempts, 2);
   assert.equal(ledger.cases.billedFailedOrUnknownAttempts, 2);
   assert.equal(ledger.cases.partialRetryAttempts, 4);
   assert.equal(ledger.units.articles.generated, 1);
@@ -101,9 +102,75 @@ test('failed and unknown bills, partial retries and exact currency totals surviv
   const editPlan = summarizeStudioLedger({ ...input, attempts: [attempt({ purpose: 'studio_prep_edit_plan', editPlanRetry: true })] });
   assert.equal(editPlan.cases.partialRetryAttempts, 1);
   assert.equal(editPlan.attempts.generationAttempts, 0);
-  const unknownBasis = summarizeStudioLedger({ ...input, attempts: [attempt({ costBasis: null })] });
-  assert.deepEqual(unknownBasis.cost.byCurrency.CNY, { total: '0.100000', actual: '0.000000', estimated: '0.000000' });
-  assert.equal(summarizeStudioLedger({ ...input, attempts: [attempt({ cost: 0 })] }).cost.status, 'verified');
+});
+
+test('decimal costs round directly to signed micro-units, including above the safe integer range', () => {
+  assert.equal(parseCostMicros(' +9007199254740993.123456 '), 9007199254740993123456n);
+  assert.equal(parseCostMicros('1.9999995'), 2000000n);
+  assert.equal(parseCostMicros('-0.00000051'), -1n);
+  assert.equal(parseCostMicros('-0.0000004'), 0n);
+  assert.equal(parseCostMicros(0), 0n);
+  assert.equal(parseCostMicros(0.2), 200000n);
+  for (const cost of [null, undefined, '', ' ', '1e3', '1.2.3', Infinity, NaN]) assert.equal(parseCostMicros(cost), null);
+});
+
+test('currency totals reconcile across actual, estimated and unspecified bases', () => {
+  const attempts = ['CNY', 'USD'].flatMap(currency => [
+    attempt({ currency, cost: '9007199254740993.123456' }),
+    attempt({ currency, cost: '-1.0000005', costBasis: 'estimated' }),
+    attempt({ currency, cost: '0.000006', costBasis: null }),
+  ]);
+  const { cost } = summarizeStudioLedger({ ...input, attempts });
+  for (const currency of ['CNY', 'USD']) {
+    const amounts = cost.exclusive.byCurrency[currency];
+    assert.deepEqual(amounts, { actual: '9007199254740993.123456', estimated: '-1.000001', unspecified: '0.000006', total: '9007199254740992.123461' });
+    assert.equal(parseCostMicros(amounts.actual)! + parseCostMicros(amounts.estimated)! + parseCostMicros(amounts.unspecified)!, parseCostMicros(amounts.total));
+  }
+});
+
+test('cost status preserves missing bills, unknown bases and estimates even with zero cost', () => {
+  const fixtures = [
+    [[], 'none', 0],
+    [[attempt({ cost: 0 })], 'actual_only', 0],
+    [[attempt({ costBasis: 'estimated' })], 'includes_estimate', 0],
+    [[attempt(), attempt({ cost: 0, costBasis: 'estimated' })], 'includes_estimate', 0],
+    [[attempt({ costBasis: 'estimated' }), attempt({ costBasis: null })], 'unspecified_basis', 0],
+    [[attempt({ costBasis: null }), attempt({ cost: 'oops' }), attempt({ currency: ' ' })], 'unverified', 2],
+  ] as const;
+  for (const [attempts, expected, missing] of fixtures) {
+    const { cost } = summarizeStudioLedger({ ...input, attempts: [...attempts] });
+    assert.equal(cost.status, expected);
+    assert.equal(cost.exclusive.status, expected);
+    assert.equal(cost.unverifiedAttempts, missing);
+    if (attempts.some(a => a.costBasis === 'estimated')) assert.ok(!['actual_only', 'verified'].includes(cost.status));
+  }
+});
+
+test('task costs change scope with siblings while draft and pitch calls keep their owners', () => {
+  const attempts = ['studio-draft:article', 'studio-draft:article:cover', 'studio-revision:article:2',
+    'studio-task:task', 'studio-fragment:task:0', 'studio-pitch:card:1', 'studio-recommendation:card'].map((subject, i) =>
+    attempt({ subject, cost: String(2 ** i) }));
+  for (const siblingDraftCount of [1, 3]) {
+    const { cost } = summarizeStudioLedger({ ...input, siblingDraftCount, attempts });
+    assert.equal('byCurrency' in cost, false);
+    assert.equal(cost.sharedPitch.attemptCount, 2);
+    assert.equal(cost.sharedPitch.byCurrency.CNY.total, '96.000000');
+    assert.equal(cost.exclusive.attemptCount, siblingDraftCount === 1 ? 5 : 3);
+    assert.equal(cost.exclusive.byCurrency.CNY.total, siblingDraftCount === 1 ? '31.000000' : '7.000000');
+    assert.equal(cost.sharedTask.siblingDraftCount, siblingDraftCount);
+    if (siblingDraftCount === 1) {
+      assert.deepEqual(cost.sharedTask, { siblingDraftCount, byCurrency: {}, attemptCount: 0, unverifiedAttempts: 0, status: 'none' });
+    } else {
+      assert.equal(cost.sharedTask.attemptCount, 2);
+      assert.equal(cost.sharedTask.byCurrency.CNY.total, '24.000000');
+    }
+  }
+  const { cost } = summarizeStudioLedger({ ...input, siblingDraftCount: 3, attempts: [
+    attempt({ subject: 'studio-draft:article' }), attempt({ cost: null }), attempt({ subject: 'studio-pitch:card:1', currency: null }),
+  ] });
+  assert.equal(cost.exclusive.status, 'actual_only');
+  assert.equal(cost.status, 'unverified');
+  assert.equal(cost.unverifiedAttempts, 2);
 });
 
 test('wall time, union of background intervals and latest human observation per version stay independent', () => {
@@ -133,4 +200,16 @@ test('pitch preparation before task creation contributes to the total wall time'
   assert.ok(timing.wallClockMs >= timing.backgroundWaitMs);
   const earlierAudit = audit(1, 'studio.task.create', {}, -25);
   assert.equal(summarizeStudioLedger({ ...input, attempts, audits: [earlierAudit] }).timing.wallClockMs, 37000);
+});
+
+test('timing categories sum only the latest observation on each version', () => {
+  const observe = (id: number, version: number, minutes: number | null, category?: string) =>
+    audit(id, 'studio.review.observation', { version, minutes, category });
+  const { timing } = summarizeStudioLedger({ ...input, audits: [
+    observe(1, 1, 9, 'ui_operation'), observe(2, 1, 3, 'verify_source'), observe(3, 2, 5, 'verify_source'),
+    observe(4, 3, 0, 'rewrite_candidate'), observe(5, 4, null, 'specialist_check'), observe(6, 5, 2, 'invalid'),
+    observe(7, 6, 4, 'ui_operation'), observe(8, 6, 1),
+  ] });
+  assert.equal(timing.operatorReviewMinutes, 11);
+  assert.deepEqual(timing.reviewMinutesByCategory, { verify_source: 8, rewrite_candidate: 0 });
 });
