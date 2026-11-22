@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { tag } from './setup.ts';
+import { CHIPSHOW_DEFAULT_GEO_PERSONAS } from '@aihot/contracts/studio-seo-geo';
+import { saveStudioGeoPersonas } from '@aihot/backend/studio/studio-seo-geo';
 import { closeDb, sql } from '@aihot/backend/db';
 import { audit } from '@aihot/backend/audit';
 import { questionSchema } from '@aihot/backend/admin/studio-questions';
@@ -10,6 +12,33 @@ import { createSignalRecommendationCard, getSeoGeoCommandBoard, promoteSearchSig
 
 after(closeDb);
 const actor = 'test:seo-geo:'+tag();
+
+test('persona configuration persists, audits and resets within the board snapshot', async () => {
+  const defaults = [...CHIPSHOW_DEFAULT_GEO_PERSONAS], initial = await getSeoGeoCommandBoard();
+  assert.deepEqual(initial.geoPersonas, defaults);
+  assert.equal(initial.geoPersonasCustomized,false);
+  try {
+    await sql`INSERT INTO settings(key,value,updated_by) VALUES('studio.geo_personas','[]',${actor})`;
+    assert.deepEqual(await getSeoGeoCommandBoard(),initial);
+    const personas = defaults.map((p,i) => i === 0 ? {...p,nameZh:'区域安装商'} : p);
+    assert.deepEqual(await saveStudioGeoPersonas({personas},actor), {personas,customized:true});
+    const board = await getSeoGeoCommandBoard();
+    assert.deepEqual(board.geoPersonas, personas);
+    assert.equal(board.geoPersonasCustomized,true);
+    for (const nameZh of ['me@example.org','https://example.org','+1 415 555 0123','Unishine','Hemao','AIHOT','禾茂']) {
+      await assert.rejects(saveStudioGeoPersonas({personas:[{...personas[0], nameZh}]},actor),{statusCode:400});
+    }
+    await assert.rejects(saveStudioGeoPersonas({personas:[defaults[0],defaults[0]]},actor),{statusCode:400});
+    assert.deepEqual((await sql`SELECT value FROM settings WHERE key='studio.geo_personas'`)[0].value,personas);
+    assert.deepEqual(await saveStudioGeoPersonas({reset:true},actor),{personas:defaults,customized:false});
+    assert.deepEqual(await getSeoGeoCommandBoard(),initial);
+    assert.deepEqual((await sql`SELECT action FROM audit_log WHERE actor=${actor} ORDER BY id`).map(r=>r.action),
+      ['studio.seo_geo.save_personas','studio.seo_geo.reset_personas']);
+  } finally {
+    await sql`DELETE FROM settings WHERE key='studio.geo_personas'`;
+    await sql`DELETE FROM audit_log WHERE actor=${actor}`;
+  }
+});
 
 const gscCsv = 'query,page,impressions,clicks,position,period\n'
   + 'service clearance,https://www.chipshow.com/service/,1400,12,4.2,2026-10\n'
@@ -164,7 +193,7 @@ test('read-only board reconciles real attempts, drafts, WordPress push receipts 
     await sql`INSERT INTO studio_recommendations(id,input_key,task_id,document,updated_by)
       VALUES(${cardId},${cardId},${zero},'{"trigger":"C"}',${actor})`;
     const doc = {title_en:'Cabinet guide',title_zh:'箱体指南',body_en:'Inspect the cabinet under load.',keyword_hypothesis:'cabinet',
-      meta_description_en:'Check cabinet installation conditions.',source:{url:'https://example.org/source',published_at:null},evidence:[]};
+      meta_description_en:'Check cabinet installation conditions.',source:{url:'https://example.org/source',published_at:null},evidence:[],figures:null};
     await sql`INSERT INTO studio_drafts(id,task_id,article_id,document,status,updated_by) VALUES(${id},${linked},${id},${sql.json(doc)},'approved',${actor})`;
     for (let i=0; i<2; i++) await audit(actor,'studio.draft.wordpress','studio-draft:'+id,null,null,{state:'pushed'});
     await sql`INSERT INTO studio_social_drafts(id,draft_id,parent_version,document,status,created_by,updated_by)
@@ -180,6 +209,8 @@ test('read-only board reconciles real attempts, drafts, WordPress push receipts 
     assert.deepEqual(board.social,{totalCount:1,linkedinCount:1,facebookCount:0,approvedCount:1,enCount:1,zhCount:0});
     assert.equal(board.draftAudits[0].jsonLd['@type'],'TechArticle');
     assert.equal(board.draftAudits[0].draftId,id);
+    assert.deepEqual(board.draftPersonaInputs,[{draftId:id,version:1,status:'approved',
+      titleEn:doc.title_en,titleZh:doc.title_zh,bodyEn:doc.body_en}]);
     assert.equal(allStudio.attemptCount,6);
     assert.equal(allStudio.status,'unverified');
     assert.equal(draftLinkedStudio.attemptCount,2);

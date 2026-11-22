@@ -5,6 +5,7 @@ import {
   type OrphanReceiptCategory, type SearchBatch, type SeedCounts, type SeoGeoBoardResponse, type SignalKind,
   type SignalRow, type StrategicLaneKey,
 } from '@aihot/contracts/studio-seo-geo';
+import { GeoPersonaSsrCard } from '../../features/admin/geo-persona-ssr-card';
 import type { Route } from './+types/studio-seo-geo';
 import { adminGet } from '../../lib/admin.server';
 import { copyText } from '../../lib/clipboard';
@@ -16,14 +17,17 @@ const planning = '/admin/studio/planning';
 const disclosure = 'mt-3 rounded-control bg-bg-sunk px-3 py-2 text-xs leading-6';
 const linkStyle = 'text-accent-ink underline underline-offset-2';
 // The shared editorial shell sets its own light palette. This route also follows the reader's dark theme.
-const darkPalette = `[data-theme="dark"] .admin-workspace:has(.seo-geo-board) {
+const darkPalette = `.admin-workspace:has(.seo-geo-board) {
+  --ok: inherit; --ok-ink: inherit; --ok-soft: inherit;
+}
+[data-theme="dark"] .admin-workspace:has(.seo-geo-board) {
   color-scheme: dark;
   --bg: inherit; --bg-sunk: inherit; --bg-muted: inherit; --surface: inherit; --surface-2: inherit;
   --raised: inherit; --sidebar: inherit; --well: inherit; --control-border: inherit;
   --ink: inherit; --ink-2: inherit; --ink-3: inherit; --ink-4: inherit;
   --line: inherit; --line-strong: inherit; --line-soft: inherit;
   --accent: inherit; --accent-ink: inherit; --accent-contrast: inherit; --accent-soft: inherit; --accent-softer: inherit;
-  --ok: inherit; --ok-ink: inherit; --ok-soft: inherit; --amber: inherit; --amber-ink: inherit;
+  --amber: inherit; --amber-ink: inherit;
   --amber-soft: inherit; --hot: inherit; --hot-soft: inherit;
 }`;
 type Command = ReturnType<typeof useAdminAction>;
@@ -91,7 +95,7 @@ function ImportDrawer({kind, batches, command}: {kind: SignalKind; batches: Sear
         if (file) setCsv(await file.text());
       }}/></label>
       <label>粘贴或检查 {name} CSV<textarea value={csv} onChange={e => setCsv(e.target.value)} rows={4}
-        className="block w-full rounded-control border border-line bg-surface p-2 font-mono text-ink"/></label>
+        className="block w-full rounded-control border border-control-border bg-surface p-2 font-mono text-ink"/></label>
       <div><Button size="sm" disabled={!csv.trim() || command.busy} onClick={async () => {
         const result = await command.run('POST', imports+'/import', {kind,csv}, {success: name+' 快照已导入'});
         if (result) setCsv('');
@@ -247,7 +251,9 @@ export default function SeoGeoBoard({loaderData: {board, rubric, laneNames}}: Ro
     <div className="seo-geo-board grid min-w-0 grid-cols-1 gap-5 text-ink">
       <Funnel board={board}/><Connectors board={board} command={command}/>
       <GscPanel panel={board.gscPanel} command={command} laneNames={laneNames}/><SemrushPanel panel={board.semrushPanel} command={command} laneNames={laneNames}/>
-      <AuditTable rows={board.draftAudits} rubric={rubric}/><ReceiptLedger ledger={board.receiptLedger}/>
+      <AuditTable rows={board.draftAudits} rubric={rubric}/>
+      <GeoPersonaSsrCard board={board} command={command}/>
+      <ReceiptLedger ledger={board.receiptLedger}/>
     </div>
   </AdminPage>;
 }

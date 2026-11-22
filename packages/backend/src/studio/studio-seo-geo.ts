@@ -1,4 +1,5 @@
 import {
+  CHIPSHOW_DEFAULT_GEO_PERSONAS, geoPersonaListSchema, saveGeoPersonasCommand,
   CHIPSHOW_STRATEGIC_LANES, chipshowPageOwnership, classifyChipshowLane, evaluateSeoGeoReadiness,
   signalCommand, summarizeGlobalStudioReceipts, type GlobalReceiptAttemptInput, type GscRow, type SearchBatch,
   type SeedCounts, type SemrushRow, type SeoGeoBoardResponse, type SeoGeoDraftAuditInput, type SignalKind, type WithdrawSeedCounts,
@@ -7,7 +8,7 @@ import { audit, Conflict } from '../audit.ts';
 import { sql, type Tx } from '../db.ts';
 import { newUuid, sha256 } from '../lib/ids.ts';
 import { demandProfiles, DemandCsvError } from './studio-demand.ts';
-import { demandCsvFields, demandCsvOptions, parseDemandCsv } from './studio-demand-csv.ts';
+import { demandCsvFields, demandCsvOptions, parseDemandCsv, piiCode } from './studio-demand-csv.ts';
 
 type Signal = { kind: SignalKind; query: string; page: string; position: number; period: string | null;
   clicks: number | null; impressions: number | null; volume: number | null };
@@ -150,17 +151,42 @@ async function draftAudits(tx: Tx) {
       d.document#>>'{source,url}' AS "sourceUrl", d.document#>>'{source,published_at}' AS "sourcePublishedAt",
       coalesce(nullif(t.request#>>'{editorial_plan,existing_url}',''), t.request#>>'{pitch,existing_url}', '') AS "existingUrl",
       (d.document->>'brief' IS NOT NULL) AS "isNewsBrief",
-      coalesce(d.document->'evidence','[]') AS evidence, coalesce(d.document->'figures','[]') AS figures
-    FROM studio_drafts d JOIN studio_tasks t ON t.id=d.task_id ORDER BY d.updated_at DESC, d.id LIMIT 50`;
-  return rows.map(row => {
+      coalesce(nullif(d.document->'evidence','null'),'[]') AS evidence, coalesce(nullif(d.document->'figures','null'),'[]') AS figures
+    FROM studio_drafts d JOIN studio_tasks t ON t.id=d.task_id ORDER BY d.updated_at DESC, d.id`;
+  const draftPersonaInputs = rows.map(({ draftId, titleEn, titleZh, version, status, bodyEn }) =>
+    ({ draftId, titleEn, titleZh, version, status, bodyEn }));
+  const audits = rows.slice(0, 50).map(row => {
     const { draftId, taskId, version, status, titleEn, titleZh } = row, updatedAt = row.updatedAt.toISOString();
     return { draftId, taskId, version, status, titleEn, titleZh, updatedAt, ...evaluateSeoGeoReadiness({...row, updatedAt}) };
+  });
+  return { draftPersonaInputs, draftAudits: audits };
+}
+
+const personasKey = 'studio.geo_personas';
+export async function saveStudioGeoPersonas(input: unknown, actor: string) {
+  const parsed = saveGeoPersonasCommand.parse(input);
+  return sql.begin(async tx => {
+    if ('reset' in parsed) {
+      await tx`DELETE FROM settings WHERE key=${personasKey}`;
+      await audit(actor, 'studio.seo_geo.reset_personas', 'studio-seo-geo:personas', null, null, null, {db: tx});
+      return { personas: [...CHIPSHOW_DEFAULT_GEO_PERSONAS], customized: false };
+    }
+    const { personas } = parsed, serialized = JSON.stringify(personas);
+    const issue = piiCode(serialized) || (/\b(?:aihot|unishine|unishineled|hemao)\b|禾茂/i.test(serialized) && '请删除其他品牌或内部品牌名称')
+      || (new Set(personas.map(p => p.id)).size !== personas.length && '画像 ID 必须唯一');
+    if (issue) throw Object.assign(new Error(String(issue)), {statusCode: 400});
+    await tx`INSERT INTO settings(key, value, updated_by) VALUES(${personasKey}, ${tx.json(personas)}, ${actor})
+      ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value, updated_by=EXCLUDED.updated_by, updated_at=now()`;
+    await audit(actor, 'studio.seo_geo.save_personas', 'studio-seo-geo:personas', null, null, {ids: personas.map(p => p.id)}, {db: tx});
+    return { personas, customized: true };
   });
 }
 
 export async function getSeoGeoCommandBoard(): Promise<SeoGeoBoardResponse> {
   return sql.begin('isolation level repeatable read read only', async tx => {
     const profiles = await demandProfiles(tx);
+    const [setting] = await tx`SELECT value FROM settings WHERE key=${personasKey}`;
+    const personas = geoPersonaListSchema.safeParse(setting?.value);
     const [batches] = await tx<{n:number}[]>`SELECT count(*)::int AS n FROM studio_import_batches WHERE kind='inquiry'`;
     const panels = await searchPanels(tx, await readQuestions(tx));
     const [baseline] = await tx<{present: boolean}[]>`
@@ -199,7 +225,8 @@ export async function getSeoGeoCommandBoard(): Promise<SeoGeoBoardResponse> {
     ];
     return { demand: {...profiles.totals, roleCount: new Set(profiles.groups.map(g => g.role).filter(r => r !== '未知')).size, batchCount: batches.n},
       ...panels, baselineSeedPresent: baseline.present, recommendations: {...rec, adoptionRate: decided ? rec.adoptedCount / decided : null},
-      drafts, social, connectors, draftAudits: await draftAudits(tx), receiptLedger: await receiptLedger(tx) };
+      geoPersonas: personas.success ? personas.data : [...CHIPSHOW_DEFAULT_GEO_PERSONAS], geoPersonasCustomized: personas.success,
+      drafts, social, connectors, ...await draftAudits(tx), receiptLedger: await receiptLedger(tx) };
   });
 }
 
@@ -258,7 +285,7 @@ async function insertCard(tx: Tx, s: Signal, question: Question, actor: string, 
     action, channels: ['blog','social'], existing_url: existing, requires_first_party: q.requires_first_party, needs_material: true,
     demand_mentions: 0, priority: 3 };
   const inserted = await tx`INSERT INTO studio_recommendations(id,input_key,question_id,document,updated_by)
-    VALUES(${id},${key},${question.id},${tx.json(doc)},${actor}) ON CONFLICT (input_key) DO NOTHING RETURNING id`;
+    VALUES(${id},${key},${question.id},${tx.json(doc)},${actor}) ON CONFLICT DO NOTHING RETURNING id`;
   if (inserted.length) return {recommendation_id: id, question_id: question.id, action, created: true};
   const [card] = await tx<{recommendation_id:string; question_id:string; action:CardAction}[]>`
     SELECT id AS recommendation_id, question_id, document->>'action' AS action FROM studio_recommendations WHERE input_key=${key}`;
@@ -283,7 +310,7 @@ export async function createSignalRecommendationCard(input: unknown, actor: stri
 
 const sample = '[基线样本 2026-10/11]';
 const snapshot = '[Semrush 调研快照 2026-10-17]';
-function baselineTopics() {
+export function chipshowSemrushBaselineTopics() {
   const own = 'https://www.chipshow.com/', competitor = 'https://example.org/';
   const rows: [string, string, number, number | null, string, boolean][] = [
     ['digital billboard annual operating costs breakdown', own, 31, 720, '户外广告牌怎样按功耗和电价拆分年度运营成本？', true],
@@ -315,7 +342,7 @@ export async function seedChipshowSeoGeoBaseline(actor: string): Promise<SeedCou
   ].map(([region,role,scenario,tag,q]) =>
     ['2026-W44',region,'未知',role,'LED 显示屏 ' + sample,scenario,tag,sample + ' ' + q,'未知'].join(','))].join('\n'));
   if (!inquiry.ok) throw new DemandCsvError(inquiry.errors);
-  const topics = baselineTopics();
+  const topics = chipshowSemrushBaselineTopics();
   return sql.begin(async tx => {
     // Serialize the empty check with other seeds and writes to the three planning tables.
     await tx`LOCK TABLE studio_search_signals, studio_questions, studio_recommendations IN SHARE ROW EXCLUSIVE MODE`;

@@ -49,7 +49,7 @@ export default function SelectBenchRun({ loaderData: d }: Route.ComponentProps) 
         {d.run.models.map((m) => {
           const s = d.run.summary[m] ?? {};
           return (
-            <button key={m} onClick={() => set("model", m)} className={`rounded-panel p-4 text-left ring-1 transition-colors ${m === model ? "bg-accent-softer ring-accent/40" : "bg-surface ring-line hover:bg-bg-sunk/60"}`}>
+            <button type="button" aria-pressed={m === model} key={m} onClick={() => set("model", m)} className={`rounded-panel p-4 text-left ring-1 transition-colors ${m === model ? "bg-accent-softer ring-accent/40" : "bg-surface ring-line hover:bg-bg-sunk/60"}`}>
               <div className="text-[13.5px] font-semibold text-ink">{m}</div>
               <div className="num mt-1.5 text-[22px] font-semibold tracking-tight text-ink">有效输出 F1 {pct(s.f1)}</div>
               <div className="num mt-0.5 text-[12px] text-ink-3">有效输出准确 {pct(s.accuracy)} · 覆盖 {pct(s.coverage)} · 完整准确 {pct(s.completeAccuracy)}</div>

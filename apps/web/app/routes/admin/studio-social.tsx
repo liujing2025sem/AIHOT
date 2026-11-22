@@ -16,7 +16,7 @@ type Social = { id: string; draft_id: string; parent_version: number; document: 
   confirmations: Confirmation[]; stale: boolean; gate: { blocked: boolean }; issues: { items: Issue[] };
   counts: { wordCount: number; characterCount: number }; updated_at: string; reviewed_at: string | null; reviewed_by: string | null };
 type Data = { rows: Social[]; blogs: Blog[] };
-const control = 'mt-2 w-full min-w-0 rounded-control border border-line bg-surface p-3 text-sm leading-6';
+const control = 'mt-2 w-full min-w-0 rounded-control border border-control-border bg-surface p-3 text-sm leading-6';
 const platformName = (value: string) => value === 'facebook' ? 'Facebook' : 'LinkedIn';
 const languageName = (value: string) => value === 'zh' ? '中文' : '英文';
 const parentPath = (id: string) => `/admin/studio/drafts/${encodeURIComponent(id)}`;

@@ -50,11 +50,11 @@ export const config = {
   privateFeedHosts: (env.PRIVATE_FEED_HOSTS || "").split(",").map((v) => v.trim().toLowerCase()).filter(Boolean),
   feishuContentPushEnabled: bool("FEISHU_CONTENT_PUSH_ENABLED", false),
   get wpDraftPushEnabled(): boolean { return bool("WP_DRAFT_PUSH_ENABLED", false); },
-  /** Deployment capability. Existing installations retain their original WordPress switches. */
+  /** Deployment capability. WordPress writes require explicit deployment configuration. */
   get studioDeliveryMode(): 'manual' | 'wordpress' {
     const value = env.STUDIO_DELIVERY_MODE?.trim();
-    if (!value || value === 'wordpress') return 'wordpress';
-    if (value === 'manual') return 'manual';
+    if (!value || value === 'manual') return 'manual';
+    if (value === 'wordpress') return 'wordpress';
     throw new Error('STUDIO_DELIVERY_MODE must be manual or wordpress');
   },
   indexNowSubmitEnabled: bool("INDEXNOW_SUBMIT_ENABLED", false),

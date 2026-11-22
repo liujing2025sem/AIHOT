@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { chromium, expect } from '@playwright/test';
-import { CHIPSHOW_STRATEGIC_LANES, evaluateSeoGeoReadiness, summarizeGlobalStudioReceipts, type GscRow, type SeoGeoBoardResponse } from '@aihot/contracts/studio-seo-geo';
+import { CHIPSHOW_DEFAULT_GEO_PERSONAS, saveGeoPersonasCommand, CHIPSHOW_STRATEGIC_LANES, evaluateSeoGeoReadiness, summarizeGlobalStudioReceipts, type GscRow, type SeoGeoBoardResponse } from '@aihot/contracts/studio-seo-geo';
 import { fakeApi, startWebServer, visit } from './web-server.ts';
 
 async function launchBrowser() {
@@ -17,6 +17,7 @@ function fixture(): SeoGeoBoardResponse {
   const ledger = summarizeGlobalStudioReceipts([{receiptId:1,attempt:1,subject:'studio-task:blocked',purpose:'studio_generate',service:'fixture',
     model:null,status:'failed',cost:null,currency:null,costBasis:null}],{draftIds:new Set(),tasks:new Map([['blocked',{state:'blocked',draftCount:0}]]),recommendations:new Map()});
   return {
+    geoPersonas:[...CHIPSHOW_DEFAULT_GEO_PERSONAS], geoPersonasCustomized:false, draftPersonaInputs:[draft],
     baselineSeedPresent:false,
     demand:{recordCount:0,groupCount:0,roleCount:0,batchCount:0}, questions:{totalQuestions:0,activeQuestions:0,boundExistingUrlCount:0,geoGapCount:0,
       byLane:{defend_lead:0,direct_tutorial:0,blue_ocean:0,component_selection:0}},
@@ -48,6 +49,12 @@ for (const viewport of [{width:1440,height:900},{width:390,height:844}]) test('o
     if (url.pathname === '/api/admin/me') return {name:'Operator',csrf:'fixture',dev:false};
     if (url.pathname === '/api/admin/studio/pitches' || url.pathname === '/api/admin/studio/questions') return {rows:[]};
     if (url.pathname === base) return board;
+    if (url.pathname === base+'/personas') {
+      const input = saveGeoPersonasCommand.parse(writes.at(-1)?.input);
+      board.geoPersonasCustomized = 'personas' in input;
+      board.geoPersonas = 'personas' in input ? input.personas : [...CHIPSHOW_DEFAULT_GEO_PERSONAS];
+      return {personas:board.geoPersonas, customized:board.geoPersonasCustomized};
+    }
     if (url.pathname === base+'/seed-baseline') {
       board.baselineSeedPresent = true;
       Object.assign(board.semrushPanel,{rows:[{id:'sem-1',query:'novastar vx1000 manual',page:'https://example.org/novastar-vx1000-manual/',
@@ -142,6 +149,23 @@ for (const viewport of [{width:1440,height:900},{width:390,height:844}]) test('o
     ]);
     await expect(page.getByText('技术SEO 0/20',{exact:true})).toBeVisible();
     await page.context().grantPermissions(['clipboard-read','clipboard-write'],{origin:web.origin});
+    await expect(page.getByText('GEO 买家画像配置与 SSR 合成意向预审（arXiv:2510.08338 · 独立于 GSC/Semrush 实测）')).toBeVisible();
+    await page.getByRole('button',{name:'租赁与市政交通工程商'}).click();
+    await expect(page.getByText('NTCIP 1203 / NEMA TS 4 或主控协议兼容', {exact:false})).toBeVisible();
+    await page.getByRole('button',{name:'载入高意向买家反馈示例'}).click();
+    await expect(page.getByText(/期望询盘意向分 E\[PI\]/)).toBeVisible();
+    await expect(page.getByRole('progressbar')).toHaveCount(5);
+    await page.getByRole('button',{name:'复制 Persona 离线预审提示词包'}).click();
+    await expect(page.getByText('已复制离线预审提示词包 ✓')).toBeVisible();
+    assert.match(await page.evaluate(() => navigator.clipboard.readText()), /staging engineer[\s\S]+Check the specified clearance/);
+    await page.getByText('自定义与保存当前买家画像配置（展开）').click();
+    await page.getByLabel('画像名称').fill('现场工程买家');
+    await page.getByRole('button',{name:'保存画像配置'}).click();
+    await expect(page.getByRole('button',{name:'现场工程买家'})).toBeVisible();
+    const reset = page.getByRole('button',{name:'恢复默认四类画像'});
+    if (!await reset.isVisible()) await page.getByText('自定义与保存当前买家画像配置（展开）').click();
+    await reset.click();
+    await expect(page.getByRole('button',{name:'租赁与市政交通工程商'})).toBeVisible();
     await page.getByRole('button',{name:'复制 JSON-LD'}).click();
     await expect(page.getByText('已复制 JSON-LD ✓',{exact:true})).toBeVisible();
     assert.equal(JSON.parse(await page.evaluate(() => navigator.clipboard.readText()))['@type'],'TechArticle');

@@ -219,13 +219,15 @@ export async function openFigureBrowser() {
   // The app can still start and publish text if a deployment omitted dev dependencies.
   const { chromium } = await import('playwright-core');
   // Playwright resolves PLAYWRIGHT_BROWSERS_PATH. Prefer its normal headless shell;
-  // if only the matching full Chromium is cached, use that existing binary.
+  // A local Windows workspace can also use its installed Edge for offline figure rendering.
   return retryTimeout(async () => {
     try { return await chromium.launch({ timeout: 15_000 }); }
     catch (error) {
       const full = chromium.executablePath();
-      if (!(error instanceof Error) || !/Executable doesn't exist/i.test(error.message) || !existsSync(full)) throw error;
-      return chromium.launch({ executablePath: full, timeout: 15_000 });
+      if (!(error instanceof Error) || !/Executable doesn't exist/i.test(error.message)) throw error;
+      if (existsSync(full)) return chromium.launch({ executablePath: full, timeout: 15_000 });
+      if (process.platform === 'win32') return chromium.launch({ channel: 'msedge', timeout: 15_000 });
+      throw error;
     }
   });
 }

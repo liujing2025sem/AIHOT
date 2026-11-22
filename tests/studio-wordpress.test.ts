@@ -160,7 +160,8 @@ test('the sending boundary blocks retained clients and media payloads while auth
   });
   delete process.env.STUDIO_DELIVERY_MODE;
   process.env.WP_DRAFT_PUSH_ENABLED = 'true';
-  assert.equal(studioDeliveryCapabilities().mode, 'wordpress', 'existing deployments retain the original switches by default');
+  assert.equal(studioDeliveryCapabilities().mode, 'manual', 'WordPress writes require an explicit deployment mode');
+  process.env.STUDIO_DELIVERY_MODE = 'wordpress';
   const request = wordpressClient({ ready: true, base: new URL('https://wp-boundary.example.test/'), user: 'fixture', password: 'test-only' });
   const calls: RequestInit[] = [];
   t.mock.method(globalThis, 'fetch', async (input: string | URL | Request, init?: RequestInit) => {

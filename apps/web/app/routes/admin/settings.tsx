@@ -130,9 +130,9 @@ export default function SettingsAdmin({ loaderData: s }: Route.ComponentProps) {
             <thead>
               <tr className="border-b border-line text-left text-[12px] text-ink-3">
                 <th className="px-3 py-2 font-medium">服务</th>
-                <th id="budget-perMinute" scope="col" className="px-3 py-2 font-medium">每分钟</th>
-                <th id="budget-perHour" scope="col" className="px-3 py-2 font-medium">每小时</th>
-                <th id="budget-perDay" scope="col" className="px-3 py-2 font-medium">每天</th>
+                <th id="budget-perMinute" scope="col" title="每分钟上限" className="px-3 py-2 font-medium">每分钟</th>
+                <th id="budget-perHour" scope="col" title="每小时上限" className="px-3 py-2 font-medium">每小时</th>
+                <th id="budget-perDay" scope="col" title="每天上限" className="px-3 py-2 font-medium">每天</th>
                 <th className="px-3 py-2 text-right font-medium">已用</th>
                 <th />
               </tr>

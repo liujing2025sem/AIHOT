@@ -28,6 +28,14 @@ let failed = 0;
 async function check(path: string, expect: (res: Response, body: string) => string | null) {
   try {
     const res = await fetch(base + path, { redirect: "manual", signal: AbortSignal.timeout(30_000) });
+    if (path === "/admin/login" && res.status === 302 && res.headers.get("location") === "/admin"
+      && ["127.0.0.1", "localhost", "[::1]"].includes(new URL(base).hostname)) {
+      const me = await fetch(base + "/api/admin/me", { redirect: "error", signal: AbortSignal.timeout(5000) });
+      if (me.ok && (await me.json()).dev === true) {
+        console.log("✓ /admin/login  local operator redirected to /admin");
+        return;
+      }
+    }
     const body = res.headers.get("content-type")?.startsWith("image/") ? "" : await res.text();
     const problem = res.status !== 200 ? `HTTP ${res.status}` : expect(res, body);
     console.log(`${problem ? "✗" : "✓"} ${path}${problem ? `  ${problem}` : ""}`);

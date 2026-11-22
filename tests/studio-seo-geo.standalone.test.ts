@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { classifyChipshowLane, chipshowPageOwnership, evaluateSeoGeoReadiness, formatMicros, parseMicros,
+import { CHIPSHOW_DEFAULT_GEO_PERSONAS, evaluatePersonaSsrIntent, geoPersonaSchema, SSR_B2B_ANCHOR_SETS, classifyChipshowLane, chipshowPageOwnership, evaluateSeoGeoReadiness, formatMicros, parseMicros,
   summarizeGlobalStudioReceipts, type GlobalReceiptAttemptInput, type GlobalReceiptLinks, type SeoGeoDraftAuditInput } from '@aihot/contracts/studio-seo-geo';
 
 test('strategic lanes prioritize tutorials, then operating conditions, then lead defense and component selection', () => {
@@ -115,7 +115,56 @@ test('receipt status preserves the strongest outstanding qualification across cu
   rows.push(attempt(4,null,{currency:null})); assert.equal(status(),'unverified');
 });
 test('board UI respects HTTP, clipboard, radius, cost wording and active-filter boundaries', () => {
-  const src = readFileSync(new URL('../apps/web/app/routes/admin/studio-seo-geo.tsx',import.meta.url),'utf8');
+  const src = ['routes/admin/studio-seo-geo.tsx','features/admin/geo-persona-ssr-card.tsx']
+    .map(file => readFileSync(new URL('../apps/web/app/'+file,import.meta.url),'utf8')).join('\n');
   assert.doesNotMatch(src, /@aihot\/backend|packages\/backend|from ['"](?:postgres|pg-boss)|navigator\.clipboard|execCommand|已核对|本稿费用|单篇成本|平均|约|≈|bg-accent text-white/);
   for (const token of src.matchAll(/\brounded(?:-[\w-]+)?\b/g)) assert.match(token[0],/^rounded-(?:mark|control|tile|card|panel|sheet|full|none)$/);
+});
+
+test('grounded personas match draft conditions and produce a source-bound offline prompt', () => {
+  assert.equal(CHIPSHOW_DEFAULT_GEO_PERSONAS.length, 4);
+  for (const persona of CHIPSHOW_DEFAULT_GEO_PERSONAS) {
+    assert.deepEqual(geoPersonaSchema.parse(persona), persona);
+    assert.doesNotMatch(JSON.stringify(persona), /aihot|unishine|hemao|禾茂/i);
+  }
+  for (const [persona, body, covered, missing] of [
+    [CHIPSHOW_DEFAULT_GEO_PERSONAS[0]!, 'W/M² with night dimming and 500 NITS.', ['power-kwh','night-dimming'], ['ul-fcc-circuit','front-service']],
+    [CHIPSHOW_DEFAULT_GEO_PERSONAS[3]!, 'NTCIP controller with camera refresh.', ['vms-protocol','optical-camera'], ['cabinet-tolerance']],
+  ] as const) {
+    const result = evaluatePersonaSsrIntent({persona, titleEn:'Engineering submittal', bodyEn:body, buyerReactionText:'  '});
+    assert.deepEqual(result.coveredConditions.map(c => c.id), covered);
+    assert.deepEqual(result.missingConditions.map(c => c.id), missing);
+    assert.equal(result.coverageScore, Math.round(100 * covered.length / (covered.length + missing.length)));
+    assert.equal(result.ssr, null);
+    for (const part of [body, persona.operatingContextEn, persona.budgetAndTariffEn, ...persona.fanOutPromptsEn, ...persona.complianceStandards])
+      assert.ok(result.elicitationPrompt.includes(part));
+  }
+});
+
+test('three anchor sets yield a normalized directional inquiry PMF from bilingual free text', () => {
+  const evaluate = (buyerReactionText: string, epsilon = 0.02) => evaluatePersonaSsrIntent({
+    persona:CHIPSHOW_DEFAULT_GEO_PERSONAS[0]!, titleEn:'', bodyEn:'', buyerReactionText, epsilon,
+  }).ssr!;
+  assert.deepEqual(SSR_B2B_ANCHOR_SETS.map(s => s.length), [5,5,5]);
+  for (const [reaction, high] of [
+    ['Complete 380 W/m2 peak and 135 W/m2 dimmed kWh breakdown with UL 48 and front-service clearance; ready to request BOM, CAD drawing, and formal quote.', true],
+    ['Generic marketing fluff missing operating power specs, UL standards, and clearance; cannot submit and will not inquire.', false],
+    ['证据齐全，准备索取 BOM/CAD 正式报价', true], ['营销空话，缺工况参数，不询盘', false],
+  ] as const) {
+    const {pmf, expectedIntent, perSetSimilarities} = evaluate(reaction);
+    assert.equal(pmf.length,5);
+    assert.ok(pmf.every(p => p >= 0) && Math.abs(pmf.reduce((a,b) => a+b,0)-1) < 1e-9);
+    assert.ok(expectedIntent >= 1 && expectedIntent <= 5);
+    assert.ok(high ? expectedIntent > 3.4 && pmf[4] > pmf[0] : expectedIntent < 2.6 && pmf[0] > pmf[4], String(expectedIntent));
+    const distributions = perSetSimilarities.map(row => {
+      assert.equal(row.length,5);
+      const min = Math.min(...row);
+      const w = row.map((v,i) => v-min+(i === row.indexOf(min) ? 0.02 : 0));
+      return w.map(v => v/w.reduce((a,b) => a+b,0));
+    });
+    assert.equal(distributions.length,3);
+    pmf.forEach((p,r) => assert.ok(Math.abs(p-distributions.reduce((s,row) => s+row[r],0)/3) < 1e-9));
+  }
+  assert.ok(evaluate('!?',0).pmf.every(p => Math.abs(p - 0.2) < 1e-12));
+  assert.throws(() => evaluate('quote', -0.1), RangeError);
 });

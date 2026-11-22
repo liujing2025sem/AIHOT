@@ -1,4 +1,7 @@
 import { z } from 'zod';
+import type { GeoPersona } from './studio-geo-personas.ts';
+export * from './studio-geo-personas.ts';
+export * from './studio-persona-ssr.ts';
 
 export const CHIPSHOW_OWNED_DOMAINS = ['chipshow.com', 'chipshowledusa.com', 'chipshow.eu'] as const;
 export const CHIPSHOW_STRATEGIC_LANES = [
@@ -229,6 +232,9 @@ type SearchPanel<T> = { totalRows: number; latestPeriod: string | null; rows: T[
 export type DraftAudit = Pick<SeoGeoDraftAuditInput, 'draftId'|'taskId'|'version'|'status'|'updatedAt'|'titleEn'|'titleZh'>
   & ReturnType<typeof evaluateSeoGeoReadiness>;
 export type SeoGeoBoardResponse = {
+  geoPersonas: GeoPersona[];
+  geoPersonasCustomized: boolean;
+  draftPersonaInputs: Pick<SeoGeoDraftAuditInput, 'draftId'|'titleEn'|'titleZh'|'version'|'status'|'bodyEn'>[];
   baselineSeedPresent: boolean;
   demand: { recordCount: number; groupCount: number; roleCount: number; batchCount: number };
   questions: { totalQuestions: number; activeQuestions: number; boundExistingUrlCount: number; geoGapCount: number; byLane: Record<StrategicLaneKey, number> };
