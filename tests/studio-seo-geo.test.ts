@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { tag } from './setup.ts';
 import { CHIPSHOW_DEFAULT_GEO_PERSONAS } from '@aihot/contracts/studio-seo-geo';
-import { saveStudioGeoPersonas } from '@aihot/backend/studio/studio-seo-geo';
+import { recordStudioPersonaPreflight, saveStudioGeoPersonas } from '@aihot/backend/studio/studio-seo-geo';
 import { closeDb, sql } from '@aihot/backend/db';
 import { audit } from '@aihot/backend/audit';
 import { questionSchema } from '@aihot/backend/admin/studio-questions';
@@ -50,7 +50,7 @@ test('the empty-database rehearsal preserves the documented snapshot and withdra
   assert.equal(empty.gscPanel.latestPeriod,null);
   assert.equal(empty.semrushPanel.latestPeriod,null);
   assert.equal(empty.recommendations.adoptionRate,null);
-  assert.equal(empty.connectors.filter(c => c.state === 'pending_auth').length,3);
+  assert.equal(empty.connectors.filter(c => c.state === 'pending_auth').length,1);
   assert.equal(empty.receiptLedger.allStudio.status,'none');
   const env = process.env.NODE_ENV;
   try {
@@ -209,8 +209,33 @@ test('read-only board reconciles real attempts, drafts, WordPress push receipts 
     assert.deepEqual(board.social,{totalCount:1,linkedinCount:1,facebookCount:0,approvedCount:1,enCount:1,zhCount:0});
     assert.equal(board.draftAudits[0].jsonLd['@type'],'TechArticle');
     assert.equal(board.draftAudits[0].draftId,id);
-    assert.deepEqual(board.draftPersonaInputs,[{draftId:id,version:1,status:'approved',
-      titleEn:doc.title_en,titleZh:doc.title_zh,bodyEn:doc.body_en}]);
+    const option = {draftId:id,version:1,status:'approved',titleEn:doc.title_en,titleZh:doc.title_zh};
+    assert.deepEqual([...board.draftOptions],[option]);
+    assert.deepEqual(board.selectedDraftPersonaInput,{...option,bodyEn:doc.body_en});
+    const verdict = {draftId:id, personaId:'us-sign-integrator', rating:2, rationale:'Missing evidence.', buyerReactionText:'We need supporting drawings.'};
+    await assert.rejects(recordStudioPersonaPreflight({...verdict, draftId:'missing'}, actor), {statusCode:400});
+    for (const term of ['me@example.org','UnishineLED','Hemao','AIHOT','禾茂'])
+      await assert.rejects(recordStudioPersonaPreflight({...verdict, buyerReactionText:'Please contact '+term}, actor), {statusCode:400});
+    await recordStudioPersonaPreflight(verdict, actor);
+    await recordStudioPersonaPreflight({...verdict, rating:3}, actor);
+    const preflight = await getSeoGeoCommandBoard({view:'preflight', draftId:id});
+    assert.ok('personaJudgments' in preflight);
+    assert.equal(preflight.personaJudgments.length, 1);
+    const {recordedAt, ...judgment} = preflight.personaJudgments[0];
+    assert.ok(Date.parse(recordedAt));
+    assert.deepEqual(judgment, {draftId:id, personaId:verdict.personaId, rating:3, rationale:verdict.rationale, buyerReactionPreview:verdict.buyerReactionText});
+    assert.ok(!('receiptLedger' in preflight) && !('gscPanel' in preflight));
+    const discover = await getSeoGeoCommandBoard({view:'discover'});
+    assert.ok(!('draftAudits' in discover) && !('selectedDraftPersonaInput' in discover) && !('receiptLedger' in discover));
+    await sql`UPDATE receipt_attempts SET started_at=now()-interval '15 days'
+      WHERE receipt_id IN (SELECT id FROM receipts WHERE logical_key IN (${id+'-0'},${id+'-6'}))`;
+    await sql`UPDATE receipt_attempts SET started_at=now()-interval '45 days'
+      WHERE receipt_id IN (SELECT id FROM receipts WHERE logical_key IN (${id+'-1'},${id+'-7'}))`;
+    for (const [window, studio, pipeline] of [['7d',4,2],['30d',5,3],['all',6,4]] as const) {
+      const ops = await getSeoGeoCommandBoard({view:'ops', window});
+      assert.ok('receiptLedger' in ops && !('draftAudits' in ops));
+      assert.deepEqual([ops.receiptLedger.allStudio.attemptCount, ops.receiptLedger.nonStudioPipeline.attemptCount], [studio,pipeline]);
+    }
     assert.equal(allStudio.attemptCount,6);
     assert.equal(allStudio.status,'unverified');
     assert.equal(draftLinkedStudio.attemptCount,2);

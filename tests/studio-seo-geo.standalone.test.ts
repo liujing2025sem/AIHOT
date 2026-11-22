@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { CHIPSHOW_DEFAULT_GEO_PERSONAS, evaluatePersonaSsrIntent, geoPersonaSchema, SSR_B2B_ANCHOR_SETS, classifyChipshowLane, chipshowPageOwnership, evaluateSeoGeoReadiness, formatMicros, parseMicros,
+import { CHIPSHOW_DEFAULT_GEO_PERSONAS, evaluatePersonaSsrIntent, geoPersonaSchema, recordPersonaPreflightCommand, classifyChipshowLane, chipshowPageOwnership, evaluateSeoGeoReadiness, formatMicros, parseMicros,
   summarizeGlobalStudioReceipts, type GlobalReceiptAttemptInput, type GlobalReceiptLinks, type SeoGeoDraftAuditInput } from '@aihot/contracts/studio-seo-geo';
 
 test('strategic lanes prioritize tutorials, then operating conditions, then lead defense and component selection', () => {
@@ -36,14 +36,16 @@ test('answer-first audit produces five transparent scores and exportable source-
   assert.deepEqual(result.actionItems,[]);
   assert.equal(result.jsonLd['@type'],'TechArticle');
   assert.equal(result.jsonLd.url,draft.existingUrl);
-  assert.equal(result.jsonLd.datePublished,draft.sourcePublishedAt);
+  assert.ok(!('datePublished' in result.jsonLd) && !('dateModified' in result.jsonLd));
+  assert.equal(evaluateSeoGeoReadiness({...draft, publishedAt:'2026-11-05'}).jsonLd.datePublished,'2026-11-05');
+  assert.equal(evaluateSeoGeoReadiness({...draft, evidence:[], existingUrl:''}).schemaReadiness,8);
   assert.equal(result.jsonLd.citation,draft.sourceUrl);
   assert.doesNotMatch(JSON.stringify(result.jsonLd),/AggregateRating|FAQPage|Review/);
   const news = evaluateSeoGeoReadiness({...draft,isNewsBrief:true,sourcePublishedAt:null,existingUrl:'https://example.org/external'});
   assert.equal(news.jsonLd['@type'],'NewsArticle');
-  assert.equal(news.jsonLd.dateModified,draft.updatedAt);
+  assert.ok(!('dateModified' in news.jsonLd));
   assert.ok(!('datePublished' in news.jsonLd) && !('url' in news.jsonLd));
-  const invalid = evaluateSeoGeoReadiness({...draft,sourceUrl:'ftp://example.com',updatedAt:'yesterday',sourcePublishedAt:'2025-02-30',existingUrl:'http://chipshow.com'});
+  const invalid = evaluateSeoGeoReadiness({...draft,sourceUrl:'ftp://example.com',updatedAt:'yesterday',publishedAt:'2025-02-30',existingUrl:'http://chipshow.com'});
   for (const field of ['url','citation','dateModified','datePublished']) assert.ok(!(field in invalid.jsonLd));
 });
 test('English hygiene ignores CJK in URLs and blocks schema disclosure for polluted prose', () => {
@@ -129,42 +131,48 @@ test('grounded personas match draft conditions and produce a source-bound offlin
   }
   for (const [persona, body, covered, missing] of [
     [CHIPSHOW_DEFAULT_GEO_PERSONAS[0]!, 'W/M² with night dimming and 500 NITS.', ['power-kwh','night-dimming'], ['ul-fcc-circuit','front-service']],
-    [CHIPSHOW_DEFAULT_GEO_PERSONAS[3]!, 'NTCIP controller with camera refresh.', ['vms-protocol','optical-camera'], ['cabinet-tolerance']],
+    [CHIPSHOW_DEFAULT_GEO_PERSONAS[3]!, 'NTCIP   1203 with a 3840 Hz refresh rate.', ['vms-protocol','optical-camera'], ['cabinet-tolerance']],
   ] as const) {
     const result = evaluatePersonaSsrIntent({persona, titleEn:'Engineering submittal', bodyEn:body, buyerReactionText:'  '});
     assert.deepEqual(result.coveredConditions.map(c => c.id), covered);
     assert.deepEqual(result.missingConditions.map(c => c.id), missing);
     assert.equal(result.coverageScore, Math.round(100 * covered.length / (covered.length + missing.length)));
-    assert.equal(result.ssr, null);
+    for (const c of result.coveredConditions) assert.equal(c.excerpt, body);
     for (const part of [body, persona.operatingContextEn, persona.budgetAndTariffEn, ...persona.fanOutPromptsEn, ...persona.complianceStandards])
       assert.ok(result.elicitationPrompt.includes(part));
   }
 });
 
-test('three anchor sets yield a normalized directional inquiry PMF from bilingual free text', () => {
-  const evaluate = (buyerReactionText: string, epsilon = 0.02) => evaluatePersonaSsrIntent({
-    persona:CHIPSHOW_DEFAULT_GEO_PERSONAS[0]!, titleEn:'', bodyEn:'', buyerReactionText, epsilon,
-  }).ssr!;
-  assert.deepEqual(SSR_B2B_ANCHOR_SETS.map(s => s.length), [5,5,5]);
-  for (const [reaction, high] of [
-    ['Complete 380 W/m2 peak and 135 W/m2 dimmed kWh breakdown with UL 48 and front-service clearance; ready to request BOM, CAD drawing, and formal quote.', true],
-    ['Generic marketing fluff missing operating power specs, UL standards, and clearance; cannot submit and will not inquire.', false],
-    ['证据齐全，准备索取 BOM/CAD 正式报价', true], ['营销空话，缺工况参数，不询盘', false],
+test('engineering mentions require concrete terms at token boundaries', () => {
+  for (const [index, bodyEn] of [
+    [1, 'Our price, service life, module design and weather resistance are competitive.'],
+    [2, 'Our team brings 45 years of background experience in display engineering.'],
+    [1, 'xIP65 and RoHS2 are identifiers.'],
   ] as const) {
-    const {pmf, expectedIntent, perSetSimilarities} = evaluate(reaction);
-    assert.equal(pmf.length,5);
-    assert.ok(pmf.every(p => p >= 0) && Math.abs(pmf.reduce((a,b) => a+b,0)-1) < 1e-9);
-    assert.ok(expectedIntent >= 1 && expectedIntent <= 5);
-    assert.ok(high ? expectedIntent > 3.4 && pmf[4] > pmf[0] : expectedIntent < 2.6 && pmf[0] > pmf[4], String(expectedIntent));
-    const distributions = perSetSimilarities.map(row => {
-      assert.equal(row.length,5);
-      const min = Math.min(...row);
-      const w = row.map((v,i) => v-min+(i === row.indexOf(min) ? 0.02 : 0));
-      return w.map(v => v/w.reduce((a,b) => a+b,0));
-    });
-    assert.equal(distributions.length,3);
-    pmf.forEach((p,r) => assert.ok(Math.abs(p-distributions.reduce((s,row) => s+row[r],0)/3) < 1e-9));
+    const result = evaluatePersonaSsrIntent({persona: CHIPSHOW_DEFAULT_GEO_PERSONAS[index]!, titleEn: '', bodyEn});
+    assert.equal(result.coverageScore, 0);
+    assert.deepEqual(result.coveredConditions, []);
   }
-  assert.ok(evaluate('!?',0).pmf.every(p => Math.abs(p - 0.2) < 1e-12));
-  assert.throws(() => evaluate('quote', -0.1), RangeError);
+  const wrapped = 'Review the CE\nmarking first.';
+  const eu = evaluatePersonaSsrIntent({persona: CHIPSHOW_DEFAULT_GEO_PERSONAS[1]!, titleEn:'', bodyEn:wrapped});
+  assert.equal(eu.coveredConditions[0].excerpt, wrapped);
+  const sentence = 'Dimensions vary. ' + 'Product description '.repeat(14) + 'uses a spare module.';
+  const {coveredConditions} = evaluatePersonaSsrIntent({persona: CHIPSHOW_DEFAULT_GEO_PERSONAS[1]!, titleEn:'', bodyEn:sentence});
+  assert.match(coveredConditions[0].excerpt, /spare module/);
+  assert.ok(coveredConditions[0].excerpt.length <= 180 && sentence.includes(coveredConditions[0].excerpt));
+});
+
+test('buyer feedback never generates a rating or probability distribution', () => {
+  for (const buyerReactionText of ['We would not request a BOM, CAD drawing or formal quote.',
+    '证据不齐全，不准备索取正式报价。', 'Please send pricing and lead time for 40 panels this week.', 'The weather in Shenzhen is nice today.']) {
+    const result = evaluatePersonaSsrIntent({persona: CHIPSHOW_DEFAULT_GEO_PERSONAS[0]!, titleEn:'', bodyEn:'', buyerReactionText});
+    assert.deepEqual(Object.keys(result).sort(), ['coverageScore', 'coveredConditions', 'elicitationPrompt', 'missingConditions']);
+  }
+});
+
+test('a human verdict requires a whole tier, buyer feedback and rationale', () => {
+  const verdict = {draftId:'draft', personaId:'buyer', rating:1, buyerReactionText:'We need more technical details.', rationale:'Missing test report.'};
+  for (const rating of [1, 5]) assert.ok(recordPersonaPreflightCommand.safeParse({...verdict, rating}).success);
+  for (const change of [{rating:0},{rating:6},{rating:1.5},{buyerReactionText:'  short  '},{rationale:'  abc  '}])
+    assert.equal(recordPersonaPreflightCommand.safeParse({...verdict, ...change}).success,false);
 });

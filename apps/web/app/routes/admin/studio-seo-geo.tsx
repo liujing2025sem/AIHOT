@@ -3,12 +3,12 @@ import { ArrowUpRight, Cable } from 'lucide-react';
 import { Link, useNavigate } from 'react-router';
 import {
   CHIPSHOW_STRATEGIC_LANES, SEO_GEO_RUBRIC, type CostBucket, type DraftAudit, type GscRow,
-  type OrphanReceiptCategory, type SearchBatch, type SeedCounts, type SeoGeoBoardResponse, type SignalKind,
+  type OrphanReceiptCategory, type SearchBatch, type SeedCounts, type ScopedSeoGeoBoard, type SeoGeoBoardResponse, type SignalKind,
   type SignalRow, type StrategicLaneKey,
 } from '@aihot/contracts/studio-seo-geo';
 import { useOperatorMode } from '../../features/admin/operator-mode';
 import { WorkflowStepper } from '../../features/admin/workflow-stepper';
-import { GeoPersonaSsrCard } from '../../features/admin/geo-persona-ssr-card';
+import { BuyerPersonaPreflightCard } from '../../features/admin/geo-persona-ssr-card';
 import type { Route } from './+types/studio-seo-geo';
 import { adminGet } from '../../lib/admin.server';
 import { copyText } from '../../lib/clipboard';
@@ -36,19 +36,25 @@ const darkPalette = `.admin-workspace:has(.seo-geo-board) {
 type Command = ReturnType<typeof useAdminAction>;
 export const meta = () => [{ title: 'SEO 与 GEO 增长作战台 · Chipshow Studio' }];
 export async function loader({ request }: Route.LoaderArgs) {
-  const board = await adminGet<SeoGeoBoardResponse>(request, endpoint);
-  const view = new URL(request.url).searchParams.get('view');
+  const params = new URL(request.url).searchParams;
+  const tab = params.get('view'), period = params.get('window');
+  const view = tab === 'preflight' || tab === 'ops' ? tab : 'discover';
+  const window = period === '7d' || period === 'all' ? period : '30d';
+  const query = new URLSearchParams({view, window});
+  const draftId = params.get('draftId');
+  if (view === 'preflight' && draftId) query.set('draftId', draftId);
+  const board = await adminGet<ScopedSeoGeoBoard>(request, endpoint+'?'+query);
   const {demand, questions, recommendations, drafts, social} = board;
   const funnel = {demand, questions, recommendations, drafts, social};
-  if (view === 'preflight') {
-    const {draftAudits, geoPersonas, geoPersonasCustomized, draftPersonaInputs} = board;
-    return {view, funnel, draftAudits, personas: {geoPersonas, geoPersonasCustomized, draftPersonaInputs}, rubric: SEO_GEO_RUBRIC} as const;
+  if (board.view === 'preflight') {
+    const {draftAudits, geoPersonas, geoPersonasCustomized, draftOptions, selectedDraftPersonaInput, personaJudgments} = board;
+    return {view: board.view, funnel, draftAudits, personas: {geoPersonas, geoPersonasCustomized, draftOptions, selectedDraftPersonaInput, personaJudgments}, rubric: SEO_GEO_RUBRIC} as const;
   }
-  if (view === 'ops') {
-    const {gscPanel, semrushPanel, connectors, baselineSeedPresent, receiptLedger} = board;
+  if (board.view === 'ops') {
+    const {gscBatches, semrushBatches, connectors, baselineSeedPresent, receiptLedger} = board;
     const occupied = questions.totalQuestions > 0 || recommendations.pendingCount + recommendations.adoptedCount + recommendations.rejectedCount + recommendations.manualTotalCount > 0
-      || gscPanel.totalRows + semrushPanel.totalRows > 0;
-    return {view, funnel, connectors, baselineSeedPresent, occupied, gscBatches: gscPanel.batches, semrushBatches: semrushPanel.batches, receiptLedger} as const;
+      || connectors.some(c => c.importedRows > 0);
+    return {view: board.view, funnel, connectors, baselineSeedPresent, occupied, window, gscBatches, semrushBatches, receiptLedger} as const;
   }
   return { view: 'discover' as const, funnel, gscPanel: board.gscPanel, semrushPanel: board.semrushPanel, laneNames: Object.fromEntries(CHIPSHOW_STRATEGIC_LANES.map(l => [l.key,l.shortLabel])) };
 }
@@ -216,7 +222,7 @@ function Diagnostics({d}: {d: DraftAudit}) {
   </div>;
 }
 function AuditTable({rows, rubric}: {rows: DraftAudit[]; rubric: typeof SEO_GEO_RUBRIC}) {
-  return <Card title="英文稿 GEO 可引用度与技术 SEO 预检" right={<Badge>0–100 分 · 确定性评分</Badge>} className="seo-audits">
+  return <Card title="结构就绪度（0–100）" className="seo-audits">
     <DataTable rows={rows} rowKey={d => d.draftId} empty="暂无待预检的英文稿。" columns={[
       {key:'draft',label:'英文稿与版本',render:d => <><strong lang="en">{d.titleEn}</strong><p>{d.titleZh}</p>
         <Badge>{{draft:'待编辑',in_review:'待审稿',approved:'已批准'}[d.status]}</Badge> v{d.version} · <Time at={d.updatedAt}/>
@@ -240,12 +246,14 @@ function CostLines({bucket}: {bucket: CostBucket}) {
     {bucket.unverifiedAttempts > 0 && <p className="text-hot">待核实（{bucket.unverifiedAttempts} 次调用未回金额）</p>}
   </div>;
 }
-function ReceiptLedger({ledger}: {ledger: SeoGeoBoardResponse['receiptLedger']}) {
+function ReceiptLedger({ledger, window}: {ledger: SeoGeoBoardResponse['receiptLedger']; window: string}) {
   const {allStudio, draftLinkedStudio, orphanStudio, nonStudioPipeline} = ledger;
   const summaries: [string,CostBucket][] = [['Studio 全量计费回执',allStudio],['已挂接稿件回执',draftLinkedStudio],
     ['Studio 孤儿回执（未入任何单稿账本）',orphanStudio],['非 Studio 共用流水线回执',nonStudioPipeline]];
   return <Card title="全站费用与孤儿回执台账">
-    {allStudio.status === 'none' && <p className="mb-3 text-sm font-semibold text-amber-ink">系统内无计费调用 · 离线 Agent 费用未入本账本（待核实）</p>}
+    <nav aria-label="回执时间范围" className="operator-tabs">{([['7d','7天'], ['30d','30天'], ['all','全部']] as const).map(([value,label]) =>
+      <Link key={value} to={'?view=ops&window='+value} preventScrollReset aria-current={window === value ? 'page' : undefined}>{label}</Link>)}</nav>
+    {allStudio.status === 'none' && <p className="mb-3 text-sm font-semibold text-amber-ink">所选时段内无计费调用 · 离线 Agent 费用未入本账本（待核实）</p>}
     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{summaries.map(([name,b]) =>
       <div key={name} className="min-w-0 rounded-card border border-line p-3"><h3 className="mb-2 text-sm font-semibold">{name}</h3><CostLines bucket={b}/>
         {b === orphanStudio && <ul className="mt-2 text-xs text-ink-3">{Object.entries(categories).map(([k,label]) =>
@@ -268,7 +276,7 @@ const views = [
 
 export default function SeoGeoBoard({loaderData: data}: Route.ComponentProps) {
   const command = useAdminAction();
-  return <AdminPage title="SEO 与 GEO 增长作战台" actions={<span className="seo-connector-status"><Cable aria-hidden="true"/>GSC / GA4 / Bing 实时接口：待鉴权 · 当前用 CSV 快照</span>}>
+  return <AdminPage title="SEO 与 GEO 增长作战台" actions={<span className="seo-connector-status"><Cable aria-hidden="true"/>GSC 使用 CSV 快照 · GA4、Bing 未接入</span>}>
     <style>{darkPalette}</style>
     <div className="seo-geo-board">
       <WorkflowStepper active={data.view === 'preflight' ? 3 : 1}/>
@@ -282,7 +290,7 @@ export default function SeoGeoBoard({loaderData: data}: Route.ComponentProps) {
         </>}
         {data.view === 'preflight' && <>
           <AuditTable rows={data.draftAudits} rubric={data.rubric}/>
-          <GeoPersonaSsrCard board={data.personas} command={command}/>
+          <BuyerPersonaPreflightCard board={data.personas} command={command}/>
         </>}
         {data.view === 'ops' && <>
           <Connectors data={data} command={command}/>
@@ -290,7 +298,7 @@ export default function SeoGeoBoard({loaderData: data}: Route.ComponentProps) {
             <ImportDrawer kind="gsc" batches={data.gscBatches} command={command}/>
             <ImportDrawer kind="semrush" batches={data.semrushBatches} command={command}/>
           </Card>
-          <ReceiptLedger ledger={data.receiptLedger}/>
+          <ReceiptLedger ledger={data.receiptLedger} window={data.window}/>
         </>}
       </div>
     </div>

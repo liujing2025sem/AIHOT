@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { chromium, expect } from '@playwright/test';
-import { CHIPSHOW_DEFAULT_GEO_PERSONAS, saveGeoPersonasCommand, CHIPSHOW_STRATEGIC_LANES, evaluateSeoGeoReadiness, summarizeGlobalStudioReceipts, type GscRow, type SeoGeoBoardResponse } from '@aihot/contracts/studio-seo-geo';
+import { CHIPSHOW_DEFAULT_GEO_PERSONAS, recordPersonaPreflightCommand, saveGeoPersonasCommand, CHIPSHOW_STRATEGIC_LANES, evaluateSeoGeoReadiness, summarizeGlobalStudioReceipts, type GscRow, type SeoGeoBoardResponse } from '@aihot/contracts/studio-seo-geo';
 import { fakeApi, startWebServer, visit } from './web-server.ts';
 
 async function launchBrowser() {
@@ -12,12 +12,13 @@ async function launchBrowser() {
 const base = '/api/admin/studio/seo-geo', path = '/admin/studio/seo-geo';
 function fixture(): SeoGeoBoardResponse {
   const draft = {draftId:'cabinet',taskId:'task',version:2,status:'in_review' as const,updatedAt:'2026-11-01T10:00:00Z',
-    titleEn:'Cabinet service guide',titleZh:'机柜检修指南',metaDescriptionEn:'Check the clearance specified on the installation drawing.',bodyEn:'Check the specified clearance.',
+    titleEn:'Cabinet service guide',titleZh:'机柜检修指南',metaDescriptionEn:'Check the clearance specified on the installation drawing.',bodyEn:'Check the specified clearance. Inspect the receiving card.',
     keywordHypothesis:'cabinet',sourceUrl:'https://example.org/guide',sourcePublishedAt:null,evidence:[],figures:[]};
   const ledger = summarizeGlobalStudioReceipts([{receiptId:1,attempt:1,subject:'studio-task:blocked',purpose:'studio_generate',service:'fixture',
     model:null,status:'failed',cost:null,currency:null,costBasis:null}],{draftIds:new Set(),tasks:new Map([['blocked',{state:'blocked',draftCount:0}]]),recommendations:new Map()});
   return {
-    geoPersonas:[...CHIPSHOW_DEFAULT_GEO_PERSONAS], geoPersonasCustomized:false, draftPersonaInputs:[draft],
+    geoPersonas:[...CHIPSHOW_DEFAULT_GEO_PERSONAS], geoPersonasCustomized:false, draftOptions:[{draftId:draft.draftId,titleEn:draft.titleEn,titleZh:draft.titleZh,version:draft.version,status:draft.status},
+      {draftId:'outdoor',titleEn:'Outdoor draft',titleZh:'户外稿',version:1,status:'draft'}], selectedDraftPersonaInput:draft, personaJudgments:[],
     baselineSeedPresent:false,
     demand:{recordCount:0,groupCount:0,roleCount:0,batchCount:0}, questions:{totalQuestions:0,activeQuestions:0,boundExistingUrlCount:0,geoGapCount:0,
       byLane:{defend_lead:0,direct_tutorial:0,blue_ocean:0,component_selection:0}},
@@ -25,7 +26,7 @@ function fixture(): SeoGeoBoardResponse {
     drafts:{totalCount:1,draftCount:0,inReviewCount:1,approvedCount:0,wordpressShadowDeliveredCount:0},
     social:{totalCount:0,linkedinCount:0,facebookCount:0,approvedCount:0,enCount:0,zhCount:0},
     connectors: [{id:'gsc_api',label:'Google Search Console API'}, {id:'ga4_api',label:'GA4'},{id:'bing_api',label:'Bing Webmaster API'}].map(c => ({
-      ...c,state:'pending_auth',badgeText:'待鉴权（当前使用 CSV 快照导入）',importedBatches:0,importedRows:0,
+      ...c,state:c.id === 'gsc_api' ? 'pending_auth' : 'not_connected',badgeText:c.id === 'gsc_api' ? '待鉴权（当前使用 CSV 快照导入）' : '未接入（待配置鉴权与结果回流）',importedBatches:0,importedRows:0,
     })) as SeoGeoBoardResponse['connectors'],
     gscPanel:{totalRows:0,latestPeriod:null,strikingDistanceCount:0,lowCtrHighImpressionCount:0,rows:[],batches:[]},
     semrushPanel:{totalRows:0,latestPeriod:null,competitorGapCount:0,rows:[],batches:[],lanes:CHIPSHOW_STRATEGIC_LANES.map(l =>
@@ -48,7 +49,19 @@ for (const viewport of [{width:1440,height:900},{width:390,height:844}]) test('o
     }
     if (url.pathname === '/api/admin/me') return {name:'Operator',csrf:'fixture',dev:false};
     if (url.pathname === '/api/admin/studio/pitches' || url.pathname === '/api/admin/studio/questions') return {rows:[]};
-    if (url.pathname === base) return board;
+    if (url.pathname === base) {
+      const view = url.searchParams.get('view');
+      assert.ok(['discover','preflight','ops'].includes(view!));
+      const selectedDraftPersonaInput = url.searchParams.get('draftId') === 'outdoor'
+        ? {...board.draftOptions[1], bodyEn:'Check the front-service clearance.'} : board.selectedDraftPersonaInput;
+      return {...board, view, selectedDraftPersonaInput, connectors:board.connectors.map(c => c.id === 'gsc_api' ? {...c, importedRows: board.gscPanel.totalRows} : c),
+        gscBatches:board.gscPanel.batches, semrushBatches:board.semrushPanel.batches};
+    }
+    if (url.pathname === base+'/persona-preflight') {
+      const {buyerReactionText, ...input} = recordPersonaPreflightCommand.parse(writes.at(-1)?.input);
+      board.personaJudgments = [{...input, buyerReactionPreview:buyerReactionText, recordedAt:'2026-11-22T10:00:00Z'}];
+      return input;
+    }
     if (url.pathname === base+'/personas') {
       const input = saveGeoPersonasCommand.parse(writes.at(-1)?.input);
       board.geoPersonasCustomized = 'personas' in input;
@@ -103,7 +116,7 @@ for (const viewport of [{width:1440,height:900},{width:390,height:844}]) test('o
     const discover = views.getByRole('link',{name:'今天写什么'}), ops = views.getByRole('link',{name:'导入数据与费用复盘'});
     const preflight = views.getByRole('link',{name:'上线前把关'});
     await expect(discover).toHaveAttribute('aria-current','page');
-    await expect(page.getByText('GSC / GA4 / Bing 实时接口：待鉴权 · 当前用 CSV 快照')).toBeVisible();
+    await expect(page.getByText('GSC 使用 CSV 快照 · GA4、Bing 未接入')).toBeVisible();
     const gscImport = page.locator('details').filter({has:page.getByText(/导入 GSC 查询快照 CSV/)});
     await expect(page.getByRole('heading',{name:'全站费用与孤儿回执台账'})).toHaveCount(0);
     assert.doesNotMatch(html,/studio-task:blocked/);
@@ -116,7 +129,8 @@ for (const viewport of [{width:1440,height:900},{width:390,height:844}]) test('o
     await expect(seed).toHaveCount(0);
     await page.getByRole('link',{name:'去导入最新 GSC/Semrush CSV →'}).click();
     await expect(ops).toHaveAttribute('aria-current','page');
-    await expect(page.getByText('待鉴权（当前使用 CSV 快照导入）',{exact:true})).toHaveCount(3);
+    await expect(page.getByText('待鉴权（当前使用 CSV 快照导入）',{exact:true})).toHaveCount(1);
+    await expect(page.getByText('未接入（待配置鉴权与结果回流）',{exact:true})).toHaveCount(2);
     await seed.click();
     await expect(page.getByText(/基线载入完成/)).toBeVisible();
     await expect(seed).toHaveCount(0);
@@ -172,15 +186,25 @@ for (const viewport of [{width:1440,height:900},{width:390,height:844}]) test('o
     await expect(preflight).toHaveAttribute('aria-current','page');
     await expect(page.getByText('技术SEO 0/20',{exact:true})).toBeVisible();
     await page.context().grantPermissions(['clipboard-read','clipboard-write'],{origin:web.origin});
-    await expect(page.getByText('Persona SSR · 合成意向')).toBeVisible();
+    await expect(page.getByRole('heading',{name:'买家画像预审'})).toBeVisible();
     await page.getByRole('button',{name:'租赁与市政交通工程商'}).click();
     await expect(page.getByText('NTCIP 1203 / NEMA TS 4 或主控协议兼容', {exact:false})).toBeVisible();
-    await page.getByRole('button',{name:'载入高意向买家反馈示例'}).click();
-    await expect(page.getByText(/期望询盘意向分 E\[PI\]/)).toBeVisible();
-    await expect(page.getByRole('progressbar')).toHaveCount(5);
-    await page.getByRole('button',{name:'复制 Persona 离线预审提示词包'}).click();
-    await expect(page.getByText('已复制离线预审提示词包 ✓')).toBeVisible();
+    await expect(page.getByText('Inspect the receiving card.', {exact:true})).toBeVisible();
+    await expect(page.getByRole('progressbar')).toHaveCount(0);
+    await page.getByLabel('外部 AI 或买家反馈（已脱敏）').fill('We need the test report before requesting a quotation.');
+    await page.getByLabel('人工判断档位').selectOption('3');
+    await page.getByLabel('一句话理由').fill('买家仍需测试报告。');
+    await page.getByRole('button',{name:'保存人工预审结论'}).click();
+    await expect(page.getByRole('heading',{name:'最近人工结论 · 3 待补条件'})).toBeVisible();
+    await expect(page.getByText('买家仍需测试报告。',{exact:true})).toBeVisible();
+    await page.getByRole('button',{name:'复制离线预审提示词'}).click();
+    await expect(page.getByText('已复制离线预审提示词',{exact:true})).toBeVisible();
     assert.match(await page.evaluate(() => navigator.clipboard.readText()), /staging engineer[\s\S]+Check the specified clearance/);
+    await page.getByLabel('预审英文稿').selectOption('outdoor');
+    await page.waitForURL('**/*draftId=outdoor');
+    await expect(page.getByRole('heading',{name:/最近人工结论/})).toHaveCount(0);
+    await page.getByLabel('预审英文稿').selectOption('cabinet');
+    await expect(page.getByRole('heading',{name:'最近人工结论 · 3 待补条件'})).toBeVisible();
     await page.getByText('编辑/自定义买家画像参数').click();
     await page.getByLabel('画像名称').fill('现场工程买家');
     await page.getByRole('button',{name:'保存画像配置'}).click();
@@ -195,6 +219,8 @@ for (const viewport of [{width:1440,height:900},{width:390,height:844}]) test('o
     await page.getByText('展开 JSON-LD 与逐项诊断',{exact:true}).click();
     await expect(page.locator('pre')).toContainText('TechArticle');
     await ops.click();
+    await page.getByRole('link',{name:'7天',exact:true}).click();
+    await expect(page.getByRole('link',{name:'7天',exact:true})).toHaveAttribute('aria-current','page');
     await page.getByText(/展开孤儿回执明细/).click();
     await expect(page.getByText(/studio-task:blocked/)).toBeVisible();
     assert.doesNotMatch(await page.locator('body').innerText(),/已核对|单篇成本|本稿费用/);

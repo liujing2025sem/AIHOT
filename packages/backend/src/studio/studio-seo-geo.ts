@@ -1,6 +1,7 @@
 import {
   CHIPSHOW_DEFAULT_GEO_PERSONAS, geoPersonaListSchema, saveGeoPersonasCommand,
   CHIPSHOW_STRATEGIC_LANES, chipshowPageOwnership, classifyChipshowLane, evaluateSeoGeoReadiness,
+  recordPersonaPreflightCommand, type PersonaJudgment, type DraftOption, type SeoGeoBoardOptions, type ScopedSeoGeoBoard,
   signalCommand, summarizeGlobalStudioReceipts, type GlobalReceiptAttemptInput, type GscRow, type SearchBatch,
   type SeedCounts, type SemrushRow, type SeoGeoBoardResponse, type SeoGeoDraftAuditInput, type SignalKind, type WithdrawSeedCounts,
 } from '@aihot/contracts/studio-seo-geo';
@@ -58,9 +59,23 @@ function latestPeriod(rows: {period: string | null}[]) {
   return latest;
 }
 
-async function searchPanels(tx: Tx, questions: Question[]) {
+function questionCounts(questions: Question[]) {
+  const active = questions.filter(q => q.document.active).map(({document: d}) => ({
+    lane: classifyChipshowLane([d.question, d.question_en, ...terms(d)].join(' ')), blank: !d.existing_url.trim(),
+  }));
+  const byLane = Object.fromEntries(CHIPSHOW_STRATEGIC_LANES.map(l => [l.key, active.filter(q => q.lane === l.key).length])) as SeoGeoBoardResponse['questions']['byLane'];
+  const geoGapCount = active.filter(q => q.blank).length;
+  return { summary: { totalQuestions: questions.length, activeQuestions: active.length, boundExistingUrlCount: active.length - geoGapCount, geoGapCount, byLane },
+    blankByLane: (lane: string) => active.filter(q => q.lane === lane && q.blank).length };
+}
+
+async function searchBatches(tx: Tx) {
   const batches = await tx<(Omit<SearchBatch,'created_at'> & {created_at: Date})[]>`
     SELECT id, kind, row_count, created_at FROM studio_import_batches WHERE kind IN ('gsc','semrush') ORDER BY created_at DESC, id`;
+  return batches.map(b => ({ ...b, created_at: b.created_at.toISOString() }));
+}
+
+async function searchPanels(tx: Tx, questions: Question[], counts: ReturnType<typeof questionCounts>, batches: SearchBatch[]) {
   const signals = await tx<{ id: string; record: Signal }[]>`
     SELECT s.id, s.record FROM studio_search_signals s JOIN studio_import_batches b ON b.id=s.batch_id
     WHERE b.kind IN ('gsc','semrush') ORDER BY b.created_at DESC, b.id, s.id`;
@@ -85,41 +100,36 @@ async function searchPanels(tx: Tx, questions: Question[]) {
       semrush.push({ ...common, volume: s.volume, competitorGap });
     }
   }
-  const serialized = batches.map(b => ({ ...b, created_at: b.created_at.toISOString() }));
-  const active = questions.filter(q => q.document.active).map(({document: d}) => ({
-    lane: classifyChipshowLane([d.question, d.question_en, ...terms(d)].join(' ')), blank: !d.existing_url.trim(),
-  }));
   const lanes = CHIPSHOW_STRATEGIC_LANES.map(lane => ({ ...lane,
     ownSignalCount: semrush.filter(s => s.lane === lane.key && s.ownership === 'own').length,
     competitorGapCount: semrush.filter(s => s.lane === lane.key && s.competitorGap).length,
-    totalQuestionCount: active.filter(q => q.lane === lane.key).length,
-    blankGapQuestionCount: active.filter(q => q.lane === lane.key && q.blank).length,
+    totalQuestionCount: counts.summary.byLane[lane.key],
+    blankGapQuestionCount: counts.blankByLane(lane.key),
   }));
   const striking = (r: GscRow) => r.opportunityKind === 'striking_distance';
   return {
-    questions: { totalQuestions: questions.length, activeQuestions: active.length, boundExistingUrlCount: active.filter(q => !q.blank).length,
-      geoGapCount: active.filter(q => q.blank).length, byLane: Object.fromEntries(lanes.map(l => [l.key, l.totalQuestionCount])) as SeoGeoBoardResponse['questions']['byLane'] },
     gscPanel: { totalRows: gsc.length, latestPeriod: latestPeriod(gsc), strikingDistanceCount: gsc.filter(striking).length,
-      lowCtrHighImpressionCount: gsc.filter(r => r.lowCtrHighImpression).length, batches: serialized.filter(b => b.kind === 'gsc'),
+      lowCtrHighImpressionCount: gsc.filter(r => r.lowCtrHighImpression).length, batches: batches.filter(b => b.kind === 'gsc'),
       rows: gsc.sort((a,b) => Number(striking(b)) - Number(striking(a)) || (b.impressions ?? -1) - (a.impressions ?? -1) || a.position - b.position).slice(0,100) },
     semrushPanel: { totalRows: semrush.length, latestPeriod: latestPeriod(semrush), competitorGapCount: semrush.filter(r => r.competitorGap).length,
-      lanes, batches: serialized.filter(b => b.kind === 'semrush'),
+      lanes, batches: batches.filter(b => b.kind === 'semrush'),
       rows: semrush.sort((a,b) => Number(b.competitorGap) - Number(a.competitorGap) || (b.volume ?? -1) - (a.volume ?? -1) || a.position - b.position).slice(0,100) },
   };
 }
 
-async function receiptLedger(tx: Tx) {
+async function receiptLedger(tx: Tx, window: NonNullable<SeoGeoBoardOptions['window']>) {
+  const timeFilter = window === 'all' ? tx`` : tx`AND a.started_at >= now() - ${window === '7d' ? '7 days' : '30 days'}::interval`;
   const studio = await tx<GlobalReceiptAttemptInput[]>`
     SELECT a.receipt_id AS "receiptId", a.attempt, r.purpose, r.subject, a.service, a.model, a.status,
       a.cost::text AS cost, a.currency, a.cost_basis AS "costBasis"
     FROM receipt_attempts a JOIN receipts r ON r.id=a.receipt_id
-    WHERE starts_with(r.purpose,'studio_') OR starts_with(coalesce(r.subject,''),'studio-') ORDER BY a.receipt_id, a.attempt`;
+    WHERE (starts_with(r.purpose,'studio_') OR starts_with(coalesce(r.subject,''),'studio-')) ${timeFilter} ORDER BY a.receipt_id, a.attempt`;
   const pipeline = await tx<GlobalReceiptAttemptInput[]>`
     WITH groups AS (
       SELECT r.purpose, a.status, a.cost_basis, CASE WHEN a.cost IS NOT NULL THEN nullif(a.currency,'') END AS currency,
         sum(a.cost)::text AS amount, count(*)::int AS calls, min(a.service) AS service
       FROM receipt_attempts a JOIN receipts r ON r.id=a.receipt_id
-      WHERE NOT (starts_with(r.purpose,'studio_') OR starts_with(coalesce(r.subject,''),'studio-'))
+      WHERE NOT (starts_with(r.purpose,'studio_') OR starts_with(coalesce(r.subject,''),'studio-')) ${timeFilter}
       GROUP BY r.purpose, a.status, a.cost_basis, CASE WHEN a.cost IS NOT NULL THEN nullif(a.currency,'') END
     )
     SELECT (-row_number() OVER (ORDER BY purpose, currency, cost_basis, status))::int AS "receiptId",
@@ -152,14 +162,11 @@ async function draftAudits(tx: Tx) {
       coalesce(nullif(t.request#>>'{editorial_plan,existing_url}',''), t.request#>>'{pitch,existing_url}', '') AS "existingUrl",
       (d.document->>'brief' IS NOT NULL) AS "isNewsBrief",
       coalesce(nullif(d.document->'evidence','null'),'[]') AS evidence, coalesce(nullif(d.document->'figures','null'),'[]') AS figures
-    FROM studio_drafts d JOIN studio_tasks t ON t.id=d.task_id ORDER BY d.updated_at DESC, d.id`;
-  const draftPersonaInputs = rows.map(({ draftId, titleEn, titleZh, version, status, bodyEn }) =>
-    ({ draftId, titleEn, titleZh, version, status, bodyEn }));
-  const audits = rows.slice(0, 50).map(row => {
+    FROM studio_drafts d JOIN studio_tasks t ON t.id=d.task_id ORDER BY d.updated_at DESC, d.id LIMIT 50`;
+  return rows.map(row => {
     const { draftId, taskId, version, status, titleEn, titleZh } = row, updatedAt = row.updatedAt.toISOString();
     return { draftId, taskId, version, status, titleEn, titleZh, updatedAt, ...evaluateSeoGeoReadiness({...row, updatedAt}) };
   });
-  return { draftPersonaInputs, draftAudits: audits };
 }
 
 const personasKey = 'studio.geo_personas';
@@ -182,18 +189,50 @@ export async function saveStudioGeoPersonas(input: unknown, actor: string) {
   });
 }
 
-export async function getSeoGeoCommandBoard(): Promise<SeoGeoBoardResponse> {
+const preflightAction = 'studio.seo_geo.persona_preflight';
+export async function recordStudioPersonaPreflight(input: unknown, actor: string) {
+  const { draftId, personaId, rating, rationale, buyerReactionText } = recordPersonaPreflightCommand.parse(input);
+  const fields = [personaId, rationale, buyerReactionText];
+  const issue = fields.map(piiCode).find(Boolean)
+    || (/aihot|unishine|hemao|禾茂/i.test([draftId, ...fields].join('\n').normalize('NFKC')) && '请删除其他品牌或内部品牌名称');
+  if (issue) throw Object.assign(new Error(issue), {statusCode: 400});
+  return sql.begin(async tx => {
+    const [draft] = await tx`SELECT id FROM studio_drafts WHERE id=${draftId} FOR SHARE`;
+    if (!draft) throw Object.assign(new Error('稿件不存在'), {statusCode: 400});
+    const after = { personaId, rating, rationale, buyerReactionPreview: buyerReactionText.slice(0, 180) };
+    await audit(actor, preflightAction, 'studio-draft:' + draftId, null, null, after, {db: tx});
+    return after;
+  });
+}
+
+async function preflightPanel(tx: Tx, draftId?: string) {
+  const [setting] = await tx`SELECT value FROM settings WHERE key=${personasKey}`;
+  const personas = geoPersonaListSchema.safeParse(setting?.value);
+  const columns = tx`id AS "draftId", document->>'title_en' AS "titleEn", document->>'title_zh' AS "titleZh", version, status`;
+  const draftOptions = await tx<DraftOption[]>`SELECT ${columns} FROM studio_drafts ORDER BY updated_at DESC, id LIMIT 100`;
+  const selectedId = draftId ?? draftOptions[0]?.draftId;
+  const [selected] = selectedId ? await tx<(DraftOption & {bodyEn: string})[]>`
+    SELECT ${columns}, document->>'body_en' AS "bodyEn" FROM studio_drafts WHERE id=${selectedId}` : [];
+  const subjects = draftOptions.map(d => 'studio-draft:' + d.draftId);
+  if (selected && !subjects.includes('studio-draft:' + selected.draftId)) subjects.push('studio-draft:' + selected.draftId);
+  const records = subjects.length ? await tx<(Omit<PersonaJudgment,'recordedAt'> & {recordedAt: Date})[]>`
+    SELECT DISTINCT ON (subject, after->>'personaId') substr(subject, length('studio-draft:') + 1) AS "draftId", after->>'personaId' AS "personaId",
+      (after->>'rating')::int AS rating, after->>'rationale' AS rationale, after->>'buyerReactionPreview' AS "buyerReactionPreview", created_at AS "recordedAt"
+    FROM audit_log WHERE action=${preflightAction} AND subject IN ${tx(subjects)}
+    ORDER BY subject, after->>'personaId', created_at DESC, id DESC` : [];
+  return { draftOptions, selectedDraftPersonaInput: selected ?? null, draftAudits: await draftAudits(tx),
+    personaJudgments: records.map(r => ({...r, recordedAt: r.recordedAt.toISOString()})),
+    geoPersonas: personas.success ? personas.data : [...CHIPSHOW_DEFAULT_GEO_PERSONAS], geoPersonasCustomized: personas.success };
+}
+
+export function getSeoGeoCommandBoard(options?: SeoGeoBoardOptions & {view?: 'all'}): Promise<SeoGeoBoardResponse>;
+export function getSeoGeoCommandBoard(options: SeoGeoBoardOptions): Promise<ScopedSeoGeoBoard | SeoGeoBoardResponse>;
+export async function getSeoGeoCommandBoard({view = 'all', draftId, window = '30d'}: SeoGeoBoardOptions = {}): Promise<ScopedSeoGeoBoard | SeoGeoBoardResponse> {
   return sql.begin('isolation level repeatable read read only', async tx => {
     const profiles = await demandProfiles(tx);
-    const [setting] = await tx`SELECT value FROM settings WHERE key=${personasKey}`;
-    const personas = geoPersonaListSchema.safeParse(setting?.value);
     const [batches] = await tx<{n:number}[]>`SELECT count(*)::int AS n FROM studio_import_batches WHERE kind='inquiry'`;
-    const panels = await searchPanels(tx, await readQuestions(tx));
-    const [baseline] = await tx<{present: boolean}[]>`
-      SELECT EXISTS(SELECT 1 FROM studio_import_batches WHERE content_fingerprint IN ${tx(Object.values(baselineFingerprints))})
-        OR EXISTS(SELECT 1 FROM studio_questions WHERE id LIKE 'seo-geo-baseline:%')
-        OR EXISTS(SELECT 1 FROM studio_recommendations WHERE input_key LIKE 'seo-geo-baseline:%') AS present`;
-    const { gscPanel, semrushPanel } = panels;
+    const questionRows = await readQuestions(tx);
+    const counts = questionCounts(questionRows);
     const [rec] = await tx<Omit<SeoGeoBoardResponse['recommendations'],'adoptionRate'>[]>`
       SELECT count(*) FILTER (WHERE status IN ('pending','later'))::int AS "pendingCount",
         count(*) FILTER (WHERE doc_trigger <> 'M' AND status='adopted')::int AS "adoptedCount",
@@ -216,17 +255,29 @@ export async function getSeoGeoCommandBoard(): Promise<SeoGeoBoardResponse> {
         count(*) FILTER (WHERE document->>'platform'='facebook')::int AS "facebookCount",
         count(*) FILTER (WHERE document->>'language'='en')::int AS "enCount",
         count(*) FILTER (WHERE document->>'language'='zh')::int AS "zhCount" FROM studio_social_drafts`;
-    const pending = {state: 'pending_auth', badgeText: '待鉴权（当前使用 CSV 快照导入）', importedBatches: 0, importedRows: 0} as const;
+    const common = { demand: {...profiles.totals, roleCount: new Set(profiles.groups.map(g => g.role).filter(r => r !== '未知')).size, batchCount: batches.n},
+      questions: counts.summary, recommendations: {...rec, adoptionRate: decided ? rec.adoptedCount / decided : null}, drafts, social };
+    if (view === 'preflight') return {view, ...common, ...await preflightPanel(tx, draftId)};
+
+    const imports = await searchBatches(tx);
+    if (view === 'discover') return {view, ...common, ...await searchPanels(tx, questionRows, counts, imports)};
+    const [baseline] = await tx<{present: boolean}[]>`
+      SELECT EXISTS(SELECT 1 FROM studio_import_batches WHERE content_fingerprint IN ${tx(Object.values(baselineFingerprints))})
+        OR EXISTS(SELECT 1 FROM studio_questions WHERE id LIKE 'seo-geo-baseline:%')
+        OR EXISTS(SELECT 1 FROM studio_recommendations WHERE input_key LIKE 'seo-geo-baseline:%') AS present`;
+    const notConnected = {state: 'not_connected', badgeText: '未接入（待配置鉴权与结果回流）', importedBatches: 0, importedRows: 0} as const;
+    const gscBatches = imports.filter(b => b.kind === 'gsc'), semrushBatches = imports.filter(b => b.kind === 'semrush');
+    const importedRows = (rows: SearchBatch[]) => rows.reduce((n, b) => n + b.row_count, 0);
     const connectors: SeoGeoBoardResponse['connectors'] = [
-      {...pending, id: 'gsc_api', label: 'Google Search Console API', importedBatches: gscPanel.batches.length, importedRows: gscPanel.totalRows},
-      {...pending, id: 'ga4_api', label: 'GA4 站点转化 API'}, {...pending, id: 'bing_api', label: 'Bing Webmaster API'},
+      {id: 'gsc_api', label: 'Google Search Console API', state: 'pending_auth', badgeText: '待鉴权（当前使用 CSV 快照导入）',
+        importedBatches: gscBatches.length, importedRows: importedRows(gscBatches)},
+      {...notConnected, id: 'ga4_api', label: 'GA4 站点转化 API'}, {...notConnected, id: 'bing_api', label: 'Bing Webmaster API'},
       {id: 'semrush_csv', label: 'Semrush 竞争对标快照', state: 'csv_snapshot', badgeText: '地区快照估算 CSV（禁与实测相加）',
-        importedBatches: semrushPanel.batches.length, importedRows: semrushPanel.totalRows},
+        importedBatches: semrushBatches.length, importedRows: importedRows(semrushBatches)},
     ];
-    return { demand: {...profiles.totals, roleCount: new Set(profiles.groups.map(g => g.role).filter(r => r !== '未知')).size, batchCount: batches.n},
-      ...panels, baselineSeedPresent: baseline.present, recommendations: {...rec, adoptionRate: decided ? rec.adoptedCount / decided : null},
-      geoPersonas: personas.success ? personas.data : [...CHIPSHOW_DEFAULT_GEO_PERSONAS], geoPersonasCustomized: personas.success,
-      drafts, social, connectors, ...await draftAudits(tx), receiptLedger: await receiptLedger(tx) };
+    const ops = {baselineSeedPresent: baseline.present, connectors, receiptLedger: await receiptLedger(tx, window)};
+    if (view === 'ops') return {view, ...common, ...ops, gscBatches, semrushBatches};
+    return {...common, ...ops, ...await searchPanels(tx, questionRows, counts, imports), ...await preflightPanel(tx, draftId)};
   });
 }
 

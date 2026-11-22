@@ -1,20 +1,16 @@
 import { useMemo, useState, type FormEvent } from 'react';
-import { Link } from 'react-router';
-import { evaluatePersonaSsrIntent, type GeoPersona, type SeoGeoBoardResponse } from '@aihot/contracts/studio-seo-geo';
+import { Link, useNavigate } from 'react-router';
+import { evaluateBuyerPersonaPreflight, type PersonaJudgment, type GeoPersona, type SeoGeoBoardResponse } from '@aihot/contracts/studio-seo-geo';
 import { useOperatorMode } from './operator-mode';
 import { copyText } from '../../lib/clipboard';
 import type { useAdminAction } from './action';
+import { bj } from './format';
 import { Badge, Button, Card, Input, Select, Textarea } from './ui';
 
-type Props = { board: Pick<SeoGeoBoardResponse, 'geoPersonas' | 'geoPersonasCustomized' | 'draftPersonaInputs'>; command: ReturnType<typeof useAdminAction> };
-type Draft = SeoGeoBoardResponse['draftPersonaInputs'][number];
+type Props = { board: Pick<SeoGeoBoardResponse, 'geoPersonas' | 'geoPersonasCustomized' | 'draftOptions' | 'selectedDraftPersonaInput' | 'personaJudgments'>; command: ReturnType<typeof useAdminAction> };
+type Draft = NonNullable<SeoGeoBoardResponse['selectedDraftPersonaInput']>;
 const endpoint = '/api/admin/studio/seo-geo/personas';
-const feedbackLabel = '买家反馈（粘贴英文或中英混合的脱敏原话）';
-const samples = [
-  ['载入高意向买家反馈示例', '[演练示例文本] Complete 380 W/m2 peak and 135 W/m2 dimmed kWh breakdown with UL 48 and front-service clearance; ready to request BOM, CAD drawing, and formal quote.'],
-  ['载入低意向空泛反馈示例', '[演练示例文本] Generic marketing fluff missing operating power specs, UL standards, and clearance; cannot submit and will not inquire.'],
-] as const;
-const ratings = ['1分 不询盘', '2分 暂缓询盘', '3分 待补条件', '4分 技术询盘', '5分 索取BOM/CAD报价'];
+const ratings = ['不询盘', '暂缓询盘', '待补条件', '技术询盘', '索取正式报价'];
 const detailsClass = 'operator-disclosure mt-3 rounded-control bg-bg-sunk p-3';
 
 function PersonaEditor({ persona, board, command }: Props & { persona: GeoPersona }) {
@@ -43,60 +39,67 @@ function PersonaEditor({ persona, board, command }: Props & { persona: GeoPerson
   </details>;
 }
 
-function DraftEvaluation({ persona, draft }: { persona: GeoPersona; draft: Draft }) {
-  const [reaction, setReaction] = useState(''), [copyStatus, setCopyStatus] = useState('');
-  const result = useMemo(() => evaluatePersonaSsrIntent({ persona, titleEn: draft.titleEn, bodyEn: draft.bodyEn, buyerReactionText: reaction }),
-    [persona, draft, reaction]);
-  const { ssr, coveredConditions, missingConditions } = result;
+function DraftEvaluation({ persona, draft, judgment, command }: {
+  persona: GeoPersona; draft: Draft; judgment?: PersonaJudgment; command: Props['command'];
+}) {
+  const [copyStatus, setCopyStatus] = useState('');
+  const result = useMemo(() => evaluateBuyerPersonaPreflight({ persona, titleEn: draft.titleEn, bodyEn: draft.bodyEn }), [persona, draft]);
   async function copy() {
-    try { await copyText(result.elicitationPrompt); setCopyStatus('已复制离线预审提示词包 ✓'); }
-    catch { setCopyStatus('复制失败，请展开提示词包手动复制。'); }
+    try { await copyText(result.elicitationPrompt); setCopyStatus('已复制离线预审提示词'); }
+    catch { setCopyStatus('复制失败，请展开提示词手动复制。'); }
+  }
+  async function save(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form = new FormData(e.currentTarget);
+    await command.run('POST', '/api/admin/studio/seo-geo/persona-preflight', {
+      draftId: draft.draftId, personaId: persona.id, rating: Number(form.get('rating')),
+      buyerReactionText: form.get('buyerReactionText'), rationale: form.get('rationale'),
+    }, {success: '人工预审结论已保存'});
   }
   return <div className="persona-evaluation">
-    <div>
-    <label className="block font-medium">{feedbackLabel}<Textarea rows={2} value={reaction} onChange={e => setReaction(e.target.value)}/></label>
-    <div className="my-2 flex flex-wrap items-center gap-2"><span className="text-xs text-ink-3">[演练示例文本]</span>
-      {samples.map(([label, value]) => <Button size="sm" key={label} onClick={() => setReaction(value)}>{label}</Button>)}
-      <Button size="sm" disabled={!reaction} onClick={() => setReaction('')}>清空反馈</Button>
+    <div className="min-w-0 break-words">
+      <h3 className="mb-2 font-semibold">必答工况提及检查</h3>
+      <p>已提及 {result.coveredConditions.length} / {persona.mandatoryConditions.length} 项</p>
+      <ul className="mt-2 space-y-2">{result.coveredConditions.map(c => <li key={c.id}><Badge tone="ok">已提及</Badge> {c.label}
+        <blockquote className="text-ink-2" lang="en">{c.excerpt}</blockquote></li>)}
+        {result.missingConditions.map(c => <li key={c.id}><Badge tone="warn">未提及</Badge> {c.label}</li>)}</ul>
+      <Link className="my-3 inline-block text-accent-ink underline" to={'/admin/studio/drafts/' + encodeURIComponent(draft.draftId)}>打开审稿台补齐工况 →</Link>
     </div>
-    {ssr ? <div className="mt-4"><p className="font-semibold">期望询盘意向分 E[PI] <output className="num">{ssr.expectedIntent.toFixed(2)}</output></p>
-      <p className="mb-2 text-xs text-ink-3">用反馈与锚点的词语、字串相似度估算，供编辑参考。</p>
-      {ratings.map((label, i) => <div key={label} className="grid grid-cols-[8rem_1fr_3.5rem] items-center gap-2 py-1">
-        <span>{label}</span><progress className="h-2 w-full accent-accent" aria-label={label} max={1} value={ssr.pmf[i]}/>
-        <span className="num text-right">{(ssr.pmf[i]! * 100).toFixed(1)}%</span></div>)}
-      <details className={detailsClass}><summary className="cursor-pointer">arXiv:2510.08338 Eq. 7–9 三组锚点余弦相似度明细 (m=3, ε=0.02)</summary>
-        <table className="num mt-2 w-full text-left text-xs"><thead><tr><th scope="col">锚点组</th>
-          {ratings.map((_, i) => <th scope="col" key={i}>{i + 1} 分</th>)}</tr></thead><tbody>{ssr.perSetSimilarities.map((row, i) =>
-          <tr key={i}><th scope="row">第 {i + 1} 组</th>{row.map((v, j) => <td key={j}>{v.toFixed(3)}</td>)}</tr>)}</tbody></table>
-      </details>
-    </div> : <p className="mt-3 text-ink-3">待粘贴买家自由文本反馈（可先复制离线预审提示词包生成，或粘贴真实客户脱敏原话）</p>}
-    </div>
-    <div>
-    <h3 className="mb-2 font-semibold">工况覆盖度 {result.coverageScore}%（已覆盖 {coveredConditions.length} / {persona.mandatoryConditions.length} 项必答条件）</h3>
-    <ul className="space-y-2">{coveredConditions.map(c => <li key={c.id}><Badge tone="ok"><span className="text-ok-ink">已覆盖</span></Badge> {c.label}
-      <span className="ml-2 text-xs text-ink-3">{c.matchedTerms.join(' · ')}</span></li>)}
-      {missingConditions.map(c => <li key={c.id}><Badge tone="warn"><span className="text-amber-ink">缺失待补</span></Badge> {c.label}
-        <span className="ml-2 text-xs text-ink-3">{c.expectedTerms.join(' · ')}</span></li>)}</ul>
-    <Link className="my-3 inline-block text-accent-ink underline" to={'/admin/studio/drafts/' + encodeURIComponent(draft.draftId)}>打开审稿台补齐工况 →</Link>
-    <div className="flex flex-wrap items-center gap-2"><Button onClick={copy}>复制 Persona 离线预审提示词包</Button><span role="status">{copyStatus}</span></div>
-    {copyStatus.startsWith('复制失败') && <details><summary>查看提示词包</summary><pre className="whitespace-pre-wrap">{result.elicitationPrompt}</pre></details>}
+    <div className="min-w-0 break-words">
+      <Button onClick={copy}>复制离线预审提示词</Button> <span role="status">{copyStatus}</span>
+      {copyStatus.startsWith('复制失败') && <details><summary>查看提示词</summary><pre className="whitespace-pre-wrap">{result.elicitationPrompt}</pre></details>}
+      {judgment && <div className="my-3 rounded-control bg-bg-sunk p-3">
+        <h3 className="font-semibold">最近人工结论 · {judgment.rating} {ratings[judgment.rating - 1]}</h3>
+        <p>{judgment.rationale}</p><time dateTime={judgment.recordedAt}>记录于 {bj(judgment.recordedAt, true)}（北京时间）</time>
+      </div>}
+      <form className="mt-3 grid gap-3" onSubmit={save}>
+        <label>外部 AI 或买家反馈（已脱敏）<Textarea name="buyerReactionText" rows={3} required minLength={10} maxLength={4000}/></label>
+        <label>人工判断档位<Select name="rating" defaultValue="" required><option value="" disabled>选择 1–5 档</option>
+          {ratings.map((label, i) => <option key={label} value={i+1}>{i+1} {label}</option>)}</Select></label>
+        <label>一句话理由<Input name="rationale" required minLength={4} maxLength={500}/></label>
+        <div><Button type="submit" tone="primary" disabled={command.busy}>保存人工预审结论</Button></div>
+      </form>
     </div>
   </div>;
 }
 
-export function GeoPersonaSsrCard({ board, command }: Props) {
+export function BuyerPersonaPreflightCard({ board, command }: Props) {
   const expert = useOperatorMode() === 'expert';
-  const [personaId, setPersonaId] = useState(''), [draftId, setDraftId] = useState('');
+  const navigate = useNavigate();
+  const [personaId, setPersonaId] = useState('');
   const persona = board.geoPersonas.find(p => p.id === personaId) ?? board.geoPersonas[0]!;
-  const draft = board.draftPersonaInputs.find(d => d.draftId === draftId) ?? board.draftPersonaInputs[0];
-  return <Card title="买家工况画像与 SSR 询盘意向预审" className="min-w-0 text-sm leading-6 [&>div:first-child]:flex-wrap"
-    right={<Badge tone="info"><span className="whitespace-normal">Persona SSR · 合成意向</span></Badge>}>
+  const draft = board.selectedDraftPersonaInput;
+  return <Card title="买家画像预审" className="min-w-0 text-sm leading-6 [&>div:first-child]:flex-wrap">
     <div className="flex flex-wrap gap-2">{board.geoPersonas.map(p => <button key={p.id} type="button" aria-pressed={p.id === persona.id}
       className={'rounded-full px-3 py-2 ' + (p.id === persona.id ? 'bg-ink text-bg' : 'bg-bg-sunk text-ink-2')} onClick={() => setPersonaId(p.id)}>{p.nameZh}</button>)}</div>
-    {draft ? <><label className="my-3 block font-medium">预审英文稿<Select value={draft.draftId} onChange={e => setDraftId(e.target.value)}>
-      {board.draftPersonaInputs.map(d => <option key={d.draftId} value={d.draftId}>{d.titleEn} · v{d.version}</option>)}</Select></label>
-      <DraftEvaluation key={JSON.stringify([persona, draft.draftId, draft.version])} persona={persona} draft={draft}/></>
-      : <><p>暂无可预审的英文稿。</p><ul className="list-disc pl-5">{persona.mandatoryConditions.map(c => <li key={c.id}>{c.label}</li>)}</ul></>}
+    {board.draftOptions.length > 0 && <label className="my-3 block font-medium">预审英文稿<Select value={draft?.draftId ?? ''}
+      onChange={e => navigate('?' + new URLSearchParams({view: 'preflight', draftId: e.target.value}), {preventScrollReset: true})}>
+      {!draft && <option value="">请选择稿件</option>}
+      {draft && !board.draftOptions.some(d => d.draftId === draft.draftId) && <option value={draft.draftId}>{draft.titleEn} · v{draft.version}</option>}
+      {board.draftOptions.map(d => <option key={d.draftId} value={d.draftId}>{d.titleEn} · v{d.version}</option>)}</Select></label>}
+    {draft ? <DraftEvaluation key={JSON.stringify([persona.id, draft.draftId, draft.version])} persona={persona} draft={draft} command={command}
+      judgment={board.personaJudgments.find(j => j.draftId === draft.draftId && j.personaId === persona.id)}/>
+      : <p>{board.draftOptions.length ? '所选稿件不可用。' : '暂无可预审的英文稿。'}</p>}
     <details className={detailsClass} open={expert}><summary>查看画像工况与买家追问</summary>
     <div className="my-4 grid gap-4 border-y border-line py-4 lg:grid-cols-2">
       <div><h3 className="font-semibold">{persona.roleLabel} · {persona.regionLabel}</h3>
@@ -104,7 +107,6 @@ export function GeoPersonaSsrCard({ board, command }: Props) {
         <div className="mt-2 flex flex-wrap gap-2">{persona.complianceStandards.map((s, i) => <Badge key={i}>{s}</Badge>)}</div></div>
       <div><h3 className="font-semibold">买家追问</h3><ul lang="en" className="list-disc space-y-1 pl-5">{persona.fanOutPromptsEn.map((p, i) => <li key={i}>{p}</li>)}</ul></div>
     </div>
-      <a className="text-xs text-accent underline" href="https://arxiv.org/abs/2510.08338" target="_blank" rel="noreferrer">SSR 方法来源 · arXiv:2510.08338</a>
     </details>
     <PersonaEditor key={JSON.stringify(persona)} persona={persona} board={board} command={command}/>
   </Card>;

@@ -38,7 +38,7 @@ export const signalCommand = z.object({ signal_id: z.string().min(1).max(120) })
 export type SeoGeoDraftAuditInput = {
   draftId: string; taskId: string; version: number; status: 'draft' | 'in_review' | 'approved'; updatedAt: string;
   titleEn: string; titleZh: string; bodyEn: string; metaDescriptionEn: string; keywordHypothesis: string;
-  sourceUrl: string; sourcePublishedAt: string | null; existingUrl?: string; isNewsBrief?: boolean;
+  sourceUrl: string; sourcePublishedAt: string | null; publishedAt?: string | null; existingUrl?: string; isNewsBrief?: boolean;
   evidence: { claim: string; quote: string }[]; figures: { alt_en: string; caption_en: string }[];
 };
 
@@ -52,7 +52,7 @@ export const SEO_GEO_RUBRIC = [
   { key: 'guardrails', label: '合规与零污染护栏 Guardrails', shortLabel: '合规护栏', max: 20,
     rule: '英文标题、正文、描述无汉字得 8 分，无跨品牌或内部品牌字样得 6 分。有效来源链接、逐字引文与无夸大断言三项齐备得 6 分。' },
   { key: 'schemaReadiness', label: '结构化数据就绪 Schema Readiness', shortLabel: 'Schema', max: 10,
-    rule: '标题满 10 字符、描述满 50 字符各得 3 分，有效来源 URL 和日期各得 2 分。汉字或品牌串入英文时此项归零，关闭复制。' },
+    rule: '标题满 10 字符、描述满 50 字符各得 3 分，有效来源链接得 2 分，有引证或有效旧页链接再得 2 分。汉字或品牌串入英文时此项归零，关闭复制。' },
 ] as const;
 
 const englishWords = (text: string) => text.match(/[a-z]+(?:['’-][a-z]+)*/gi)?.length ?? 0;
@@ -107,19 +107,19 @@ export function evaluateSeoGeoReadiness(d: SeoGeoDraftAuditInput) {
   const guardrails = check(cjkLeak ? 0 : 8, 8, '清理英文标题、正文或描述中的汉字。')
     + check(brandLeak ? 0 : 6, 6, '删除英文公开字段中的跨品牌或内部品牌字样。')
     + check(source && d.evidence.length && !exaggerated ? 6 : 0, 6, '核对来源链接与引文，删除未经归属的最高级断言。');
-  const published = isoDate.safeParse(d.sourcePublishedAt).success, modified = isoDate.safeParse(d.updatedAt).success;
+  const published = isoDate.safeParse(d.publishedAt);
   const schemaCopyable = !brandLeak && !cjkLeak;
   const schemaReadiness = schemaCopyable
     ? check(title.length >= 10 ? 3 : 0, 3, '补足 Schema 英文标题至 10 个字符。')
       + check(meta.length >= 50 ? 3 : 0, 3, '补足 Schema 英文描述至 50 个字符。')
       + check(source ? 2 : 0, 2, '填写有效的 HTTP(S) 原文链接。')
-      + check(published || modified ? 2 : 0, 2, '核对来源发布日期或稿件修改日期。')
+      + check(d.evidence.length || httpUrl(d.existingUrl ?? '') ? 2 : 0, 2, '补充引证或有效旧页链接。')
     : check(0, 10, '修复英文护栏问题后再复制结构化数据。');
   const org = { '@type': 'Organization', name: 'Chipshow', url: 'https://www.chipshow.com' };
   const jsonLd: Record<string, unknown> = schemaCopyable ? {
     '@context': 'https://schema.org', '@type': d.isNewsBrief ? 'NewsArticle' : 'TechArticle',
     headline: title, description: meta, inLanguage: 'en', author: org, publisher: org,
-    ...(published && { datePublished: d.sourcePublishedAt }), ...(modified && { dateModified: d.updatedAt }),
+    ...(published.success && { datePublished: published.data }),
     ...(source && { citation: d.sourceUrl }),
     ...(d.existingUrl && /^https:\/\//i.test(d.existingUrl) && chipshowPageOwnership(d.existingUrl) === 'own' && { url: d.existingUrl }),
   } : {};
@@ -231,10 +231,20 @@ export type SearchBatch = { id: string; kind: SignalKind; row_count: number; cre
 type SearchPanel<T> = { totalRows: number; latestPeriod: string | null; rows: T[]; batches: SearchBatch[] };
 export type DraftAudit = Pick<SeoGeoDraftAuditInput, 'draftId'|'taskId'|'version'|'status'|'updatedAt'|'titleEn'|'titleZh'>
   & ReturnType<typeof evaluateSeoGeoReadiness>;
+export const seoGeoBoardOptions = z.object({
+  view: z.enum(['discover', 'preflight', 'ops', 'all']).optional(),
+  draftId: z.string().min(1).max(120).optional(),
+  window: z.enum(['7d', '30d', 'all']).optional(),
+});
+export type SeoGeoBoardOptions = z.infer<typeof seoGeoBoardOptions>;
+export type DraftOption = Pick<SeoGeoDraftAuditInput, 'draftId'|'titleEn'|'titleZh'|'version'|'status'>;
+export type PersonaJudgment = { draftId: string; personaId: string; rating: number; rationale: string; buyerReactionPreview: string; recordedAt: string };
 export type SeoGeoBoardResponse = {
   geoPersonas: GeoPersona[];
   geoPersonasCustomized: boolean;
-  draftPersonaInputs: Pick<SeoGeoDraftAuditInput, 'draftId'|'titleEn'|'titleZh'|'version'|'status'|'bodyEn'>[];
+  draftOptions: DraftOption[];
+  selectedDraftPersonaInput: (DraftOption & {bodyEn: string}) | null;
+  personaJudgments: PersonaJudgment[];
   baselineSeedPresent: boolean;
   demand: { recordCount: number; groupCount: number; roleCount: number; batchCount: number };
   questions: { totalQuestions: number; activeQuestions: number; boundExistingUrlCount: number; geoGapCount: number; byLane: Record<StrategicLaneKey, number> };
@@ -242,12 +252,18 @@ export type SeoGeoBoardResponse = {
     rejectedCount: number; adoptionRate: number | null; updateOpportunityCount: number; updatesCompletedCount: number; manualTotalCount: number };
   drafts: { totalCount: number; draftCount: number; inReviewCount: number; approvedCount: number; wordpressShadowDeliveredCount: number };
   social: { totalCount: number; linkedinCount: number; facebookCount: number; approvedCount: number; enCount: number; zhCount: number };
-  connectors: { id: 'gsc_api'|'ga4_api'|'bing_api'|'semrush_csv'; label: string; state: 'pending_auth'|'csv_snapshot';
+  connectors: { id: 'gsc_api'|'ga4_api'|'bing_api'|'semrush_csv'; label: string; state: 'pending_auth'|'not_connected'|'csv_snapshot';
     badgeText: string; importedBatches: number; importedRows: number }[];
   gscPanel: SearchPanel<GscRow> & { strikingDistanceCount: number; lowCtrHighImpressionCount: number };
   semrushPanel: SearchPanel<SemrushRow> & { competitorGapCount: number; lanes: (typeof CHIPSHOW_STRATEGIC_LANES[number] & {
     ownSignalCount: number; competitorGapCount: number; totalQuestionCount: number; blankGapQuestionCount: number })[] };
   draftAudits: DraftAudit[]; receiptLedger: ReturnType<typeof summarizeGlobalStudioReceipts>;
 };
+type BoardFunnel = Pick<SeoGeoBoardResponse, 'demand'|'questions'|'recommendations'|'drafts'|'social'>;
+export type ScopedSeoGeoBoard = BoardFunnel & (
+  | ({view: 'discover'} & Pick<SeoGeoBoardResponse, 'gscPanel'|'semrushPanel'>)
+  | ({view: 'preflight'} & Pick<SeoGeoBoardResponse, 'draftAudits'|'draftOptions'|'selectedDraftPersonaInput'|'personaJudgments'|'geoPersonas'|'geoPersonasCustomized'>)
+  | ({view: 'ops'; gscBatches: SearchBatch[]; semrushBatches: SearchBatch[]} & Pick<SeoGeoBoardResponse, 'baselineSeedPresent'|'connectors'|'receiptLedger'>)
+);
 export type SeedCounts = { inquiry: number; gsc: number; semrush: number; questions: number; recommendations: number; reused: number };
 export type WithdrawSeedCounts = { batches: number; questions: number; recommendations: number; settings: number };
