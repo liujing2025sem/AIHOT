@@ -247,6 +247,7 @@ function CostLines({bucket}: {bucket: CostBucket}) {
   </div>;
 }
 function ReceiptLedger({ledger, window}: {ledger: SeoGeoBoardResponse['receiptLedger']; window: string}) {
+  const expert = useOperatorMode() === 'expert';
   const {allStudio, draftLinkedStudio, orphanStudio, nonStudioPipeline} = ledger;
   const summaries: [string,CostBucket][] = [['Studio 全量计费回执',allStudio],['已挂接稿件回执',draftLinkedStudio],
     ['Studio 孤儿回执（未入任何单稿账本）',orphanStudio],['非 Studio 共用流水线回执',nonStudioPipeline]];
@@ -259,12 +260,12 @@ function ReceiptLedger({ledger, window}: {ledger: SeoGeoBoardResponse['receiptLe
         {b === orphanStudio && <ul className="mt-2 text-xs text-ink-3">{Object.entries(categories).map(([k,label]) =>
           <li key={k}>{label} · {orphanStudio.byCategory[k as OrphanReceiptCategory].attemptCount}</li>)}</ul>}
       </div>)}</div>
-    <details className={disclosure}><summary className="cursor-pointer">展开孤儿回执明细（零稿件任务 / 拦截任务 / 未建任务选题备料）</summary>
+    <details className={disclosure} open={expert}><summary className="cursor-pointer">展开孤儿回执明细（零稿件任务 / 拦截任务 / 未建任务选题备料）</summary>
       {orphanStudio.orphanItems.length ? <ul>{orphanStudio.orphanItems.map(i =>
         <li key={JSON.stringify([i.category,i.subject,i.purpose])} className="mt-2 break-all border-t border-line pt-2">
           {categories[i.category]} · {i.subject} · {i.purpose}<CostLines bucket={i}/></li>)}</ul> : <p>暂无孤儿回执。</p>}
     </details>
-    <details className={disclosure}><summary className="cursor-pointer">展开非 Studio 流水线按用途（purpose）明细</summary>
+    <details className={disclosure} open={expert}><summary className="cursor-pointer">展开非 Studio 流水线按用途（purpose）明细</summary>
       {nonStudioPipeline.attemptCount ? Object.entries(nonStudioPipeline.byPurpose).map(([p,b]) => <div key={p} className="mt-2 break-all"><strong>{p}</strong><CostLines bucket={b}/></div>) : <p>暂无非 Studio 回执。</p>}
     </details>
   </Card>;

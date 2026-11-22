@@ -6,10 +6,10 @@ const steps = [
     action: '看 GSC 排名或 Semrush 缺口，挑一个能帮买家做决定的问题。' },
   { number: 2, label: '选料或开题', hint: '挑 5 条短讯或写买家问题', to: '/admin/studio?tab=materials', icon: FileStack,
     action: '选 5 条独立新闻做短讯，或从买家问题开一篇。先绑定事实原文。' },
-  { number: 3, label: '读英文审稿', hint: '核对依据与 GEO 评分', to: '/admin/studio?tab=drafts', icon: BookOpenCheck,
-    action: '逐句核对英文和出处，在「上线前把关」检查 GEO 评分与缺失工况。' },
+  { number: 3, label: '读英文审稿', hint: '核对出处与结构就绪度', to: '/admin/studio?tab=drafts', icon: BookOpenCheck,
+    action: '逐句核对英文和出处，在「上线前把关」查看结构就绪度，并核对买家的必答工况。' },
   { number: 4, label: '交付与扩社媒', hint: '下载成品包与发社媒', to: '/admin/studio/social', icon: PackageCheck,
-    action: '从已批准版本下载成品包，发布后核对原页，再改写和审阅社媒稿。' },
+    action: '点「下载成品包 / 派生社媒稿」，选已批准的 Blog，进入该稿交付页。官网发布后，用实际网址派生社媒稿。' },
 ] as const;
 
 export function WorkflowStepper({ active }: { active: 1 | 2 | 3 | 4 }) {

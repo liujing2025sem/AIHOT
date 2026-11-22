@@ -66,7 +66,7 @@ export default function StudioSocial() {
     actions={<Link to="/admin/studio?tab=drafts" className="text-sm text-accent">返回 Blog 稿件 →</Link>}>
     <div className="mb-5 flex flex-wrap items-center gap-2">
       <Button tone={deriving ? undefined : 'primary'} onClick={() => navigate({ tab: null })}>社媒稿件 · {data.rows.length}</Button>
-      <Button tone={deriving ? 'primary' : undefined} onClick={() => navigate({ tab: 'derive' })}>从已批准 Blog 派生</Button>
+      <Button tone={deriving ? 'primary' : undefined} onClick={() => navigate({ tab: 'derive' })}>下载成品包 / 派生社媒稿</Button>
     </div>
     {deriving ? <DeriveForm blogs={approved} initialDraft={search.get('draft_id') ?? ''}
       onCreated={row => navigate({ tab: null, post: row.id, draft_id: null })}/>
@@ -105,8 +105,8 @@ function DeriveForm({ blogs, initialDraft, onCreated }: { blogs: Blog[]; initial
   const [blogUrl, setBlogUrl] = useState('');
   const { run, busy } = useAdminAction();
   const available = blogs.some(blog => blog.id === draftId);
-  return <Card title="从已批准 Blog 派生社媒稿" className="max-w-4xl">
-    <p className="mb-4 text-sm leading-7 text-ink-3">取原稿的完整段落作为初稿，不调用模型。选择语言后分别编辑审核；不会自动发布。</p>
+  return <Card title="选择已批准的 Blog" className="max-w-4xl">
+    <p className="mb-4 text-sm leading-7 text-ink-3">选稿后可进入交付页下载成品包。官网发布后，填入实际网址即可从原稿段落派生社媒初稿，各语言分别审核后由运营发布。</p>
     {!blogs.length ? <p className="rounded-control bg-bg-sunk p-4 text-sm leading-7">最近稿件中没有已批准的 Blog。先在 <Link to="/admin/studio?tab=drafts" className="text-accent">Blog 稿件页</Link>完成审稿，再回到这里。</p>
       : <form onSubmit={async event => {
         event.preventDefault();
@@ -117,9 +117,12 @@ function DeriveForm({ blogs, initialDraft, onCreated }: { blogs: Blog[]; initial
       }} className="space-y-5">
         <label className="block text-sm font-medium">已批准的 Blog<select required disabled={busy} value={draftId} onChange={event => { setDraftId(event.target.value); setBlogUrl(''); }} className={control}>
           <option value="">请选择 Blog（最近100条稿件中的已批准项）</option>
-          {blogs.map(blog => <option key={blog.id} value={blog.id}>{blog.title_zh || blog.title_en}</option>)}
+          {blogs.map(blog => <option key={blog.id} value={blog.id}>{blog.title_zh || blog.title_en} · v{blog.version}</option>)}
         </select></label>
-        {available && <Link to={parentPath(draftId)} className="inline-block text-sm text-accent">查看父 Blog 与原文证据 →</Link>}
+        {available && <div className="flex flex-wrap gap-x-5 gap-y-2 text-sm text-accent">
+          <Link to={parentPath(draftId) + '?stage=delivery'}>打开该稿交付页 →</Link>
+          <Link to={parentPath(draftId)}>查看父 Blog 与原文证据 →</Link>
+        </div>}
         <div className="grid gap-4 sm:grid-cols-2">
           <label className="block text-sm font-medium">平台<select value={platform} disabled={busy} onChange={event => setPlatform(event.target.value === 'facebook' ? 'facebook' : 'linkedin')} className={control}>
             <option value="facebook">Facebook</option><option value="linkedin">LinkedIn</option>

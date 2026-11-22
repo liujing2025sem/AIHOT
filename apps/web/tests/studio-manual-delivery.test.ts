@@ -29,6 +29,7 @@ for (const width of [1440, 768, 390]) test(`manual delivery keeps upload, adopti
     if (url.pathname === '/api/admin/studio/capabilities') return { delivery };
     if (url.pathname === '/api/admin/studio') return { delivery, rows: [], total: 0, page: 1, stats: {}, sources: [], tasks: [], generation: { ready: false, reason: '隔离测试不调用模型。' }, drafts: [{ id: draft.id, title_zh: draft.document.title_zh, title_en: draft.document.title_en, status: draft.status, version: draft.version, updated_at: draft.updated_at }] };
     if (url.pathname === '/api/admin/studio/pitches') return { rows: [{ id: 'original-pitch', title: '隔离样本：采购前如何确认 LED 箱体尺寸？', status: 'confirmed', version: 2, task_id: 'original-task' }] };
+    if (url.pathname === '/api/admin/studio/social' && request.method === 'GET') return { rows: [] };
     if (url.pathname === '/api/admin/settings') return { contact: { wechatQr: null, feishuQr: null }, targets: [], budgets: [] };
     if (url.pathname === '/api/admin/studio/publishing/reviews') return { rows: [{ id: 'old-receipt', title: 'Previous publication', content: '<p>Previous content.</p>', kind: 'guide', status: 'published', postId: 91, url: 'https://example.test/previous', created_at: '2026-11-10T10:00:00Z', issues: [], canRollback: true, reviewed: false }], weekly: { reasons: [] } };
     if (url.pathname === '/api/admin/studio/drafts/manual-fixture') return { ...draft, body_html: `<p>${draft.document.body_en}</p>` };
@@ -133,6 +134,19 @@ for (const width of [1440, 768, 390]) test(`manual delivery keeps upload, adopti
       await page.setViewportSize({ width, height: 900 });
     }
 
+    const steps = page.getByRole('navigation', { name: '每日采编四步流程' });
+    await steps.getByRole('link', { name: /交付与扩社媒/ }).click();
+    await expect(page).toHaveURL(web.origin + '/admin/studio/social');
+    await page.getByRole('button', { name: '下载成品包 / 派生社媒稿' }).click();
+    const deliveryLink = page.getByRole('link', { name: '打开该稿交付页 →' });
+    await expect(deliveryLink).toHaveCount(0);
+    await page.getByRole('combobox', { name: '已批准的 Blog', exact: true }).selectOption(draft.id);
+    await expect(page.getByRole('button', { name: '派生待审社媒稿' })).toBeDisabled();
+    await deliveryLink.click();
+    await expect(page).toHaveURL(web.origin + '/admin/studio/drafts/manual-fixture?stage=delivery');
+    await expect(page.getByRole('button', { name: '确认当前成品' })).toBeEnabled();
+    assert.equal(writes.length, 0);
+    await visit(page, web.origin + '/admin/workbench');
     const overviewReads = reads.filter(read => read === '/api/admin/studio').length;
     const recent = page.getByRole('region', { name: '最近的稿件', exact: true }).getByRole('link', { name: /隔离样本：LED 箱体尺寸核对/ });
     await recent.click();
