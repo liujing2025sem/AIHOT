@@ -100,15 +100,22 @@ for (const width of [1440, 768, 390]) test(`manual delivery keeps upload, adopti
     const mobile = width < 1024;
     if (mobile) await page.getByRole('button', { name: '打开工作台导航', exact: true }).click();
     const workspaceNav = page.getByRole('navigation', { name: mobile ? '移动工作台导航' : '工作台导航', exact: true });
-    await expect(workspaceNav.getByRole('link')).toHaveCount(3);
-    for (const [name, destination] of [['工作台', '/admin/workbench'], ['新闻材料', '/admin/studio?tab=materials'], ['稿件', '/admin/studio?tab=drafts']]) {
+    await expect(workspaceNav.getByRole('link')).toHaveCount(5);
+    for (const [name, destination] of [['工作台', '/admin/workbench'], ['新闻材料', '/admin/studio?tab=materials'], ['稿件', '/admin/studio?tab=drafts'], ['SEO/GEO 找机会', '/admin/studio/seo-geo'], ['选题与旧页', '/admin/studio/planning']]) {
       await expect(workspaceNav.getByRole('link', { name, exact: true })).toHaveAttribute('href', destination);
     }
-    const manage = workspaceNav.getByRole('button', { name: '管理与工具', exact: true });
+    const manage = workspaceNav.getByRole('button', { name: '更多采编动作', exact: true });
     await expect(manage).toHaveAttribute('aria-expanded', 'false');
     await manage.click();
     await expect(workspaceNav.getByRole('link', { name: '上线后抽查', exact: true })).toHaveAttribute('href', '/admin/studio/published');
-    await expect(page.getByRole('link', { name: '工作台设置', exact: true })).toHaveAttribute('href', '/admin/settings');
+    await expect(workspaceNav.getByRole('link')).toHaveCount(9);
+    await expect(page.getByRole('link', { name: '工作台设置', exact: true })).toBeHidden();
+    await page.getByRole('button', { name: '系统管理', exact: true }).click();
+    const system = page.getByRole('navigation', { name: '系统与工程后台' });
+    await expect(system.getByRole('link')).toHaveCount(11);
+    await expect(system.getByRole('link', { name: '工作台设置', exact: true })).toHaveAttribute('href', '/admin/settings');
+    await page.keyboard.press('Escape');
+    await expect(system).toBeHidden();
     if (mobile) await page.keyboard.press('Escape');
     else await manage.click();
     await screenshot('home-default');

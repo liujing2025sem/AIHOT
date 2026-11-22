@@ -99,45 +99,66 @@ for (const viewport of [{width:1440,height:900},{width:390,height:844}]) test('o
     await expect(page.getByRole('heading',{name:'SEO 与 GEO 增长作战台',exact:true})).toBeVisible();
     for (const name of ['脱敏需求线索','GEO 买家问题地图','周度选题推荐卡','英文采编稿','海外社媒派生'])
       await expect(page.getByRole('heading',{name:new RegExp(name)})).toBeVisible();
-    await expect(page.getByText('待鉴权（当前使用 CSV 快照导入）',{exact:true})).toHaveCount(3);
+    const views = page.getByRole('navigation',{name:'SEO 与 GEO 视图'});
+    const discover = views.getByRole('link',{name:'今天写什么'}), ops = views.getByRole('link',{name:'导入数据与费用复盘'});
+    const preflight = views.getByRole('link',{name:'上线前把关'});
+    await expect(discover).toHaveAttribute('aria-current','page');
+    await expect(page.getByText('GSC / GA4 / Bing 实时接口：待鉴权 · 当前用 CSV 快照')).toBeVisible();
+    const gscImport = page.locator('details').filter({has:page.getByText(/导入 GSC 查询快照 CSV/)});
+    await expect(page.getByRole('heading',{name:'全站费用与孤儿回执台账'})).toHaveCount(0);
+    assert.doesNotMatch(html,/studio-task:blocked/);
     const observed = page.locator('section').filter({has:page.getByText('GSC 实测查询 · 独立口径',{exact:true})});
-    const estimates = page.locator('section').filter({has:page.getByText('Semrush 地区快照估算 · 严禁与 GSC 实测相加',{exact:true})});
+    const estimates = page.locator('section').filter({has:page.getByText('Semrush 地区快照 · 估算',{exact:true})});
     await expect(observed.getByText(/最新数据期 UNKNOWN/)).toBeVisible();
     await expect(estimates.getByText(/最新数据期 UNKNOWN/)).toBeVisible();
     assert.deepEqual(writes,[]);
     const seed = page.getByRole('button',{name:'载入 Chipshow 调研基线样本（空库演练）'});
+    await expect(seed).toHaveCount(0);
+    await page.getByRole('link',{name:'去导入最新 GSC/Semrush CSV →'}).click();
+    await expect(ops).toHaveAttribute('aria-current','page');
+    await expect(page.getByText('待鉴权（当前使用 CSV 快照导入）',{exact:true})).toHaveCount(3);
     await seed.click();
     await expect(page.getByText(/基线载入完成/)).toBeVisible();
-    await expect(observed.getByText('待导入真实 GSC CSV 快照（演练基线绝不伪造 GSC 实测数据）。')).toBeVisible();
     await expect(seed).toHaveCount(0);
+    await discover.click();
+    await expect(observed.getByText('待导入真实 GSC CSV 快照（演练基线绝不伪造 GSC 实测数据）。')).toBeVisible();
     await estimates.getByRole('button',{name:/抢占蓝海/}).click();
     await expect(estimates.getByText('novastar vx1000 manual')).toHaveCount(0);
     await estimates.getByRole('button',{name:'全部赛道'}).click();
     await expect(estimates.getByText('novastar vx1000 manual')).toBeVisible();
-    await observed.locator('summary').click();
+    await ops.click();
+    await gscImport.locator('summary').click();
     const csv = 'query,page,impressions,clicks,position,period\nservice clearance,https://www.chipshow.com/service/,1400,12,4.2,'
       + '\nHDPlayer setup,https://www.chipshow.com/hdplayer/,100,15,8,';
-    await observed.getByRole('textbox').fill(csv);
-    await observed.getByRole('button',{name:'检查并导入 GSC CSV'}).click();
+    await gscImport.getByRole('textbox').fill(csv);
+    await gscImport.getByRole('button',{name:'检查并导入 GSC CSV'}).click();
+    await expect(gscImport.getByRole('button',{name:'撤回本批'})).toBeVisible();
+    await discover.click();
     await expect(observed.getByText(gsc.query)).toBeVisible();
     await expect(estimates.getByText(gsc.query)).toHaveCount(0);
     await expect(observed.getByText('novastar vx1000 manual')).toHaveCount(0);
+    await ops.click();
     await page.getByRole('button',{name:'撤回调研基线样本'}).click();
-    await expect(estimates.getByText('novastar vx1000 manual')).toHaveCount(0);
     await expect(seed).toBeDisabled();
     await expect(seed).toHaveAttribute('title','已有业务数据时禁用空库演练样本，请直接导入真实 CSV');
-    await observed.getByRole('row').filter({hasText:tutorial.query}).getByRole('button',{name:'去命题备料'}).click();
+    await discover.click();
+    await expect(estimates.getByText('novastar vx1000 manual')).toHaveCount(0);
+    const tutorialRow = observed.getByRole('row').filter({hasText:tutorial.query});
+    await tutorialRow.getByText('其他采编动作').click();
+    await tutorialRow.getByRole('button',{name:'去命题备料'}).click();
     await page.waitForURL('**/admin/studio/pitch?question_id=question-tutorial');
     await visit(page,web.origin+path);
     await observed.getByRole('button',{name:'高展示低点击',exact:true}).click();
+    await observed.getByText('其他采编动作').click();
     await observed.getByRole('button',{name:'转入买家问题地图'}).click();
     await expect(observed.getByRole('link',{name:'已入问题地图 ✓'})).toBeVisible();
     await expect(observed.getByRole('link',{name:'去命题备料'})).toHaveAttribute('href','/admin/studio/pitch?question_id=question-1');
-    await observed.getByRole('button',{name:'发起旧页升级选题卡'}).click();
+    await observed.getByRole('button',{name:'发起旧页升级'}).click();
     await expect(observed.getByRole('link',{name:'查看选题卡 →'})).toHaveAttribute('href',/planning#recommendation-recommendation-1/);
-    await observed.locator('summary').click();
-    await observed.getByRole('button',{name:'撤回本批'}).click();
-    await expect(observed.getByRole('button',{name:'撤回本批'})).toHaveCount(0);
+    await ops.click();
+    await gscImport.locator('summary').click();
+    await gscImport.getByRole('button',{name:'撤回本批'}).click();
+    await expect(gscImport.getByRole('button',{name:'撤回本批'})).toHaveCount(0);
     assert.deepEqual(writes,[
       {method:'POST',path:base+'/seed-baseline',input:null},
       {method:'POST',path:'/api/admin/studio/search-signals/import',input:{kind:'gsc',csv}},
@@ -147,9 +168,11 @@ for (const viewport of [{width:1440,height:900},{width:390,height:844}]) test('o
       {method:'POST',path:base+'/create-upgrade-card',input:{signal_id:'gsc-1'}},
       {method:'DELETE',path:'/api/admin/studio/search-signals/batches/new-batch',input:null},
     ]);
+    await preflight.click();
+    await expect(preflight).toHaveAttribute('aria-current','page');
     await expect(page.getByText('技术SEO 0/20',{exact:true})).toBeVisible();
     await page.context().grantPermissions(['clipboard-read','clipboard-write'],{origin:web.origin});
-    await expect(page.getByText('GEO 买家画像配置与 SSR 合成意向预审（arXiv:2510.08338 · 独立于 GSC/Semrush 实测）')).toBeVisible();
+    await expect(page.getByText('Persona SSR · 合成意向')).toBeVisible();
     await page.getByRole('button',{name:'租赁与市政交通工程商'}).click();
     await expect(page.getByText('NTCIP 1203 / NEMA TS 4 或主控协议兼容', {exact:false})).toBeVisible();
     await page.getByRole('button',{name:'载入高意向买家反馈示例'}).click();
@@ -158,12 +181,12 @@ for (const viewport of [{width:1440,height:900},{width:390,height:844}]) test('o
     await page.getByRole('button',{name:'复制 Persona 离线预审提示词包'}).click();
     await expect(page.getByText('已复制离线预审提示词包 ✓')).toBeVisible();
     assert.match(await page.evaluate(() => navigator.clipboard.readText()), /staging engineer[\s\S]+Check the specified clearance/);
-    await page.getByText('自定义与保存当前买家画像配置（展开）').click();
+    await page.getByText('编辑/自定义买家画像参数').click();
     await page.getByLabel('画像名称').fill('现场工程买家');
     await page.getByRole('button',{name:'保存画像配置'}).click();
     await expect(page.getByRole('button',{name:'现场工程买家'})).toBeVisible();
     const reset = page.getByRole('button',{name:'恢复默认四类画像'});
-    if (!await reset.isVisible()) await page.getByText('自定义与保存当前买家画像配置（展开）').click();
+    if (!await reset.isVisible()) await page.getByText('编辑/自定义买家画像参数').click();
     await reset.click();
     await expect(page.getByRole('button',{name:'租赁与市政交通工程商'})).toBeVisible();
     await page.getByRole('button',{name:'复制 JSON-LD'}).click();
@@ -171,9 +194,12 @@ for (const viewport of [{width:1440,height:900},{width:390,height:844}]) test('o
     assert.equal(JSON.parse(await page.evaluate(() => navigator.clipboard.readText()))['@type'],'TechArticle');
     await page.getByText('展开 JSON-LD 与逐项诊断',{exact:true}).click();
     await expect(page.locator('pre')).toContainText('TechArticle');
+    await ops.click();
     await page.getByText(/展开孤儿回执明细/).click();
     await expect(page.getByText(/studio-task:blocked/)).toBeVisible();
     assert.doesNotMatch(await page.locator('body').innerText(),/已核对|单篇成本|本稿费用/);
+    await discover.click();
+    await observed.getByRole('button',{name:'高展示低点击',exact:true}).click();
     const palette = new Set<string>();
     for (const theme of ['light','dark']) {
       await page.evaluate(t => document.documentElement.dataset.theme=t, theme);

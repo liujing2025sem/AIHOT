@@ -1,10 +1,13 @@
 import { useState, type ReactNode } from 'react';
+import { ArrowUpRight, Cable } from 'lucide-react';
 import { Link, useNavigate } from 'react-router';
 import {
   CHIPSHOW_STRATEGIC_LANES, SEO_GEO_RUBRIC, type CostBucket, type DraftAudit, type GscRow,
   type OrphanReceiptCategory, type SearchBatch, type SeedCounts, type SeoGeoBoardResponse, type SignalKind,
   type SignalRow, type StrategicLaneKey,
 } from '@aihot/contracts/studio-seo-geo';
+import { useOperatorMode } from '../../features/admin/operator-mode';
+import { WorkflowStepper } from '../../features/admin/workflow-stepper';
 import { GeoPersonaSsrCard } from '../../features/admin/geo-persona-ssr-card';
 import type { Route } from './+types/studio-seo-geo';
 import { adminGet } from '../../lib/admin.server';
@@ -14,7 +17,7 @@ import { AdminPage, Badge, Button, ButtonLink, Card, DataTable, Time } from '../
 
 const endpoint = '/api/admin/studio/seo-geo', imports = '/api/admin/studio/search-signals';
 const planning = '/admin/studio/planning';
-const disclosure = 'mt-3 rounded-control bg-bg-sunk px-3 py-2 text-xs leading-6';
+const disclosure = 'operator-disclosure mt-3 rounded-control bg-bg-sunk px-3 py-2 text-xs leading-6';
 const linkStyle = 'text-accent-ink underline underline-offset-2';
 // The shared editorial shell sets its own light palette. This route also follows the reader's dark theme.
 const darkPalette = `.admin-workspace:has(.seo-geo-board) {
@@ -34,33 +37,42 @@ type Command = ReturnType<typeof useAdminAction>;
 export const meta = () => [{ title: 'SEO 与 GEO 增长作战台 · Chipshow Studio' }];
 export async function loader({ request }: Route.LoaderArgs) {
   const board = await adminGet<SeoGeoBoardResponse>(request, endpoint);
-  return { board, rubric: SEO_GEO_RUBRIC, laneNames: Object.fromEntries(CHIPSHOW_STRATEGIC_LANES.map(l => [l.key,l.shortLabel])) };
+  const view = new URL(request.url).searchParams.get('view');
+  const {demand, questions, recommendations, drafts, social} = board;
+  const funnel = {demand, questions, recommendations, drafts, social};
+  if (view === 'preflight') {
+    const {draftAudits, geoPersonas, geoPersonasCustomized, draftPersonaInputs} = board;
+    return {view, funnel, draftAudits, personas: {geoPersonas, geoPersonasCustomized, draftPersonaInputs}, rubric: SEO_GEO_RUBRIC} as const;
+  }
+  if (view === 'ops') {
+    const {gscPanel, semrushPanel, connectors, baselineSeedPresent, receiptLedger} = board;
+    const occupied = questions.totalQuestions > 0 || recommendations.pendingCount + recommendations.adoptedCount + recommendations.rejectedCount + recommendations.manualTotalCount > 0
+      || gscPanel.totalRows + semrushPanel.totalRows > 0;
+    return {view, funnel, connectors, baselineSeedPresent, occupied, gscBatches: gscPanel.batches, semrushBatches: semrushPanel.batches, receiptLedger} as const;
+  }
+  return { view: 'discover' as const, funnel, gscPanel: board.gscPanel, semrushPanel: board.semrushPanel, laneNames: Object.fromEntries(CHIPSHOW_STRATEGIC_LANES.map(l => [l.key,l.shortLabel])) };
 }
 
-function Funnel({board}: {board: SeoGeoBoardResponse}) {
+type PageData = Route.ComponentProps['loaderData'];
+function Funnel({board}: {board: PageData['funnel']}) {
+  const expert = useOperatorMode() === 'expert';
   const {demand, questions, recommendations: r, drafts, social} = board;
-  const stages: {title: string; value: string; detail: ReactNode; to: string; link: string}[] = [
-    {title: '① 脱敏需求线索', value: `${demand.recordCount} 条提及`, detail: `${demand.roleCount}/4 类买家角色 · ${demand.groupCount} 组画像`, to: planning+'?tab=profiles', link: '管理画像'},
-    {title: '② GEO 买家问题地图', value: `${questions.activeQuestions} 题启用`, detail: <>已绑旧页 {questions.boundExistingUrlCount} · <span className={questions.geoGapCount ? 'text-hot' : ''}>空白 GEO 缺口 {questions.geoGapCount}</span></>, to: planning+'?tab=questions', link: '问题地图'},
-    {title: '③ 周度选题推荐卡', value: `待处理 ${r.pendingCount}/${r.weeklyLimit ?? '未设(5–15)'}`, detail: `旧页升级机会 ${r.updateOpportunityCount}（完成 ${r.updatesCompletedCount}） · 采纳率 ${r.adoptionRate === null ? 'UNKNOWN' : Math.round(r.adoptionRate*100)+'%'}`, to: planning+'?tab=recommendations', link: '处理选题'},
-    {title: '④ 英文采编稿', value: `${drafts.approvedCount} 篇已批准`, detail: `待编 ${drafts.draftCount} · 待审 ${drafts.inReviewCount} · WP 影子草稿 ${drafts.wordpressShadowDeliveredCount}`, to: '/admin/studio?tab=drafts', link: '审稿台'},
-    {title: '⑤ 海外社媒派生', value: `${social.totalCount} 条帖文`, detail: `LinkedIn ${social.linkedinCount} · Facebook ${social.facebookCount} · 已批 ${social.approvedCount}`, to: '/admin/studio/social', link: '社媒台'},
+  const stages: {title: string; value: string; detail: ReactNode; to: string}[] = [
+    {title: '脱敏需求线索', value: `${demand.recordCount} 条提及`, detail: `${demand.roleCount}/4 类买家角色 · ${demand.groupCount} 组画像`, to: planning+'?tab=profiles'},
+    {title: 'GEO 买家问题地图', value: `${questions.activeQuestions} 题启用`, detail: <>已绑旧页 {questions.boundExistingUrlCount} · <span className={questions.geoGapCount ? 'text-hot' : ''}>空白 GEO 缺口 {questions.geoGapCount}</span></>, to: planning+'?tab=questions'},
+    {title: '周度选题推荐卡', value: `待处理 ${r.pendingCount}/${r.weeklyLimit ?? '未设(5–15)'}`, detail: `旧页升级机会 ${r.updateOpportunityCount}（完成 ${r.updatesCompletedCount}） · 采纳率 ${r.adoptionRate === null ? 'UNKNOWN' : Math.round(r.adoptionRate*100)+'%'}`, to: planning+'?tab=recommendations'},
+    {title: '英文采编稿', value: `${drafts.approvedCount} 篇已批准`, detail: `待编 ${drafts.draftCount} · 待审 ${drafts.inReviewCount} · WP 影子草稿 ${drafts.wordpressShadowDeliveredCount}`, to: '/admin/studio?tab=drafts'},
+    {title: '海外社媒派生', value: `${social.totalCount} 条帖文`, detail: `LinkedIn ${social.linkedinCount} · Facebook ${social.facebookCount} · 已批 ${social.approvedCount}`, to: '/admin/studio/social'},
   ];
-  return <section aria-label="采编增长漏斗" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-    {stages.map(s => <div key={s.title} className="flex flex-col rounded-panel bg-surface px-4 py-3.5 ring-1 ring-line">
-      <h2 className="text-sm font-medium">{s.title}</h2>
-      <p className="num my-2 text-[20px] font-semibold text-ink">{s.value}</p>
-      <p className="grow text-xs leading-5 text-ink-3">{s.detail}</p>
-      <Link to={s.to} className={'mt-3 text-xs '+linkStyle}>{s.link} →</Link>
-    </div>)}
+  return <section aria-label="采编增长漏斗" className="seo-funnel">
+    {stages.map(s => <Link to={s.to} key={s.to}><h2>{s.title}</h2><strong>{s.value}</strong><ArrowUpRight aria-hidden="true"/>
+      {expert && <small>{s.detail}</small>}
+    </Link>)}
   </section>;
 }
 
-function Connectors({board, command}: {board: SeoGeoBoardResponse; command: Command}) {
+function Connectors({data, command}: {data: Extract<PageData, {view: 'ops'}>; command: Command}) {
   const [counts, setCounts] = useState<SeedCounts>();
-  const r = board.recommendations;
-  const dbOccupied = board.questions.totalQuestions > 0 || r.pendingCount + r.adoptedCount + r.rejectedCount + r.manualTotalCount > 0
-    || board.gscPanel.totalRows + board.semrushPanel.totalRows > 0;
   async function seed() {
     const result = await command.run<SeedCounts>('POST', endpoint+'/seed-baseline');
     if (result) setCounts(result);
@@ -68,14 +80,14 @@ function Connectors({board, command}: {board: SeoGeoBoardResponse; command: Comm
   return <section aria-label="数据连接与导入" className="rounded-panel bg-surface px-4 py-3 ring-1 ring-line">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <h2 className="text-sm font-semibold">数据连接与导入</h2>
-      {board.baselineSeedPresent
+      {data.baselineSeedPresent
         ? <Button size="sm" busy={command.busy} onClick={async () => {
           if (await command.run('POST', endpoint+'/withdraw-baseline', undefined, {success:'调研基线样本已撤回'})) setCounts(undefined);
         }}>撤回调研基线样本</Button>
-        : <Button tone="primary" size="sm" busy={command.busy} disabled={dbOccupied} onClick={seed}
-          title={dbOccupied ? '已有业务数据时禁用空库演练样本，请直接导入真实 CSV' : undefined}>载入 Chipshow 调研基线样本（空库演练）</Button>}
+        : <Button tone="primary" size="sm" busy={command.busy} disabled={data.occupied} onClick={seed}
+          title={data.occupied ? '已有业务数据时禁用空库演练样本，请直接导入真实 CSV' : undefined}>载入 Chipshow 调研基线样本（空库演练）</Button>}
     </div>
-    <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{board.connectors.map(c => <div key={c.id}>
+    <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{data.connectors.map(c => <div key={c.id}>
       <p className="mb-1 text-sm">{c.label}</p><Badge tone={c.state === 'pending_auth' ? 'warn' : 'info'}><span className="text-ink">{c.badgeText}</span></Badge>
       {(c.id === 'gsc_api' || c.id === 'semrush_csv') && <p className="mt-1 text-xs text-ink-3">CSV 已导入 {c.importedBatches} 批 · {c.importedRows} 条</p>}
     </div>)}</div>
@@ -85,8 +97,9 @@ function Connectors({board, command}: {board: SeoGeoBoardResponse; command: Comm
 
 function ImportDrawer({kind, batches, command}: {kind: SignalKind; batches: SearchBatch[]; command: Command}) {
   const [csv, setCsv] = useState('');
+  const expert = useOperatorMode() === 'expert';
   const name = kind === 'gsc' ? 'GSC' : 'Semrush';
-  return <details className={disclosure}><summary className="cursor-pointer font-medium">
+  return <details open={expert} className={disclosure}><summary className="cursor-pointer font-medium">
     导入 {name} {kind === 'gsc' ? '查询' : '竞争'}快照 CSV / 撤回批次（展开）</summary>
     <div className="mt-3 grid gap-2">
       <a href={imports+'/template/'+kind} download className={linkStyle}>下载 {name} CSV 模板</a>
@@ -116,14 +129,20 @@ function SignalActions({row, kind, command}: {row: SignalRow; kind: SignalKind; 
       {label: 'promote-'+row.id, success: '买家问题已就绪', revalidate: !goToPitch});
     if (result && goToPitch) navigate(pitch(result.question_id));
   }
-  return <div className="flex min-w-32 flex-col items-start gap-1.5">
-    {row.matchedQuestionId ? <Link className={linkStyle} to={planning+'?tab=questions'}>已入问题地图 ✓</Link>
-      : <Button size="sm" disabled={command.busy} onClick={() => promote(false)}>转入买家问题地图</Button>}
-    {row.matchedRecommendationId ? <Link className={linkStyle} to={planning+'#recommendation-'+row.matchedRecommendationId}>查看选题卡 →</Link>
-      : <Button size="sm" disabled={command.busy} onClick={() => command.run('POST', endpoint+'/create-upgrade-card', {signal_id:row.id},
-          {label:'card-'+row.id,success:'选题卡已就绪'})}>{kind === 'gsc' && row.ownership === 'own' ? '发起旧页升级选题卡' : '发起选题卡'}</Button>}
-    {row.matchedQuestionId ? <ButtonLink size="sm" to={pitch(row.matchedQuestionId)}>去命题备料</ButtonLink>
-      : <Button size="sm" disabled={command.busy} onClick={() => promote(true)}>去命题备料</Button>}
+  const upgrade = kind === 'gsc' && row.ownership === 'own';
+  const expert = useOperatorMode() === 'expert';
+  return <div className="min-w-28 space-y-1.5">
+    {row.matchedRecommendationId ? <ButtonLink size="sm" to={planning+'#recommendation-'+row.matchedRecommendationId}>查看选题卡 →</ButtonLink>
+      : <Button tone="primary" size="sm" disabled={command.busy} onClick={() => command.run('POST', endpoint+'/create-upgrade-card', {signal_id:row.id},
+          {label:'card-'+row.id,success:'选题卡已就绪'})}>{upgrade ? '发起旧页升级' : '转成选题'}</Button>}
+    <details className="operator-disclosure" open={expert}><summary>其他采编动作</summary>
+      <div className="mt-2 grid justify-items-start gap-2">
+        {row.matchedQuestionId ? <Link className={linkStyle} to={planning+'?tab=questions'}>已入问题地图 ✓</Link>
+          : <Button size="sm" disabled={command.busy} onClick={() => promote(false)}>转入买家问题地图</Button>}
+        {row.matchedQuestionId ? <ButtonLink size="sm" to={pitch(row.matchedQuestionId)}>去命题备料</ButtonLink>
+          : <Button size="sm" disabled={command.busy} onClick={() => promote(true)}>去命题备料</Button>}
+      </div>
+    </details>
   </div>;
 }
 function PageCell({row, gap}: {row: SignalRow; gap?: boolean}) {
@@ -138,7 +157,7 @@ const opportunityLabels = {striking_distance:'冲刺进前3机会', low_ctr:'高
 function GscPanel({panel, command, laneNames}: {panel: SeoGeoBoardResponse['gscPanel']; command: Command; laneNames: Record<string,string>}) {
   const [filter, setFilter] = useState('全部');
   const rows = panel.rows.filter(r => filter === '全部' || (filter === '高展示低点击' ? r.lowCtrHighImpression : r.opportunityKind === 'striking_distance'));
-  return <Card title="GSC 实测冲刺词雷达（Striking Distance #4–#20 & 低点击高展示页）" right={<Badge tone="ok"><span className="text-ok-ink">GSC 实测查询 · 独立口径</span></Badge>}>
+  return <Card title="GSC 实测冲刺词" right={<Badge tone="ok"><span className="text-ok-ink">GSC 实测查询 · 独立口径</span></Badge>}>
     <p className="text-sm leading-6">实测词条 {panel.totalRows} · 冲刺前3机会 (#4–#20) {panel.strikingDistanceCount} · 高展示低点击 {panel.lowCtrHighImpressionCount} · 最新数据期 {panel.latestPeriod ?? 'UNKNOWN'}</p>
     <div className="my-3 flex flex-wrap gap-2">{['全部','冲刺前3 (#4–#20)','高展示低点击'].map(f =>
       <Filter key={f} active={f === filter} onClick={() => setFilter(f)}>{f}</Filter>)}</div>
@@ -151,13 +170,13 @@ function GscPanel({panel, command, laneNames}: {panel: SeoGeoBoardResponse['gscP
       {key:'period',label:'数据期',render:r => r.period ?? 'UNKNOWN'},
       {key:'actions',label:'采编操作',render:r => <SignalActions row={r} kind="gsc" command={command}/>},
     ]}/>
-    <ImportDrawer kind="gsc" batches={panel.batches} command={command}/>
+    {!panel.totalRows && <Link className={'inline-block text-sm '+linkStyle} to="?view=ops">去导入最新 GSC/Semrush CSV →</Link>}
   </Card>;
 }
 
 function SemrushPanel({panel, command, laneNames}: {panel: SeoGeoBoardResponse['semrushPanel']; command: Command; laneNames: Record<string,string>}) {
   const [lane, setLane] = useState<StrategicLaneKey | null>(null);
-  return <Card title="Semrush 竞争缺口与四大战略赛道矩阵（估算独立展示）" right={<Badge tone="warn"><span className="whitespace-normal text-amber-ink">Semrush 地区快照估算 · 严禁与 GSC 实测相加</span></Badge>}>
+  return <Card title="Semrush 四赛道竞争缺口" right={<Badge tone="warn"><span className="whitespace-normal text-amber-ink">Semrush 地区快照 · 估算</span></Badge>}>
     <div className="mb-3 flex flex-wrap items-center gap-3 text-sm">
       <Filter active={lane === null} onClick={() => setLane(null)}>全部赛道</Filter>
       <p>快照词条 {panel.totalRows} · 竞争缺口 {panel.competitorGapCount} · 最新数据期 {panel.latestPeriod ?? 'UNKNOWN'}</p>
@@ -176,19 +195,19 @@ function SemrushPanel({panel, command, laneNames}: {panel: SeoGeoBoardResponse['
       {key:'period',label:'数据期',render:r => r.period ?? 'UNKNOWN'},
       {key:'actions',label:'采编操作',render:r => <SignalActions row={r} kind="semrush" command={command}/>},
     ]}/>
-    <ImportDrawer kind="semrush" batches={panel.batches} command={command}/>
   </Card>;
 }
 
 function Diagnostics({d}: {d: DraftAudit}) {
   const [feedback, setFeedback] = useState('');
+  const expert = useOperatorMode() === 'expert';
   return <div className="min-w-48">
     <p>{d.actionItems[0] ?? '五项预检均满分。'}</p>
     <Button size="sm" disabled={!d.schemaCopyable} onClick={async () => {
       try { await copyText(JSON.stringify(d.jsonLd, null, 2)); setFeedback('已复制 JSON-LD ✓'); }
       catch { setFeedback('复制失败，可展开并手动复制。'); }
     }}>复制 JSON-LD</Button> <span role="status" className="text-xs">{feedback}</span>
-    <details className={disclosure}><summary className="cursor-pointer">展开 JSON-LD 与逐项诊断</summary>
+    <details open={expert} className={disclosure}><summary className="cursor-pointer">展开 JSON-LD 与逐项诊断</summary>
       <p>首段 {d.leadWordCount} 个英文词</p>
       <ul className="list-inside list-disc">{d.actionItems.map(item => <li key={item}>{item}</li>)}</ul>
       {d.schemaCopyable ? <pre className="mt-2 max-w-prose whitespace-pre-wrap break-all">{JSON.stringify(d.jsonLd, null, 2)}</pre>
@@ -197,9 +216,9 @@ function Diagnostics({d}: {d: DraftAudit}) {
   </div>;
 }
 function AuditTable({rows, rubric}: {rows: DraftAudit[]; rubric: typeof SEO_GEO_RUBRIC}) {
-  return <Card title="英文稿 GEO 可引用度与技术 SEO 上线前预检（0–100 确定性评分 · 零模型调用）">
+  return <Card title="英文稿 GEO 可引用度与技术 SEO 预检" right={<Badge>0–100 分 · 确定性评分</Badge>} className="seo-audits">
     <DataTable rows={rows} rowKey={d => d.draftId} empty="暂无待预检的英文稿。" columns={[
-      {key:'draft',label:'英文稿与版本',render:d => <><strong>{d.titleEn}</strong><p>{d.titleZh}</p>
+      {key:'draft',label:'英文稿与版本',render:d => <><strong lang="en">{d.titleEn}</strong><p>{d.titleZh}</p>
         <Badge>{{draft:'待编辑',in_review:'待审稿',approved:'已批准'}[d.status]}</Badge> v{d.version} · <Time at={d.updatedAt}/>
         <Link className={'block '+linkStyle} to={'/admin/studio/drafts/'+encodeURIComponent(d.draftId)}>打开审稿台修复 →</Link></>},
       {key:'score',label:'总分',render:d => <Badge tone={d.total >= 80 ? 'ok' : d.total >= 60 ? 'warn' : 'bad'}><span className="text-ink">{d.total}/100</span></Badge>},
@@ -225,7 +244,7 @@ function ReceiptLedger({ledger}: {ledger: SeoGeoBoardResponse['receiptLedger']})
   const {allStudio, draftLinkedStudio, orphanStudio, nonStudioPipeline} = ledger;
   const summaries: [string,CostBucket][] = [['Studio 全量计费回执',allStudio],['已挂接稿件回执',draftLinkedStudio],
     ['Studio 孤儿回执（未入任何单稿账本）',orphanStudio],['非 Studio 共用流水线回执',nonStudioPipeline]];
-  return <Card title="全站计费回执对账与孤儿回执台账（Receipts 视角 · 含零稿件任务与共用密钥流水线）">
+  return <Card title="全站费用与孤儿回执台账">
     {allStudio.status === 'none' && <p className="mb-3 text-sm font-semibold text-amber-ink">系统内无计费调用 · 离线 Agent 费用未入本账本（待核实）</p>}
     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{summaries.map(([name,b]) =>
       <div key={name} className="min-w-0 rounded-card border border-line p-3"><h3 className="mb-2 text-sm font-semibold">{name}</h3><CostLines bucket={b}/>
@@ -243,17 +262,37 @@ function ReceiptLedger({ledger}: {ledger: SeoGeoBoardResponse['receiptLedger']})
   </Card>;
 }
 
-export default function SeoGeoBoard({loaderData: {board, rubric, laneNames}}: Route.ComponentProps) {
+const views = [
+  ['discover', '今天写什么'], ['preflight', '上线前把关'], ['ops', '导入数据与费用复盘'],
+] as const;
+
+export default function SeoGeoBoard({loaderData: data}: Route.ComponentProps) {
   const command = useAdminAction();
-  return <AdminPage title="SEO 与 GEO 增长作战台" subtitle="从脱敏询盘与搜索缺口，到英文稿 GEO 可引用度预检与全站回执对账；GSC 实测与 Semrush 估算物理隔离，零虚构实时同步。"
-    actions={<ButtonLink size="sm" to="/admin/workbench">返回工作台</ButtonLink>}>
+  return <AdminPage title="SEO 与 GEO 增长作战台" actions={<span className="seo-connector-status"><Cable aria-hidden="true"/>GSC / GA4 / Bing 实时接口：待鉴权 · 当前用 CSV 快照</span>}>
     <style>{darkPalette}</style>
-    <div className="seo-geo-board grid min-w-0 grid-cols-1 gap-5 text-ink">
-      <Funnel board={board}/><Connectors board={board} command={command}/>
-      <GscPanel panel={board.gscPanel} command={command} laneNames={laneNames}/><SemrushPanel panel={board.semrushPanel} command={command} laneNames={laneNames}/>
-      <AuditTable rows={board.draftAudits} rubric={rubric}/>
-      <GeoPersonaSsrCard board={board} command={command}/>
-      <ReceiptLedger ledger={board.receiptLedger}/>
+    <div className="seo-geo-board">
+      <WorkflowStepper active={data.view === 'preflight' ? 3 : 1}/>
+      <Funnel board={data.funnel}/>
+      <nav className="operator-tabs" aria-label="SEO 与 GEO 视图">{views.map(([view, label]) =>
+        <Link key={view} to={'?view='+view} aria-current={view === data.view ? 'page' : undefined} preventScrollReset>{label}</Link>)}</nav>
+      <div className="grid min-w-0 grid-cols-1 gap-4">
+        {data.view === 'discover' && <>
+          <GscPanel panel={data.gscPanel} command={command} laneNames={data.laneNames}/>
+          <SemrushPanel panel={data.semrushPanel} command={command} laneNames={data.laneNames}/>
+        </>}
+        {data.view === 'preflight' && <>
+          <AuditTable rows={data.draftAudits} rubric={data.rubric}/>
+          <GeoPersonaSsrCard board={data.personas} command={command}/>
+        </>}
+        {data.view === 'ops' && <>
+          <Connectors data={data} command={command}/>
+          <Card title="导入快照与撤回批次">
+            <ImportDrawer kind="gsc" batches={data.gscBatches} command={command}/>
+            <ImportDrawer kind="semrush" batches={data.semrushBatches} command={command}/>
+          </Card>
+          <ReceiptLedger ledger={data.receiptLedger}/>
+        </>}
+      </div>
     </div>
   </AdminPage>;
 }

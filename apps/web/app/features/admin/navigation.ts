@@ -20,6 +20,36 @@ export const workbenchNavigation: WorkbenchNavEntry[] = [
   { to: '/admin/studio?tab=drafts', label: '稿件', icon: 'drafts' },
 ];
 
+export const opportunityNavigation: WorkbenchNavEntry[] = [
+  { to: '/admin/studio/seo-geo', label: 'SEO/GEO 找机会', icon: 'search' },
+  { to: '/admin/studio/planning', label: '选题与旧页', icon: 'planning' },
+];
+
+export const editorialNavigation: WorkbenchNavEntry[] = [
+  { to: '/admin/studio/pitch', label: '买家问题', icon: 'guide' },
+  { to: '/admin/studio/social', label: '改写社媒稿', icon: 'social' },
+  { to: '/admin/studio?tab=tasks', label: '处理进度', icon: 'tasks' },
+  { to: '/admin/studio/published', label: '上线后抽查', icon: 'review' },
+];
+
+export const systemNavigation: { group: string; items: WorkbenchNavEntry[] }[] = [
+  { group: '采集与规则', items: [
+    { to: '/admin/sources', label: '信源配置', count: 'sources', icon: 'sources' },
+    { to: '/admin/studio?tab=sources', label: '信源采集台', icon: 'news' },
+    { to: '/admin/studio?tab=review', label: '审稿设置', icon: 'review' },
+    { to: '/admin/channels', label: '模型连接', icon: 'channels' },
+    { to: '/admin/settings', label: '工作台设置', icon: 'settings' },
+  ] },
+  { group: '诊断与审计', items: [
+    { to: '/admin/content', label: '内容诊断', icon: 'search' },
+    { to: '/admin/runs', label: '运行记录', count: 'runs', icon: 'activity' },
+    { to: '/admin/models', label: '模型与评测', icon: 'tasks' },
+    { to: '/admin/selectbench', label: '精选评测', icon: 'planning' },
+    { to: '/admin/audit', label: '审计记录', icon: 'drafts' },
+    { to: '/admin/feedback', label: '反馈', count: 'feedback', icon: 'guide' },
+  ] },
+];
+
 export const studioPageLabels: Record<string, { title: string; description: string }> = {
   materials: { title: '新闻材料', description: '选择原文，准备单篇稿件或一期短讯。' },
   drafts: { title: '稿件', description: '编辑、审稿与交付。' },

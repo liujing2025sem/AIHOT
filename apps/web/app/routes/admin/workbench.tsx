@@ -1,5 +1,7 @@
 import { Link } from 'react-router';
-import { BookOpenText, Files, Rss, Layers3, ArrowUpRight, ChevronDown, Sparkles } from 'lucide-react';
+import { BookOpenText, Files, Rss, Layers3, ArrowUpRight, Sparkles } from 'lucide-react';
+import { useOperatorMode } from '../../features/admin/operator-mode';
+import { WorkflowStepper } from '../../features/admin/workflow-stepper';
 import type { Route } from './+types/workbench';
 import { adminGet } from '../../lib/admin.server';
 import { AdminPage, Badge, ButtonLink, Time } from '../../features/admin/ui';
@@ -26,6 +28,7 @@ export async function loader({ request }: Route.LoaderArgs) {
 export const meta = () => [{ title: '工作台 · Chipshow Studio' }];
 
 export default function Workbench({ loaderData: data }: Route.ComponentProps) {
+  const expert = useOperatorMode() === 'expert';
   const drafts = [...data.drafts].sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at));
   const resume = drafts.find(draft => draft.status !== 'approved') ?? drafts[0];
   const savedPitch = data.pitches[0];
@@ -37,6 +40,7 @@ export default function Workbench({ loaderData: data }: Route.ComponentProps) {
       ? { title: '继续已保存的买家问题', hint: '打开原买家问题，查看已备好的资料和处理进度。', button: '继续买家问题', to: `/admin/studio/pitch?id=${encodeURIComponent(savedPitch.id)}` }
       : { title: '写下买家问题', hint: '写下问题，确认方向后生成英文稿。', button: '写下买家问题', to: '/admin/studio/pitch' };
   return <AdminPage title="工作台" actions={<ButtonLink size="sm" to="/admin/studio/seo-geo">SEO 与 GEO 增长作战台</ButtonLink>}>
+    <WorkflowStepper active={resume ? (approved ? 4 : 3) : savedPitch ? 2 : 1}/>
     {activeTasks.length > 0 && <p className="mb-4 text-sm"><Link to="/admin/studio?tab=tasks" className="inline-flex min-h-12 items-center gap-2 rounded-control font-medium text-accent focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent">查看 {activeTasks.length} 项未完成任务<ArrowUpRight className="size-4" aria-hidden="true" /></Link></p>}
     <section className="workbench-resume" aria-labelledby="resume-title">
       <div className="workbench-resume-document">
@@ -62,8 +66,8 @@ export default function Workbench({ loaderData: data }: Route.ComponentProps) {
       </section>
     </div>
 
-    <details className="workbench-tools">
-      <summary className="flex min-h-12 cursor-pointer items-center justify-between gap-3 rounded-control px-1 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent">更多工具<ChevronDown className="size-4" aria-hidden="true" /></summary>
+    <details className="workbench-tools operator-disclosure" open={expert}>
+      <summary>更多工具</summary>
       <div className="workbench-tool-grid mt-4">
         <Link to="/admin/studio?tab=materials"><Rss aria-hidden="true" /><span><strong>新闻材料</strong><span>选用原文、批量成稿或合成短讯</span></span></Link>
         <Link to="/admin/studio/planning"><BookOpenText aria-hidden="true" /><span><strong>选题与旧页升级</strong><span>需求线索、买家问题与已有页面机会</span></span></Link>

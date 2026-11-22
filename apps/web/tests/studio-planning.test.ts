@@ -149,6 +149,8 @@ test('manual editorial card uses the saved question version, binds dated evidenc
     await expect(manualCard.getByText('原文正文 ✓',{exact:true})).toBeVisible();
     await expect(manualCard.getByText('原日期：2025-05-15 · 素材版本：3',{exact:true})).toBeVisible();
     await expect(manualCard.getByText(/发现日期：|2026-11-03|旧：|→ 新：|变化：/)).toHaveCount(0);
+    await expect(manualCard.getByRole('button',{name:'否决',exact:true})).toBeHidden();
+    await manualCard.getByText('暂不写 / 否决',{exact:true}).click();
     await manualCard.getByRole('button',{name:'否决',exact:true}).click();await manualCard.getByRole('textbox',{name:'否决理由',exact:true}).fill('保留原文供参考，本次暂不采用。');await manualCard.getByRole('button',{name:'记录否决',exact:true}).click();
     await expect(page.getByText('人工选题：1 张 · 已采纳 0 · 已否决 1（不计入自动建议采纳率）',{exact:true})).toBeVisible();
     await page.getByRole('button',{name:'问题地图',exact:true}).click();await savedQuestion.getByRole('button',{name:'发起人工选题',exact:true}).click();
@@ -362,7 +364,7 @@ for (const width of [1440, 768, 390]) test(`operator sidebar has one current des
     for (const name of ['工作台', '新闻材料', '稿件']) await expect(nav.getByRole('link', { name, exact: true })).toBeVisible();
     await expect(nav.getByRole('link', { name: '新闻材料', exact: true })).toHaveAttribute('aria-current', 'page');
     await expect(page.locator('a[aria-current="page"]:visible')).toHaveCount(1);
-    await nav.getByRole('button', { name: '管理与工具' }).click();
+    await nav.getByRole('button', { name: '更多采编动作' }).click();
     await expect(nav.getByRole('link', { name: '买家问题', exact: true })).toHaveAttribute('href', '/admin/studio/pitch');
     await expect(nav.getByRole('link', { name: '上线后抽查', exact: true })).toHaveAttribute('href', '/admin/studio/published');
     if (width < 1024) {

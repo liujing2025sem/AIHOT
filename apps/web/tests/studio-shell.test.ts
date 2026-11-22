@@ -67,6 +67,20 @@ test('site sidebar and both Studio rails link to the SEO and GEO board in SSR', 
 before(async () => { web = await startWebServer(api); });
 after(() => web.stop());
 
+test('server-rendered navigation shows the current page on desktop and stays folded on mobile', async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ javaScriptEnabled: false, viewport: { width: 1280, height: 800 } });
+  await page.goto(web.origin + '/admin/studio');
+  const sidebar = page.getByRole('complementary', { name: '工作台导航', includeHidden: true });
+  const current = sidebar.getByRole('link', { name: '新闻材料', exact: true });
+  await expect(current).toBeVisible();
+  await expect(current).toHaveAttribute('aria-current', 'page');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(sidebar).toBeHidden();
+  await expect(page.getByRole('button', { name: '打开工作台导航' })).toBeVisible();
+});
+
 test('home resumes an English-only draft, a saved pitch and waiting database tasks', async t => {
   const original = homeDrafts;
   t.after(() => { homeDrafts = original; homeTasks = []; });
@@ -175,7 +189,7 @@ for (const width of [1440, 390, 320]) test(`candidate choices expose stored cont
     await expect(page.getByRole('button', { name: '补齐所选正文 / 日期', exact: true })).toBeEnabled();
     await screenshot('needs-body');
     if (width === 320) {
-      // The final source action must clear the fixed selection bar at the end of the page.
+      // The final source action must clear the selection bar at the end of the page.
       const lastSource = material('source-missing').getByRole('link', { name: '查看原文', exact: true });
       await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
       await expect.poll(async () => {

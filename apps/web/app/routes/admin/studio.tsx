@@ -247,7 +247,7 @@ export default function Studio({ loaderData: data }: Route.ComponentProps) {
         <Button type="submit">筛选</Button>
       </Form>
       <p className="mb-3 text-sm leading-6 text-ink-3">先看已有分类和选题理由，再选材料。选中后可逐条成稿，或合成一期短讯。</p>
-      <div className={'grid gap-4 xl:grid-cols-2 ' + (selected.length ? 'pb-40' : '')}>
+      <div className={'grid gap-4 xl:grid-cols-2 ' + (selected.length ? 'sm:pb-40' : '')}>
         {data.rows.map(a => {
           const checked = selected.some(item => item.id === a.id);
           return <article key={a.id} className={'group min-w-0 rounded-panel border bg-surface p-5 ' + (checked ? 'border-accent' : 'border-line')}>
@@ -268,7 +268,7 @@ export default function Studio({ loaderData: data }: Route.ComponentProps) {
       </div>
       {!data.rows.length && <section className="rounded-panel border border-dashed border-line-strong bg-surface px-6 py-12 text-center"><Newspaper className="mx-auto mb-3 size-8 text-ink-4" aria-hidden="true"/><h2 className="text-base font-semibold text-ink">{sp.get('q') || sp.get('source') || sp.get('quality') ? '这个筛选下还没有材料' : '从第一条行业信息开始'}</h2><p className="mx-auto mt-2 max-w-lg text-sm leading-6 text-ink-3">更换筛选条件、查看信源，或直接写下买家问题。</p><div className="mt-5 flex flex-wrap justify-center gap-3"><ButtonLink to="/admin/studio?tab=sources">信源与采集</ButtonLink></div></section>}
       <div className="mt-5 flex flex-wrap justify-between gap-3 text-xs text-ink-3"><span>共 {data.total} 条 · 第 {data.page} 页</span><span className="flex gap-4">{data.page > 1 && <Link to={'?' + new URLSearchParams({...Object.fromEntries(sp), page: String(data.page - 1)})}>上一页</Link>}{data.page * 30 < data.total && <Link to={'?' + new URLSearchParams({...Object.fromEntries(sp), page: String(data.page + 1)})}>下一页</Link>}</span></div>
-      {selected.length > 0 && <section role="region" aria-label="已选素材操作" className="fixed inset-x-3 bottom-3 z-40 rounded-panel border border-line-strong bg-surface p-4 shadow-[0_8px_32px_rgba(0,0,0,0.12)] sm:inset-x-6 lg:left-[calc(var(--studio-sidebar-width)+2rem)] lg:right-8">
+      {selected.length > 0 && <section role="region" aria-label="已选素材操作" className="sticky bottom-3 z-40 -mx-1 mt-3 rounded-panel border border-line-strong bg-surface p-4 shadow-[0_8px_32px_rgba(0,0,0,0.12)] sm:fixed sm:inset-x-6 sm:m-0 lg:left-[calc(var(--studio-sidebar-width)+2rem)] lg:right-8">
         <div className="flex flex-wrap items-center gap-3">
           <div className="min-w-0 flex-1 basis-full sm:basis-0"><p className="text-sm font-semibold text-ink">已选 {selected.length} 条 <span className="ml-1 text-xs font-normal text-ink-4">/ 12</span></p><p className="mt-1 text-xs leading-5 text-ink-3" role="status" aria-live="polite">{binding ? '将材料补回原任务。' : currentInspection ? `初步识别 ${currentInspection.counts.independent_events} 个事件，其中 ${currentInspection.counts.eligible_independent_events} 个可用于短讯。${isBriefSelection && currentInspection.can_compose ? '可以合成 1 篇待审稿。' : currentInspection.counts.additional_events_needed ? `还差 ${currentInspection.counts.additional_events_needed} 个可用独立事件。` : '请处理下方选材问题。'}` : isBriefSelection ? inspectionError || '正在核对独立事件与来源…' : `可逐条成稿；再选 ${5-selected.length} 条可尝试合成一期短讯。`}</p></div>
           <Button tone="ghost" size="sm" disabled={busy} aria-label="清空选择" onClick={() => setSelected([])}><X className="size-4" aria-hidden="true"/>清空</Button>
