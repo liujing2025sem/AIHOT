@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router';
 import type { Route } from './+types/studio-planning';
 import { useOperatorMode } from '../../features/admin/operator-mode';
 import { WorkflowStepper } from '../../features/admin/workflow-stepper';
+import { CommercialKnowledgePanel } from '../../features/admin/geo-persona-ssr-card';
 import { adminGet } from '../../lib/admin.server';
 import { useAdminAction } from '../../features/admin/action';
 import { AdminPage, Card, Button, ButtonLink, Badge, Time } from '../../features/admin/ui';
@@ -149,6 +150,7 @@ function PlanningEditor({data}:{data:Data}){
     <div className="operator-tabs" role="group" aria-label="选题视图">{[['recommendations','推荐选题'],['questions','问题地图'],['profiles','客户画像'],['search','搜索信号'],['batches','导入批次']].map(([id,label])=>
       <button type="button" aria-pressed={tab===id} key={id} onClick={()=>setSp({tab:id})}>{label}</button>)}</div>
     {localError&&<p role="alert" className="mb-4 text-sm text-hot">{localError}</p>}
+    {(tab==='recommendations' || tab==='questions') && <CommercialKnowledgePanel/>}
     {tab==='recommendations'&&<>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
         <p>待处理 {data.recommendations.pendingCount??readyCards.length}/{data.recommendations.weeklyLimit??'未设'} · 自动建议采纳率 {data.recommendations.metrics.adoptionRate===null?'未知':`${Math.round(data.recommendations.metrics.adoptionRate*100)}%`}</p>

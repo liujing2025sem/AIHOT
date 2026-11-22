@@ -8,7 +8,7 @@ import {
 } from '@aihot/contracts/studio-seo-geo';
 import { useOperatorMode } from '../../features/admin/operator-mode';
 import { WorkflowStepper } from '../../features/admin/workflow-stepper';
-import { BuyerPersonaPreflightCard } from '../../features/admin/geo-persona-ssr-card';
+import { BuyerPersonaPreflightCard, CommercialKnowledgePanel } from '../../features/admin/geo-persona-ssr-card';
 import type { Route } from './+types/studio-seo-geo';
 import { adminGet } from '../../lib/admin.server';
 import { copyText } from '../../lib/clipboard';
@@ -285,6 +285,7 @@ export default function SeoGeoBoard({loaderData: data}: Route.ComponentProps) {
         <Link key={view} to={'?view='+view} aria-current={view === data.view ? 'page' : undefined} preventScrollReset>{label}</Link>)}</nav>
       <div className="grid min-w-0 grid-cols-1 gap-4">
         {data.view === 'discover' && <>
+          <CommercialKnowledgePanel/>
           <GscPanel panel={data.gscPanel} command={command} laneNames={data.laneNames}/>
           <SemrushPanel panel={data.semrushPanel} command={command} laneNames={data.laneNames}/>
         </>}

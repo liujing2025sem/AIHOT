@@ -1,8 +1,13 @@
 import assert from 'node:assert/strict';
+import { mkdtemp, rm, unlink } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import nodePath from 'node:path';
 import { test } from 'node:test';
 import { chromium, expect } from '@playwright/test';
 import { CHIPSHOW_DEFAULT_GEO_PERSONAS, recordPersonaPreflightCommand, saveGeoPersonasCommand, CHIPSHOW_STRATEGIC_LANES, evaluateSeoGeoReadiness, summarizeGlobalStudioReceipts, type GscRow, type SeoGeoBoardResponse } from '@aihot/contracts/studio-seo-geo';
-import { fakeApi, startWebServer, visit } from './web-server.ts';
+import { commercialKbQuery } from '@aihot/contracts/studio-seo-geo';
+import { createCommercialKbReader } from '../../api/src/routes/admin-studio-seo-geo.ts';
+import { fakeApi, startWebServer, visit, writeCommercialKbFixture } from './web-server.ts';
 
 async function launchBrowser() {
   try { return await chromium.launch(); }
@@ -34,6 +39,97 @@ function fixture(): SeoGeoBoardResponse {
     draftAudits:[{...draft,...evaluateSeoGeoReadiness(draft)}],receiptLedger:ledger,
   };
 }
+test('commercial knowledge opens on demand across editorial pages and copies only the edited manual card', async t => {
+  const root = await mkdtemp(nodePath.join(tmpdir(), 'commercial-ui-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const read = createCommercialKbReader(root), requests: string[] = [], writes: string[] = [];
+  const board = fixture();
+  const api = fakeApi(async (url, _res, req) => {
+    if (url.pathname.startsWith('/api/admin/') && req.method !== 'GET' && req.method !== 'HEAD') writes.push(url.pathname);
+    if (url.pathname === '/api/admin/me') return {name:'Operator',csrf:'fixture',dev:false};
+    if (url.pathname === base) return { ...board, view: url.searchParams.get('view') };
+    if (url.pathname === base + '/commercial-kb') {
+      requests.push(req.method!);
+      return read(commercialKbQuery.parse(Object.fromEntries(url.searchParams)));
+    }
+    if (url.pathname.endsWith('/questions')) return { rows: [], options: { roles: [], dimensions: [], sources: [] } };
+    if (url.pathname.endsWith('/recommendations')) return { rows: [], metrics: { adoptionRate:null, reasons:[] } };
+    if (url.pathname.startsWith('/api/admin/studio/')) return { rows: [] };
+  });
+  const web = await startWebServer(api);
+  t.after(web.stop);
+  const manifest = await writeCommercialKbFixture(root);
+  for (const route of [path, '/admin/studio/planning', '/admin/studio/planning?tab=questions', '/admin/studio/pitch']) {
+    const res = await fetch(web.origin + route);
+    assert.equal(res.status, 200);
+    const html = await res.text();
+    assert.match(html, /商业知识库/);
+    assert.doesNotMatch(html, /unprojected-fixture|internal\/table|Measure the indoor|INQ-1|abc123/);
+  }
+  for (const route of ['/about', path + '?view=preflight']) {
+    const res = await fetch(web.origin + route);
+    assert.equal(res.status, 200);
+    assert.doesNotMatch(await res.text(), /商业知识库|INQ-1|internal\/table|Measure the indoor/);
+  }
+  assert.deepEqual(requests, []);
+  const browser = await launchBrowser();
+  t.after(() => browser.close());
+  const context = await browser.newContext({viewport:{width:390,height:844}, permissions:['clipboard-read','clipboard-write']});
+  const page = await context.newPage();
+  await visit(page, web.origin + path);
+  assert.deepEqual(requests, []);
+  const panel = page.locator('details').filter({has:page.getByText('商业知识库',{exact:true})});
+  await page.getByText('商业知识库',{exact:true}).click();
+  await expect(panel.getByText(/竞对 2 条 · 本轮已核 1 · 其余候选 1/)).toBeVisible();
+  const search = panel.getByRole('textbox',{name:'记录编号、配置编号或中英文名称'});
+  await search.fill('CFG-12 bracket');
+  await panel.getByRole('button',{name:'查询',exact:true}).click();
+  await expect(panel.getByRole('article').first()).toContainText('R-200');
+  await panel.getByLabel('检索范围').selectOption('competitor');
+  await search.fill('rival 检修');
+  await panel.getByRole('button',{name:'查询',exact:true}).click();
+  await expect(panel.getByRole('article')).toHaveCount(2);
+  await expect(panel.getByRole('article').last()).toContainText('历史存档');
+  await search.fill('');
+  await panel.getByLabel('检索范围').selectOption('source');
+  await expect(panel.getByRole('article').last()).toContainText('本轮未核实');
+  await panel.getByRole('button',{name:'首次询盘回复包'}).click();
+  await panel.getByLabel('选择卡片').selectOption('INQ-2');
+  await expect(panel.getByLabel('首次询盘回复正文')).toHaveValue('Which voltage is available?');
+  await panel.getByLabel('选择卡片').selectOption('INQ-1');
+  const reply = panel.getByLabel('首次询盘回复正文');
+  await expect(reply).toHaveValue('Please share the mounting dimensions.');
+  await panel.getByText(/查看原依据/).click();
+  await expect(panel.getByRole('link',{name:'来源文档'})).toHaveAttribute('href','https://evidence.example.test/internal/table#row4');
+  await expect(panel.getByRole('link',{name:'Bracket drawing'})).toHaveAttribute('href','https://files.example.test/drawing.pdf');
+  await expect(panel.getByText(/确认安装尺寸后发送图纸/)).toBeVisible();
+  await reply.fill('Please send the revised drawing.');
+  await panel.getByRole('button',{name:'复制回复正文'}).click();
+  await expect(panel.getByText('已复制当前正文')).toBeVisible();
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'Please send the revised drawing.');
+  await panel.getByRole('button',{name:'旧页替换稿'}).click();
+  await panel.getByLabel('选择卡片').selectOption('PAGE-1');
+  await expect(panel.getByRole('link',{name:'https://owned.example.test/guide'})).toBeVisible();
+  for (const line of ['Installation / paragraph 3','Every layout needs the same clearance.','原句遗漏安装条件'])
+    await expect(panel.getByText(line,{exact:true})).toBeVisible();
+  await panel.getByLabel('英文替换段落（人工采用）').fill('Use the clearance on your approved drawing.');
+  await panel.getByRole('button',{name:'复制替换段落'}).click();
+  await expect(panel.getByText('已复制当前正文')).toBeVisible();
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'Use the clearance on your approved drawing.');
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await unlink(nodePath.join(root, manifest.cardFile));
+  await panel.getByRole('button',{name:'查询',exact:true}).click();
+  await expect(panel.getByText(/资料包不完整/)).toBeVisible();
+  await expect(panel.getByRole('button',{name:'复制替换段落'})).toHaveCount(0);
+  await unlink(nodePath.join(root, 'manifest.json'));
+  await visit(page, web.origin + '/admin/studio/planning');
+  await page.getByText('商业知识库',{exact:true}).click();
+  await expect(page.getByText('本机尚未安装商业知识库资料包。')).toBeVisible();
+  await expect(page.getByRole('button',{name:'整理今日建议'})).toBeVisible();
+  assert.ok(requests.length > 0 && requests.every(method => method === 'GET'));
+  assert.deepEqual(writes, []);
+});
+
 for (const viewport of [{width:1440,height:900},{width:390,height:844}]) test('operator actions and snapshot boundaries at '+viewport.width, async () => {
   const board = fixture(), writes: {method:string;path:string;input:unknown}[] = [];
   const gsc: GscRow = {id:'gsc-1',query:'service clearance',page:'https://www.chipshow.com/service/',position:4.2,period:null,

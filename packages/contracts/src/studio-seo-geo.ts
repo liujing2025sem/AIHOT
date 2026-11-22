@@ -23,7 +23,7 @@ export function classifyChipshowLane(text: string): StrategicLaneKey {
   return 'component_selection';
 }
 
-function httpUrl(value: string) {
+export function httpUrl(value: string) {
   const url = URL.parse(value);
   return url && /^https?:\/\//i.test(value) && !url.username && !url.password ? url : null;
 }
@@ -267,3 +267,32 @@ export type ScopedSeoGeoBoard = BoardFunnel & (
 );
 export type SeedCounts = { inquiry: number; gsc: number; semrush: number; questions: number; recommendations: number; reused: number };
 export type WithdrawSeedCounts = { batches: number; questions: number; recommendations: number; settings: number };
+
+export const commercialKbQuery = z.object({
+  scope: z.enum(['all', 'fact', 'competitor', 'source', 'reply', 'replacement']).default('all'),
+  q: z.string().trim().max(200).default(''),
+  page: z.coerce.number().int().positive().default(1),
+  cardId: z.string().min(1).max(200).optional(),
+}).strict();
+export type CommercialKbQuery = z.infer<typeof commercialKbQuery>;
+export const COMMERCIAL_KB_PAGE_SIZE = 12;
+export type KnowledgeLink = { label: string; url: string };
+export type KnowledgeEvidence = {
+  id: string; title: string; excerpt: string; status: string; locator: string; links: KnowledgeLink[];
+} & (
+  | { kind: 'fact'; cfgId: string; item: string; recordType: string; family: string; requestedFamily: string;
+      scope: string; permission: string; commercialCopy: string }
+  | { kind: 'competitor' | 'source'; organization: string; topic: string; summary: string; accessedAt: string; observation: string }
+);
+export type KnowledgeCardSummary = { id: string; kind: 'reply' | 'replacement'; title: string; topic: string };
+export type KnowledgeCard = KnowledgeCardSummary & {
+  body: string; copyIssue: string; attachments: KnowledgeLink[]; attachmentCount: number; nextStep: string;
+  referenceCount: number;
+  references: { id: string; evidence: KnowledgeEvidence | null }[];
+  sourceUrl: string; location: string; originalText: string; reason: string;
+};
+export type CommercialKbResult = { state: 'missing' | 'invalid' } | {
+  state: 'ready'; release: string; asOf: string;
+  counts: Record<KnowledgeEvidence['kind'], { total: number; verified: number; archiveOnly: number; unavailable: number }>;
+  total: number; rows: KnowledgeEvidence[]; cards: KnowledgeCardSummary[]; card: KnowledgeCard | null;
+};

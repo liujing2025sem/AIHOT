@@ -1,8 +1,131 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { mkdtemp, readFile, rm, symlink, unlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
+import Fastify from 'fastify';
+import { config } from '@aihot/backend/config';
+import { commercialKbQuery, COMMERCIAL_KB_PAGE_SIZE, type CommercialKbResult } from '@aihot/contracts/studio-seo-geo';
+import { createCommercialKbReader, registerAdminStudioSeoGeo } from '../apps/api/src/routes/admin-studio-seo-geo.ts';
+import { writeCommercialKbFixture } from '../apps/web/tests/web-server.ts';
 import { CHIPSHOW_DEFAULT_GEO_PERSONAS, evaluatePersonaSsrIntent, geoPersonaSchema, recordPersonaPreflightCommand, classifyChipshowLane, chipshowPageOwnership, evaluateSeoGeoReadiness, formatMicros, parseMicros,
   summarizeGlobalStudioReceipts, type GlobalReceiptAttemptInput, type GlobalReceiptLinks, type SeoGeoDraftAuditInput } from '@aihot/contracts/studio-seo-geo';
+
+test('commercial knowledge uses the guarded GET, searches all installed rows and projects only the selected evidence or card', async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'commercial-search-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await writeCommercialKbFixture(root);
+  const app = Fastify();
+  t.after(() => app.close());
+  const reader = createCommercialKbReader(root);
+  let reads = 0;
+  registerAdminStudioSeoGeo(app, query => { reads++; return reader(query); });
+  const url = '/api/admin/studio/seo-geo/commercial-kb';
+  const admin = config.devAdmin;
+  t.after(() => { config.devAdmin = admin; });
+  config.devAdmin = null;
+  assert.equal((await app.inject(url)).statusCode, 401);
+  assert.equal(reads, 0);
+  config.devAdmin = { displayName: 'Synthetic operator' };
+  for (const query of ['?root=other', '?scope=bogus', '?page=0', '?q=' + 'x'.repeat(201)]) {
+    assert.equal((await app.inject(url + query)).statusCode, 400);
+  }
+  assert.equal((await app.inject({ method: 'POST', url })).statusCode, 404);
+  async function get(query: Record<string, string> = {}) {
+    const res = await app.inject(url + '?' + new URLSearchParams(query));
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.headers['cache-control'], 'no-store');
+    assert.doesNotMatch(res.body, /unprojected-fixture-secret|private_column_|file:\/\/|user:password|javascript:/);
+    const result = res.json<CommercialKbResult>();
+    assert.ok(result.state === 'ready');
+    return result;
+  }
+  const all = await get();
+  assert.equal(all.release, 'R16');
+  assert.equal(all.asOf, '2026-11-18');
+  assert.deepEqual(all.counts.competitor, { total: 2, verified: 1, archiveOnly: 1, unavailable: 0 });
+  assert.deepEqual(all.counts.source, { total: 2, verified: 1, archiveOnly: 0, unavailable: 1 });
+  assert.equal(all.counts.fact.total, 15);
+  assert.equal(all.counts.fact.verified, 1);
+  assert.equal(all.rows.length, COMMERCIAL_KB_PAGE_SIZE);
+  assert.deepEqual(all.rows, (await get()).rows);
+  assert.equal(new Set([...all.rows, ...(await get({page: '2'})).rows].map(r => r.id)).size, all.total);
+  const exact = await get({ q: 'ｃｆｇ-１２' });
+  assert.deepEqual(exact.rows.map(r => r.id), ['R-200', 'A-1']);
+  assert.deepEqual((await get({q: '样机甲  BRACKET  cfg-12'})).rows, exact.rows);
+  assert.deepEqual((await get({q: 'r-200'})).rows.map(r => r.id), ['R-200', 'B-0']);
+  assert.equal((await get({q: 'Fixture absent'})).total, 0);
+  assert.equal((await get({q: 'unprojected-fixture-secret'})).total, 0);
+  const first = exact.rows[0];
+  assert.ok(first.kind === 'fact');
+  assert.deepEqual([first.cfgId, first.status, first.permission, first.scope, first.locator],
+    ['CFG-12', 'candidate', '仅供项目核对', 'Indoor frame only', 'Table 2, row 4']);
+  assert.equal(first.commercialCopy, 'Check the mounting drawing.');
+  assert.deepEqual(first.links.map(l => l.url), ['https://evidence.example.test/internal/table#row4']);
+  assert.deepEqual(exact.rows[1].links.map(l => l.url), ['https://evidence.example.test/internal/table#row4', 'https://evidence.example.test/second.pdf']);
+  assert.deepEqual((await get({scope:'competitor', q:'rival 检修'})).rows.map(r => [r.id, r.status]),
+    [['C-1', 'verified'], ['C-2', 'archive_only']]);
+  assert.deepEqual((await get({scope:'source', q:'institute S-2'})).rows.map(r => [r.status, r.links]), [['unavailable', []]]);
+  assert.deepEqual((await get({scope:'source', q:'S-1'})).rows[0].links.map(l => l.url),
+    ['https://institute.example.test/handbook', 'https://institute.example.test/handbook#details']);
+  assert.equal((await get({scope:'fact', q:'Rival Fixture'})).total, 0);
+  const choices = await get({scope:'reply'});
+  assert.equal(choices.cards.length, 3);
+  assert.equal(choices.card, null);
+  assert.doesNotMatch(JSON.stringify(choices), /Please share|evidence\.example|mounting dimensions/);
+  const reply = (await get({scope:'reply', cardId:'INQ-1'})).card!;
+  assert.deepEqual(reply.references.map(r => r.evidence?.kind), ['fact', 'competitor']);
+  assert.equal(reply.body, 'Please share the mounting dimensions.');
+  assert.equal(reply.attachments.length, 1);
+  assert.ok(reply.nextStep);
+  const internal = (await get({scope:'reply', cardId:'INQ-3'})).card!;
+  assert.equal(internal.body, '');
+  assert.match(internal.copyIssue, /竞对/);
+  const replacement = (await get({scope:'replacement', q:'Service', cardId:'PAGE-1'})).card!;
+  assert.deepEqual([replacement.sourceUrl, replacement.location, replacement.originalText, replacement.reason],
+    ['https://owned.example.test/guide', 'Installation / paragraph 3', 'Every layout needs the same clearance.', '原句遗漏安装条件']);
+  assert.deepEqual(replacement.references.map(r => [r.id, r.evidence?.id]), [['CFG-12','R-200'], ['S-1','S-1'], ['missing-id',undefined]]);
+  assert.equal((await get({scope:'replacement', cardId:'INQ-1'})).card, null);
+});
+
+test('a new manifest replaces cached knowledge and missing or invalid snapshots never serve previous results', async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'commercial-release-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const reader = createCommercialKbReader(root);
+  const read = () => reader(commercialKbQuery.parse({ q: 'R-200' }));
+  assert.deepEqual(await read(), {state:'missing'});
+  const manifest = await writeCommercialKbFixture(root);
+  const original = await read();
+  assert.ok(original.state === 'ready' && original.rows[0].excerpt.includes('indoor'));
+  const updated = await writeCommercialKbFixture(root, 'def456', 'A changed snapshot under the same release.');
+  const next = await read();
+  assert.ok(next.state === 'ready' && next.rows[0].excerpt.startsWith('A changed'));
+  await unlink(path.join(root, updated.cardFile));
+  assert.deepEqual(await read(), {state:'invalid'});
+  const manifestPath = path.join(root, 'manifest.json');
+  for (const change of [{ recordCount: 1 }, { externalCount: 0 }, { schemaVersion: 2 },
+    { cardFile: '../elsewhere.json' }, { batchFiles: ['snapshots/abc123/../elsewhere.jsonl'] }]) {
+    await writeFile(manifestPath, JSON.stringify({ ...manifest, ...change }));
+    assert.deepEqual(await read(), {state:'invalid'});
+  }
+  // A directory link in an otherwise valid manifest may not lead outside this package.
+  const other = await mkdtemp(path.join(tmpdir(), 'commercial-other-'));
+  t.after(() => rm(other, { recursive: true, force: true }));
+  await writeFile(path.join(other, 'cards.json'), '[]');
+  await symlink(other, path.join(root, 'snapshots', 'linked'), 'junction');
+  await writeFile(manifestPath, JSON.stringify({ ...manifest, cardFile: 'snapshots/linked/cards.json' }));
+  assert.deepEqual(await read(), {state:'invalid'});
+  const file = path.join(root, manifest.batchFiles[0]);
+  const [line] = (await readFile(file, 'utf8')).split('\n');
+  await writeFile(manifestPath, JSON.stringify({ ...manifest, recordCount: 51 }));
+  await writeFile(file, Array.from({length: 51}, (_, i) => JSON.stringify({ ...JSON.parse(line), record_id: String(i) })).join('\n'));
+  assert.deepEqual(await read(), {state:'invalid'});
+  await writeFile(manifestPath, '{');
+  assert.deepEqual(await read(), {state:'invalid'});
+  await unlink(manifestPath);
+  assert.deepEqual(await read(), {state:'missing'});
+});
 
 test('strategic lanes prioritize tutorials, then operating conditions, then lead defense and component selection', () => {
   for (const text of ['NTCIP variable message sign','交通诱导屏','DOOH']) assert.equal(classifyChipshowLane(text),'defend_lead');

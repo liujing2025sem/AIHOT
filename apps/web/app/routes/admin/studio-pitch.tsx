@@ -6,6 +6,7 @@ import { copyText } from '../../lib/clipboard';
 import { useAdminAction } from '../../features/admin/action';
 import { AdminPage, Badge, Button, ButtonLink, Card, Field, Input, Select, Textarea, Time } from '../../features/admin/ui';
 import { ArticleWorkflow } from '../../features/admin/workflow';
+import { CommercialKnowledgePanel } from '../../features/admin/geo-persona-ssr-card';
 
 const base = '/api/admin/studio';
 const desk = '/admin/studio/pitch';
@@ -868,6 +869,7 @@ export default function StudioPitch({ loaderData }: Route.ComponentProps) {
       <div className="min-w-0 lg:col-start-2 lg:row-start-1"><NewPitch key={questionId ?? ''} question={question} missing={!!questionId && !question} /></div>
       <div className="min-w-0 lg:col-start-1 lg:row-start-1"><History rows={history} /></div>
     </div>}
+    <CommercialKnowledgePanel/>
   </AdminPage>;
 }
 
