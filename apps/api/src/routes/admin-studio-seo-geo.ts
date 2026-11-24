@@ -8,14 +8,24 @@ import {
 } from '@aihot/contracts/studio-seo-geo';
 import { actorOf } from '@aihot/backend/admin/auth';
 import { REPO_ROOT } from '@aihot/backend/config';
-import { createSignalRecommendationCard, getSeoGeoCommandBoard, promoteSearchSignalToQuestion, recordStudioPersonaPreflight, saveStudioGeoPersonas, seedChipshowSeoGeoBaseline, withdrawChipshowSeoGeoBaseline } from '@aihot/backend/studio/studio-seo-geo';
+import {
+  createSignalRecommendationCard, getSeoGeoCommandBoard, listPublishedGeoOutcomes, promoteSearchSignalToQuestion,
+  recordStudioPersonaPreflight, removeStudioGeoOutcome, saveStudioAiCitationCheck, saveStudioGeoOutcome,
+  saveStudioGeoPersonas, seedChipshowSeoGeoBaseline, withdrawChipshowSeoGeoBaseline,
+} from '@aihot/backend/studio/studio-seo-geo';
 import { adminHandler } from './admin-auth.ts';
-import { body } from './admin.ts';
+import { body, orNotFound, param } from './admin.ts';
 
 export function registerAdminStudioSeoGeo(app: FastifyInstance, readKnowledge = createCommercialKbReader(path.join(REPO_ROOT, '.data', 'commercial-kb'))) {
   const base = '/api/admin/studio/seo-geo';
   app.get(base, adminHandler(async req => getSeoGeoCommandBoard(seoGeoBoardOptions.parse(req.query))));
   app.get(base + '/commercial-kb', adminHandler(async req => readKnowledge(commercialKbQuery.parse(req.query))));
+  app.get(base + '/outcomes', adminHandler(async () => listPublishedGeoOutcomes()));
+  app.post(base + '/outcomes', adminHandler(async (req, _reply, admin) => saveStudioGeoOutcome(body(req), actorOf(admin))));
+  app.post(base + '/outcomes/:id/citation', adminHandler(async (req, reply, admin) =>
+    orNotFound(req, reply, await saveStudioAiCitationCheck(param(req, 'id'), body(req), actorOf(admin)))));
+  app.delete(base + '/outcomes/:id', adminHandler(async (req, reply, admin) =>
+    orNotFound(req, reply, await removeStudioGeoOutcome(param(req, 'id'), actorOf(admin)))));
   app.post(base + '/persona-preflight', adminHandler(async (req, _reply, admin) => recordStudioPersonaPreflight(body(req), actorOf(admin))));
   app.post(base + '/personas', adminHandler(async (req, _reply, admin) => saveStudioGeoPersonas(body(req), actorOf(admin))));
   app.post(base + '/seed-baseline', adminHandler(async (_req, _reply, admin) => seedChipshowSeoGeoBaseline(actorOf(admin))));

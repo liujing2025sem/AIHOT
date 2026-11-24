@@ -1,7 +1,9 @@
 import {
-  CHIPSHOW_DEFAULT_GEO_PERSONAS, geoPersonaListSchema, saveGeoPersonasCommand,
+  buildCadConversionCalloutEn, buildLlmsTxtEntry, CHIPSHOW_DEFAULT_GEO_PERSONAS, evaluateCommercialConversionReadiness,
+  geoPersonaListSchema, saveGeoPersonasCommand,
   CHIPSHOW_STRATEGIC_LANES, chipshowPageOwnership, classifyChipshowLane, evaluateSeoGeoReadiness,
-  recordPersonaPreflightCommand, type PersonaJudgment, type DraftOption, type SeoGeoBoardOptions, type ScopedSeoGeoBoard,
+  recordPersonaPreflightCommand, type PersonaJudgment, type DraftOption, type PublishedGeoOutcomeView,
+  type SeoGeoBoardOptions, type ScopedSeoGeoBoard,
   signalCommand, summarizeGlobalStudioReceipts, type GlobalReceiptAttemptInput, type GscRow, type SearchBatch,
   type SeedCounts, type SemrushRow, type SeoGeoBoardResponse, type SeoGeoDraftAuditInput, type SignalKind, type WithdrawSeedCounts,
 } from '@aihot/contracts/studio-seo-geo';
@@ -10,6 +12,17 @@ import { sql, type Tx } from '../db.ts';
 import { newUuid, sha256 } from '../lib/ids.ts';
 import { demandProfiles, DemandCsvError } from './studio-demand.ts';
 import { demandCsvFields, demandCsvOptions, parseDemandCsv, piiCode } from './studio-demand-csv.ts';
+import {
+  deletePublishedGeoOutcome, listPublishedGeoOutcomes, recordAiCitationCheck, upsertPublishedGeoOutcome,
+} from './studio-geo-outcomes.ts';
+export {
+  deletePublishedGeoOutcome, GEO_CITATIONS_SETTINGS_KEY, GEO_OUTCOMES_SETTINGS_KEY,
+  listPublishedGeoOutcomes, recordAiCitationCheck, upsertPublishedGeoOutcome,
+} from './studio-geo-outcomes.ts';
+export const saveStudioGeoOutcome = (input: unknown, actor: string) => upsertPublishedGeoOutcome(sql, input, actor);
+export const saveStudioAiCitationCheck = (outcomeId: string, input: unknown, actor: string) =>
+  recordAiCitationCheck(sql, outcomeId, input, actor);
+export const removeStudioGeoOutcome = (outcomeId: string, actor: string) => deletePublishedGeoOutcome(sql, outcomeId, actor);
 
 type Signal = { kind: SignalKind; query: string; page: string; position: number; period: string | null;
   clicks: number | null; impressions: number | null; volume: number | null };
@@ -205,14 +218,29 @@ export async function recordStudioPersonaPreflight(input: unknown, actor: string
   });
 }
 
-async function preflightPanel(tx: Tx, draftId?: string) {
+const listDraftOptions = (tx: Tx) => tx<DraftOption[]>`
+  SELECT id AS "draftId", document->>'title_en' AS "titleEn", document->>'title_zh' AS "titleZh", version, status
+  FROM studio_drafts ORDER BY updated_at DESC, id LIMIT 100`;
+
+async function preflightPanel(tx: Tx, outcomes: readonly PublishedGeoOutcomeView[], draftId?: string) {
   const [setting] = await tx`SELECT value FROM settings WHERE key=${personasKey}`;
   const personas = geoPersonaListSchema.safeParse(setting?.value);
-  const columns = tx`id AS "draftId", document->>'title_en' AS "titleEn", document->>'title_zh' AS "titleZh", version, status`;
-  const draftOptions = await tx<DraftOption[]>`SELECT ${columns} FROM studio_drafts ORDER BY updated_at DESC, id LIMIT 100`;
+  const draftOptions = await listDraftOptions(tx);
   const selectedId = draftId ?? draftOptions[0]?.draftId;
-  const [selected] = selectedId ? await tx<(DraftOption & {bodyEn: string})[]>`
-    SELECT ${columns}, document->>'body_en' AS "bodyEn" FROM studio_drafts WHERE id=${selectedId}` : [];
+  const [selectedRow] = selectedId ? await tx<(DraftOption & {
+    bodyEn: string; metaDescriptionEn: string | null; sourceUrl: string | null; existingUrl: string | null;
+  })[]>`
+    SELECT d.id AS "draftId", d.document->>'title_en' AS "titleEn", d.document->>'title_zh' AS "titleZh",
+      d.version, d.status, d.document->>'body_en' AS "bodyEn",
+      d.document->>'meta_description_en' AS "metaDescriptionEn",
+      d.document#>>'{source,url}' AS "sourceUrl",
+      coalesce(nullif(t.request#>>'{editorial_plan,existing_url}',''), t.request#>>'{pitch,existing_url}', '') AS "existingUrl"
+    FROM studio_drafts d LEFT JOIN studio_tasks t ON t.id = d.task_id
+    WHERE d.id=${selectedId}` : [];
+  const selected = selectedRow ? {
+    draftId: selectedRow.draftId, titleEn: selectedRow.titleEn, titleZh: selectedRow.titleZh,
+    version: selectedRow.version, status: selectedRow.status, bodyEn: selectedRow.bodyEn,
+  } : null;
   const subjects = draftOptions.map(d => 'studio-draft:' + d.draftId);
   if (selected && !subjects.includes('studio-draft:' + selected.draftId)) subjects.push('studio-draft:' + selected.draftId);
   const records = subjects.length ? await tx<(Omit<PersonaJudgment,'recordedAt'> & {recordedAt: Date})[]>`
@@ -220,9 +248,34 @@ async function preflightPanel(tx: Tx, draftId?: string) {
       (after->>'rating')::int AS rating, after->>'rationale' AS rationale, after->>'buyerReactionPreview' AS "buyerReactionPreview", created_at AS "recordedAt"
     FROM audit_log WHERE action=${preflightAction} AND subject IN ${tx(subjects)}
     ORDER BY subject, after->>'personaId', created_at DESC, id DESC` : [];
-  return { draftOptions, selectedDraftPersonaInput: selected ?? null, draftAudits: await draftAudits(tx),
+  const linkedOutcome = selectedRow ? outcomes.find(o => o.draftId === selectedRow.draftId) : undefined;
+  const conversionReadiness = selectedRow ? evaluateCommercialConversionReadiness({
+    titleEn: selectedRow.titleEn ?? '',
+    bodyEn: selectedRow.bodyEn ?? '',
+    metaDescriptionEn: selectedRow.metaDescriptionEn ?? '',
+    linkedSeries: linkedOutcome?.linkedSeries,
+    sourceUrl: selectedRow.sourceUrl ?? undefined,
+  }) : null;
+  const kitSeries = linkedOutcome?.linkedSeries.length ? linkedOutcome.linkedSeries : conversionReadiness?.detectedStockSeries;
+  const llmsTxtEntry = selectedRow ? buildLlmsTxtEntry({
+    titleEn: selectedRow.titleEn ?? '',
+    url: linkedOutcome?.publishedUrl ?? selectedRow.existingUrl,
+    summaryEn: selectedRow.metaDescriptionEn || selectedRow.bodyEn || '',
+    linkedSeries: kitSeries,
+    geoTopicId: linkedOutcome?.targetGeoTopicId,
+  }) : null;
+  const cadConversionCalloutEn = selectedRow ? buildCadConversionCalloutEn({
+    titleEn: selectedRow.titleEn ?? '',
+    linkedSeries: kitSeries,
+    whatsappShortcode: linkedOutcome?.whatsappShortcode,
+  }) : null;
+  return {
+    draftOptions, selectedDraftPersonaInput: selected, draftAudits: await draftAudits(tx),
     personaJudgments: records.map(r => ({...r, recordedAt: r.recordedAt.toISOString()})),
-    geoPersonas: personas.success ? personas.data : [...CHIPSHOW_DEFAULT_GEO_PERSONAS], geoPersonasCustomized: personas.success };
+    geoPersonas: personas.success ? personas.data : [...CHIPSHOW_DEFAULT_GEO_PERSONAS], geoPersonasCustomized: personas.success,
+    conversionReadiness, llmsTxtEntry, cadConversionCalloutEn,
+    d6ComplianceSummary: conversionReadiness?.d6ComplianceSummary ?? null,
+  };
 }
 
 export function getSeoGeoCommandBoard(options?: SeoGeoBoardOptions & {view?: 'all'}): Promise<SeoGeoBoardResponse>;
@@ -255,9 +308,14 @@ export async function getSeoGeoCommandBoard({view = 'all', draftId, window = '30
         count(*) FILTER (WHERE document->>'platform'='facebook')::int AS "facebookCount",
         count(*) FILTER (WHERE document->>'language'='en')::int AS "enCount",
         count(*) FILTER (WHERE document->>'language'='zh')::int AS "zhCount" FROM studio_social_drafts`;
-    const common = { demand: {...profiles.totals, roleCount: new Set(profiles.groups.map(g => g.role).filter(r => r !== '未知')).size, batchCount: batches.n},
-      questions: counts.summary, recommendations: {...rec, adoptionRate: decided ? rec.adoptedCount / decided : null}, drafts, social };
-    if (view === 'preflight') return {view, ...common, ...await preflightPanel(tx, draftId)};
+    const outcomesPanel = await listPublishedGeoOutcomes(tx);
+    const common = {
+      demand: {...profiles.totals, roleCount: new Set(profiles.groups.map(g => g.role).filter(r => r !== '未知')).size, batchCount: batches.n},
+      questions: counts.summary, recommendations: {...rec, adoptionRate: decided ? rec.adoptedCount / decided : null},
+      drafts, social, outcomesSummary: outcomesPanel.summary,
+    };
+    if (view === 'preflight') return {view, ...common, ...await preflightPanel(tx, outcomesPanel.outcomes, draftId)};
+    if (view === 'outcomes') return {view, ...common, outcomesPanel, draftOptions: await listDraftOptions(tx)};
 
     const imports = await searchBatches(tx);
     if (view === 'discover') return {view, ...common, ...await searchPanels(tx, questionRows, counts, imports)};
@@ -277,7 +335,7 @@ export async function getSeoGeoCommandBoard({view = 'all', draftId, window = '30
     ];
     const ops = {baselineSeedPresent: baseline.present, connectors, receiptLedger: await receiptLedger(tx, window)};
     if (view === 'ops') return {view, ...common, ...ops, gscBatches, semrushBatches};
-    return {...common, ...ops, ...await searchPanels(tx, questionRows, counts, imports), ...await preflightPanel(tx, draftId)};
+    return {...common, ...ops, outcomesPanel, ...await searchPanels(tx, questionRows, counts, imports), ...await preflightPanel(tx, outcomesPanel.outcomes, draftId)};
   });
 }
 

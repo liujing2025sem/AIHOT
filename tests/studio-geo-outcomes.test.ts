@@ -1,0 +1,320 @@
+import assert from 'node:assert/strict';
+import { after, test } from 'node:test';
+import Fastify from 'fastify';
+import { tag } from './setup.ts';
+import { CHIPSHOW_CRM_WIN_BASELINE, type GeoOutcomesPanel, type PublishedGeoOutcomeView } from '@aihot/contracts/studio-seo-geo';
+import { config } from '@aihot/backend/config';
+import { closeDb, sql } from '@aihot/backend/db';
+import {
+  deletePublishedGeoOutcome, GEO_CITATIONS_SETTINGS_KEY, GEO_OUTCOMES_SETTINGS_KEY,
+  getSeoGeoCommandBoard, listPublishedGeoOutcomes, recordAiCitationCheck, upsertPublishedGeoOutcome,
+} from '@aihot/backend/studio/studio-seo-geo';
+import { registerAdminStudioSeoGeo } from '../apps/api/src/routes/admin-studio-seo-geo.ts';
+
+after(closeDb);
+
+const actor = 'test:geo-outcomes:' + tag();
+
+async function seedDraft(id: string, opts: { version?: number; status?: 'draft' | 'in_review' | 'approved'; bodyEn?: string; titleEn?: string; metaEn?: string } = {}) {
+  const doc = {
+    title_en: opts.titleEn ?? 'Outdoor LED Billboard Sizing Guide for C-Slim Panels',
+    title_zh: '户外 LED 广告牌尺寸指南（C-Slim）',
+    body_en: opts.bodyEn ?? [
+      'A standard 6 m x 3 m (18 sqm) commercial LED billboard built with C-Slim cabinets fits the <=30 sqm SMB sweet spot while keeping cabinet net weight separated from steel structure load.',
+      'Request a cabinet layout CAD drawing and structural steel-load submittal pack before fabrication. US/EU local warehouse stock check is available for C-Slim series.',
+      'Reference basis: SPEC_CATALOG_BOUND and EXTERNAL_AUTHORITY_REF (EN 12966).',
+    ].join('\n\n'),
+    meta_description_en: opts.metaEn ?? 'Sizing guide for 6 m x 3 m commercial LED billboards with C-Slim cabinet net weight, steel load, CAD layout hook, and US/EU local stock notes.',
+    keyword_hypothesis: 'led billboard size guide',
+    source: { url: 'https://www.chipshow.com/guides/billboard-sizing/', published_at: '2026-11-20' },
+    evidence: [{ claim: 'SMB sizing', quote: '6 m x 3 m (18 sqm)' }],
+    figures: [],
+  };
+  await sql`INSERT INTO sources(id, name, kind, enabled) VALUES(${id}, 'Test source', 'external', false)`;
+  await sql`INSERT INTO articles(id, source_id, identity_key, url, title, discovered_at, timeline_at)
+    VALUES(${id}, ${id}, ${id}, 'https://example.org/billboard', 'Billboard', now(), now())`;
+  await sql`INSERT INTO studio_tasks(id, request, state, created_by)
+    VALUES(${id}, ${sql.json({ editorial_plan: { existing_url: 'https://www.chipshow.com/billboard-guide/' } })}, 'received', ${actor})`;
+  await sql`INSERT INTO studio_drafts(id, task_id, article_id, document, status, version, updated_by)
+    VALUES(${id}, ${id}, ${id}, ${sql.json(doc)}, ${opts.status ?? 'approved'}, ${opts.version ?? 1}, ${actor})`;
+}
+
+async function cleanupFixture(ids: string[]) {
+  for (const id of ids) {
+    await sql`DELETE FROM studio_drafts WHERE id = ${id}`;
+    await sql`DELETE FROM studio_tasks WHERE id = ${id}`;
+    await sql`DELETE FROM articles WHERE id = ${id}`;
+    await sql`DELETE FROM sources WHERE id = ${id}`;
+  }
+  await sql`DELETE FROM settings WHERE key IN (${GEO_OUTCOMES_SETTINGS_KEY}, ${GEO_CITATIONS_SETTINGS_KEY})`;
+  await sql`DELETE FROM audit_log WHERE actor = ${actor} OR actor LIKE 'dev:%'`;
+}
+
+test('empty outcome registry stays honest (unmeasured / null) and exposes static CRM baseline', async () => {
+  try {
+    const empty = await listPublishedGeoOutcomes(sql);
+    assert.deepEqual(empty.outcomes, []);
+    assert.deepEqual(empty.summary, {
+      registeredCount: 0,
+      versionDriftCount: 0,
+      citationDistribution: { cited: 0, mentioned: 0, absent: 0, unmeasured: 0 },
+      totalCitationChecks: 0,
+      measuredInquiryPages: 0,
+      unmeasuredInquiryPages: 0,
+      qualifiedInquiriesTotal: null,
+    });
+    assert.equal(empty.crmBaseline.evidenceIdentity, 'FIRST_PARTY_MEASURED');
+    assert.equal(empty.crmBaseline.asOf, '2026-11-24');
+    assert.equal(empty.crmBaseline.wonDealsTotal, 1367);
+    assert.equal(empty.crmBaseline.smbSweetSpotSharePct, 78.79);
+    assert.equal(empty.crmBaseline.cadAndSizingShareOfSupportedWonPct, 80.19);
+    assert.equal(empty.crmBaseline.localStockSharePct, 37.81);
+    assert.deepEqual(empty.crmBaseline, CHIPSHOW_CRM_WIN_BASELINE);
+
+    // Corrupted settings payload falls back gracefully without crashing.
+    await sql`INSERT INTO settings(key, value, updated_by) VALUES(${GEO_OUTCOMES_SETTINGS_KEY}, '{"bad":true}', ${actor})`;
+    const recovered = await listPublishedGeoOutcomes(sql);
+    assert.deepEqual(recovered.outcomes, []);
+  } finally {
+    await cleanupFixture([]);
+  }
+});
+
+test('upsert, version drift alert, citation snapshots, concurrent writes, and validation guardrails', async () => {
+  const id = 'geo-draft-' + tag();
+  try {
+    await seedDraft(id, { version: 1, status: 'approved' });
+
+    // Rejects non-Chipshow domains, missing draft, PII, and cross-brand terms.
+    const baseInput = {
+      draftId: id,
+      draftVersion: 1,
+      publishedUrl: 'https://www.chipshow.com/billboard-size-guide/',
+      site: 'global' as const,
+      publishedAt: '2026-11-24',
+      whatsappShortcode: 'CS-WA-BB6098',
+      cadHookEnabled: true,
+      targetGeoTopicId: 'CS-GEO-041',
+      linkedSeries: ['C-Slim'],
+    };
+    await assert.rejects(upsertPublishedGeoOutcome(sql, { ...baseInput, publishedUrl: 'https://example.org/guide' }, actor));
+    await assert.rejects(upsertPublishedGeoOutcome(sql, { ...baseInput, publishedUrl: 'https://unishineled.com/guide' }, actor));
+    await assert.rejects(upsertPublishedGeoOutcome(sql, { ...baseInput, draftId: 'missing-draft' }, actor), { statusCode: 400 });
+    for (const badShortcode of ['buyer@acme.com', '+1 415 555 0123', 'Unishine-01', 'Hemao', 'AIHOT', '禾茂']) {
+      await assert.rejects(upsertPublishedGeoOutcome(sql, { ...baseInput, whatsappShortcode: badShortcode }, actor), { statusCode: 400 });
+    }
+
+    // Register published URL for v1 approved draft.
+    const created = await upsertPublishedGeoOutcome(sql, baseInput, actor);
+    assert.equal(created.draftId, id);
+    assert.equal(created.draftVersion, 1);
+    assert.equal(created.latestApprovedDraftVersion, 1);
+    assert.equal(created.needsRepublishSync, false);
+    assert.equal(created.qualifiedInquiriesCount, null);
+    assert.deepEqual(created.platformStatus, {
+      chatgpt: 'unmeasured', perplexity: 'unmeasured', google_aio: 'unmeasured', gemini: 'unmeasured',
+    });
+
+    // Re-registering same (draftId, url without trailing slash) updates in place without duplicating.
+    const updated = await upsertPublishedGeoOutcome(sql, {
+      ...baseInput,
+      publishedUrl: 'https://www.chipshow.com/billboard-size-guide',
+      linkedSeries: ['C-Slim', 'C-Smart'],
+    }, actor);
+    assert.equal(updated.id, created.id);
+    assert.deepEqual(updated.linkedSeries, ['C-Slim', 'C-Smart']);
+
+    // Draft bumps to v2 in_review: not approved yet, so no drift alert.
+    await sql`UPDATE studio_drafts SET version = 2, status = 'in_review' WHERE id = ${id}`;
+    let panel = await listPublishedGeoOutcomes(sql);
+    assert.equal(panel.outcomes.length, 1);
+    assert.equal(panel.outcomes[0]!.needsRepublishSync, false);
+    assert.equal(panel.outcomes[0]!.latestApprovedDraftVersion, null);
+
+    // Draft v2 is approved: automatic version drift alert turns ON.
+    await sql`UPDATE studio_drafts SET status = 'approved' WHERE id = ${id}`;
+    panel = await listPublishedGeoOutcomes(sql);
+    assert.equal(panel.outcomes[0]!.latestApprovedDraftVersion, 2);
+    assert.equal(panel.outcomes[0]!.needsRepublishSync, true);
+    assert.equal(panel.summary.versionDriftCount, 1);
+
+    // Citation check validation: rejects PII, brand leaks, javascript URL, and unknown outcomeId.
+    assert.equal(await recordAiCitationCheck(sql, 'missing-outcome', {
+      platform: 'chatgpt', query: '6x3m outdoor billboard weight', status: 'cited', checkedAt: '2026-11-24',
+    }, actor), null);
+    await assert.rejects(recordAiCitationCheck(sql, created.id, {
+      platform: 'chatgpt', query: 'contact buyer@example.com for quote', status: 'absent', checkedAt: '2026-11-24',
+    }, actor), { statusCode: 400 });
+    await assert.rejects(recordAiCitationCheck(sql, created.id, {
+      platform: 'chatgpt', query: 'outdoor led billboard', status: 'cited', citedUrl: 'javascript:alert(1)', checkedAt: '2026-11-24',
+    }, actor), { statusCode: 400 });
+
+    // Record concurrent citation checks across platforms (verifies advisory lock prevents lost updates).
+    await Promise.all([
+      recordAiCitationCheck(sql, created.id, {
+        platform: 'chatgpt', query: '6x3m outdoor led billboard cabinet weight', status: 'absent',
+        competitorCited: 'daktronics.com', checkedAt: '2026-11-20',
+      }, actor),
+      recordAiCitationCheck(sql, created.id, {
+        platform: 'perplexity', query: 'commercial outdoor led billboard sizing guide', status: 'mentioned',
+        checkedAt: '2026-11-24', notes: 'Mentioned Chipshow sizing table on 2026-11-24',
+      }, actor),
+    ]);
+    // Newer ChatGPT check upgrades status from absent -> cited + logs 2 real qualified inquiries.
+    const cited = await recordAiCitationCheck(sql, created.id, {
+      platform: 'chatgpt', query: '6x3m outdoor led billboard cabinet weight', status: 'cited',
+      citedUrl: 'https://www.chipshow.com/billboard-size-guide/', checkedAt: '2026-11-24T12:00:00Z',
+      qualifiedInquiriesCount: 2,
+    }, actor);
+    assert.ok(cited);
+    assert.equal(cited.citations.length, 3);
+    assert.equal(cited.qualifiedInquiriesCount, 2);
+    assert.deepEqual(cited.platformStatus, {
+      chatgpt: 'cited', perplexity: 'mentioned', google_aio: 'unmeasured', gemini: 'unmeasured',
+    });
+
+    panel = await listPublishedGeoOutcomes(sql);
+    assert.equal(panel.summary.totalCitationChecks, 3);
+    assert.equal(panel.summary.measuredInquiryPages, 1);
+    assert.equal(panel.summary.unmeasuredInquiryPages, 0);
+    assert.equal(panel.summary.qualifiedInquiriesTotal, 2);
+    assert.deepEqual(panel.summary.citationDistribution, { cited: 1, mentioned: 1, absent: 0, unmeasured: 2 });
+
+    // Syncing registered draftVersion to v2 clears drift alert and preserves inquiry count.
+    const synced = await upsertPublishedGeoOutcome(sql, { ...baseInput, id: created.id, draftVersion: 2 }, actor);
+    assert.equal(synced.needsRepublishSync, false);
+    assert.equal(synced.qualifiedInquiriesCount, 2);
+
+    // Check settings storage keys and audit entries.
+    const settingKeys = await sql<{ key: string }[]>`
+      SELECT key FROM settings WHERE key IN (${GEO_OUTCOMES_SETTINGS_KEY}, ${GEO_CITATIONS_SETTINGS_KEY}) ORDER BY key`;
+    assert.deepEqual(settingKeys.map(r => r.key), [GEO_CITATIONS_SETTINGS_KEY, GEO_OUTCOMES_SETTINGS_KEY]);
+    const actions = await sql<{ action: string }[]>`SELECT action FROM audit_log WHERE actor = ${actor} ORDER BY id`;
+    assert.ok(actions.some(r => r.action === 'studio.seo_geo.upsert_outcome'));
+    assert.ok(actions.some(r => r.action === 'studio.seo_geo.record_citation'));
+
+    // Delete cleans up outcome and its citation checks.
+    assert.deepEqual(await deletePublishedGeoOutcome(sql, created.id, actor), { deleted: true, id: created.id });
+    assert.equal(await deletePublishedGeoOutcome(sql, created.id, actor), null);
+    assert.equal((await listPublishedGeoOutcomes(sql)).outcomes.length, 0);
+  } finally {
+    await cleanupFixture([id]);
+  }
+});
+
+test('scoped board views (preflight & outcomes) and HTTP routes enforce auth, CSRF, and zero-leak kits', async t => {
+  const id = 'geo-http-' + tag();
+  const app = Fastify();
+  t.after(() => app.close());
+  registerAdminStudioSeoGeo(app);
+  const prevAdmin = config.devAdmin;
+  t.after(() => { config.devAdmin = prevAdmin; });
+
+  try {
+    await seedDraft(id, { version: 1, status: 'approved' });
+
+    // Auth boundary: 401 when signed out.
+    config.devAdmin = null;
+    assert.equal((await app.inject('/api/admin/studio/seo-geo?view=outcomes')).statusCode, 401);
+    assert.equal((await app.inject({ method: 'POST', url: '/api/admin/studio/seo-geo/outcomes', payload: {} })).statusCode, 401);
+
+    // Signed in as dev operator; CSRF required on writes.
+    config.devAdmin = { displayName: 'Geo QA Operator' };
+    assert.equal((await app.inject({ method: 'POST', url: '/api/admin/studio/seo-geo/outcomes', payload: {} })).statusCode, 403);
+
+    const headers = { 'x-csrf-token': 'dev' };
+
+    // POST /outcomes validates & registers.
+    const badRes = await app.inject({
+      method: 'POST',
+      url: '/api/admin/studio/seo-geo/outcomes',
+      headers,
+      payload: { draftId: id, draftVersion: 1, publishedUrl: 'https://competitor.example.org/p', site: 'global', publishedAt: '2026-11-24' },
+    });
+    assert.equal(badRes.statusCode, 400);
+
+    const createRes = await app.inject({
+      method: 'POST',
+      url: '/api/admin/studio/seo-geo/outcomes',
+      headers,
+      payload: {
+        draftId: id,
+        draftVersion: 1,
+        publishedUrl: 'https://www.chipshow.eu/outdoor-billboard-guide/',
+        site: 'eu',
+        publishedAt: '2026-11-24',
+        whatsappShortcode: 'CS-EU-6098',
+        cadHookEnabled: true,
+        targetGeoTopicId: 'CS-GEO-041',
+        linkedSeries: ['C-Slim'],
+      },
+    });
+    assert.equal(createRes.statusCode, 200);
+    const created = createRes.json<PublishedGeoOutcomeView>();
+    assert.equal(created.site, 'eu');
+
+    // POST /outcomes/:id/citation records check and returns 404 for unknown id.
+    assert.equal((await app.inject({
+      method: 'POST',
+      url: '/api/admin/studio/seo-geo/outcomes/does-not-exist/citation',
+      headers,
+      payload: { platform: 'gemini', query: 'chipshow billboard sizing', status: 'cited', checkedAt: '2026-11-24' },
+    })).statusCode, 404);
+
+    const citeRes = await app.inject({
+      method: 'POST',
+      url: `/api/admin/studio/seo-geo/outcomes/${encodeURIComponent(created.id)}/citation`,
+      headers,
+      payload: {
+        platform: 'google_aio',
+        query: '6x3m commercial led billboard sizing',
+        status: 'cited',
+        citedUrl: 'https://www.chipshow.eu/outdoor-billboard-guide/',
+        checkedAt: '2026-11-24',
+        qualifiedInquiriesCount: 3,
+      },
+    });
+    assert.equal(citeRes.statusCode, 200);
+    assert.equal(citeRes.json<PublishedGeoOutcomeView>().platformStatus.google_aio, 'cited');
+
+    // GET /outcomes direct endpoint & GET ?view=outcomes scoped view.
+    const directRes = await app.inject('/api/admin/studio/seo-geo/outcomes');
+    assert.equal(directRes.statusCode, 200);
+    assert.equal(directRes.json<GeoOutcomesPanel>().outcomes.length, 1);
+
+    const outcomesView = await getSeoGeoCommandBoard({ view: 'outcomes' });
+    assert.ok('view' in outcomesView && outcomesView.view === 'outcomes');
+    assert.ok(!('gscPanel' in outcomesView) && !('receiptLedger' in outcomesView) && !('draftAudits' in outcomesView));
+    assert.equal(outcomesView.outcomesPanel?.summary.registeredCount, 1);
+    assert.equal(outcomesView.outcomesPanel?.summary.qualifiedInquiriesTotal, 3);
+    assert.equal(outcomesView.outcomesSummary?.registeredCount, 1);
+    assert.equal(outcomesView.draftOptions.length, 1);
+
+    // GET ?view=preflight&draftId=<id> attaches scoped conversionReadiness, llmsTxtEntry, cadConversionCalloutEn, d6ComplianceSummary.
+    const preflightRes = await app.inject(`/api/admin/studio/seo-geo?view=preflight&draftId=${encodeURIComponent(id)}`);
+    assert.equal(preflightRes.statusCode, 200);
+    const preflight = preflightRes.json<Record<string, any>>();
+    assert.equal(preflight.view, 'preflight');
+    assert.equal(preflight.conversionReadiness.passedCount, 4);
+    assert.equal(preflight.conversionReadiness.scorePct, 100);
+    assert.equal(preflight.d6ComplianceSummary.schemaSpec, 'SCHEMA-SPEC-v1.0');
+    assert.equal(preflight.d6ComplianceSummary.valid5Tier, true);
+    assert.ok(preflight.llmsTxtEntry.includes('https://www.chipshow.eu/outdoor-billboard-guide/'));
+    assert.ok(preflight.llmsTxtEntry.includes('CS-GEO-041'));
+    assert.ok(preflight.cadConversionCalloutEn.includes('CS-EU-6098'));
+    assert.ok(preflight.cadConversionCalloutEn.includes('C-Slim'));
+    assert.doesNotMatch(preflight.llmsTxtEntry + '\n' + preflight.cadConversionCalloutEn, /[\u3400-\u9fff]|aihot|unishine|hemao|禾茂/i);
+    assert.ok(!('receiptLedger' in preflight) && !('gscPanel' in preflight) && !('outcomesPanel' in preflight));
+
+    // DELETE /outcomes/:id removes probe cleanly.
+    const delRes = await app.inject({
+      method: 'DELETE',
+      url: `/api/admin/studio/seo-geo/outcomes/${encodeURIComponent(created.id)}`,
+      headers,
+    });
+    assert.equal(delRes.statusCode, 200);
+    assert.deepEqual(delRes.json(), { deleted: true, id: created.id });
+  } finally {
+    await cleanupFixture([id]);
+  }
+});
