@@ -1,7 +1,14 @@
 import { z } from 'zod';
 import type { GeoPersona } from './studio-geo-personas.ts';
+import type {
+  CommercialConversionReadiness,
+  D6ComplianceSummary,
+  GeoOutcomesPanel,
+  GeoOutcomesSummary,
+} from './studio-geo-revenue.ts';
 export * from './studio-geo-personas.ts';
 export * from './studio-persona-ssr.ts';
+export * from './studio-geo-revenue.ts';
 
 export const CHIPSHOW_OWNED_DOMAINS = ['chipshow.com', 'chipshowledusa.com', 'chipshow.eu'] as const;
 export const CHIPSHOW_STRATEGIC_LANES = [
@@ -232,7 +239,7 @@ type SearchPanel<T> = { totalRows: number; latestPeriod: string | null; rows: T[
 export type DraftAudit = Pick<SeoGeoDraftAuditInput, 'draftId'|'taskId'|'version'|'status'|'updatedAt'|'titleEn'|'titleZh'>
   & ReturnType<typeof evaluateSeoGeoReadiness>;
 export const seoGeoBoardOptions = z.object({
-  view: z.enum(['discover', 'preflight', 'ops', 'all']).optional(),
+  view: z.enum(['discover', 'preflight', 'ops', 'outcomes', 'all']).optional(),
   draftId: z.string().min(1).max(120).optional(),
   window: z.enum(['7d', '30d', 'all']).optional(),
 });
@@ -245,6 +252,12 @@ export type SeoGeoBoardResponse = {
   draftOptions: DraftOption[];
   selectedDraftPersonaInput: (DraftOption & {bodyEn: string}) | null;
   personaJudgments: PersonaJudgment[];
+  conversionReadiness?: CommercialConversionReadiness | null;
+  llmsTxtEntry?: string | null;
+  cadConversionCalloutEn?: string | null;
+  d6ComplianceSummary?: D6ComplianceSummary | null;
+  outcomesSummary?: GeoOutcomesSummary;
+  outcomesPanel?: GeoOutcomesPanel;
   baselineSeedPresent: boolean;
   demand: { recordCount: number; groupCount: number; roleCount: number; batchCount: number };
   questions: { totalQuestions: number; activeQuestions: number; boundExistingUrlCount: number; geoGapCount: number; byLane: Record<StrategicLaneKey, number> };
@@ -259,11 +272,12 @@ export type SeoGeoBoardResponse = {
     ownSignalCount: number; competitorGapCount: number; totalQuestionCount: number; blankGapQuestionCount: number })[] };
   draftAudits: DraftAudit[]; receiptLedger: ReturnType<typeof summarizeGlobalStudioReceipts>;
 };
-type BoardFunnel = Pick<SeoGeoBoardResponse, 'demand'|'questions'|'recommendations'|'drafts'|'social'>;
+type BoardFunnel = Pick<SeoGeoBoardResponse, 'demand'|'questions'|'recommendations'|'drafts'|'social'|'outcomesSummary'>;
 export type ScopedSeoGeoBoard = BoardFunnel & (
   | ({view: 'discover'} & Pick<SeoGeoBoardResponse, 'gscPanel'|'semrushPanel'>)
-  | ({view: 'preflight'} & Pick<SeoGeoBoardResponse, 'draftAudits'|'draftOptions'|'selectedDraftPersonaInput'|'personaJudgments'|'geoPersonas'|'geoPersonasCustomized'>)
+  | ({view: 'preflight'} & Pick<SeoGeoBoardResponse, 'draftAudits'|'draftOptions'|'selectedDraftPersonaInput'|'personaJudgments'|'geoPersonas'|'geoPersonasCustomized'|'conversionReadiness'|'llmsTxtEntry'|'cadConversionCalloutEn'|'d6ComplianceSummary'>)
   | ({view: 'ops'; gscBatches: SearchBatch[]; semrushBatches: SearchBatch[]} & Pick<SeoGeoBoardResponse, 'baselineSeedPresent'|'connectors'|'receiptLedger'>)
+  | ({view: 'outcomes'} & Pick<SeoGeoBoardResponse, 'outcomesPanel'|'draftOptions'>)
 );
 export type SeedCounts = { inquiry: number; gsc: number; semrush: number; questions: number; recommendations: number; reused: number };
 export type WithdrawSeedCounts = { batches: number; questions: number; recommendations: number; settings: number };
