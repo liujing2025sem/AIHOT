@@ -1,10 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useBeforeUnload, useBlocker, useLoaderData, useRevalidator, useSearchParams, type LoaderFunctionArgs } from 'react-router';
+import { PackageCheck } from 'lucide-react';
 import { adminGet } from '../../lib/admin.server';
 import { useAdminAction } from '../../features/admin/action';
-import { AdminPage, Badge, Button, Card, Time } from '../../features/admin/ui';
+import { useOperatorMode } from '../../features/admin/operator-mode';
+import { WorkflowStepper } from '../../features/admin/workflow-stepper';
+import { AdminPage, Badge, Button, ButtonLink, Card, Time } from '../../features/admin/ui';
 
 type Blog = { id: string; title_zh: string; title_en: string; status: string; version: number };
+type ReadyDraft = Blog & { deliveryConfirmed: boolean };
+type CoverCheck = { confirmed?: boolean; confirmedVersion?: number | null };
 type Confirmation = { issueId: string; fingerprint: string };
 type Finding = { field: string; start: number; end: number; quote: string; reason: string };
 type Issue = { id: string; fingerprint: string; ruleId: string; severity: 'BLOCK' | 'WARN'; title: string;
@@ -15,7 +20,7 @@ type SocialDocument = { platform: 'facebook' | 'linkedin'; language: 'en' | 'zh'
 type Social = { id: string; draft_id: string; parent_version: number; document: SocialDocument; status: 'draft' | 'approved'; version: number;
   confirmations: Confirmation[]; stale: boolean; gate: { blocked: boolean }; issues: { items: Issue[] };
   counts: { wordCount: number; characterCount: number }; updated_at: string; reviewed_at: string | null; reviewed_by: string | null };
-type Data = { rows: Social[]; blogs: Blog[] };
+type Data = { rows: Social[]; blogs: Blog[]; readyDrafts: ReadyDraft[] };
 const control = 'mt-2 w-full min-w-0 rounded-control border border-control-border bg-surface p-3 text-sm leading-6';
 const platformName = (value: string) => value === 'facebook' ? 'Facebook' : 'LinkedIn';
 const languageName = (value: string) => value === 'zh' ? '中文' : '英文';
@@ -46,10 +51,65 @@ export async function loader({ request }: LoaderFunctionArgs): Promise<Data> {
     adminGet<{ rows: Social[] }>(request, `/api/admin/studio/social${draftId ? `?draft_id=${encodeURIComponent(draftId)}` : ''}`),
     adminGet<{ drafts: Blog[] }>(request, '/api/admin/studio'),
   ]);
-  return { rows: social.rows, blogs: overview.drafts };
+  const approved = overview.drafts.filter(blog => blog.status === 'approved');
+  const covers = await Promise.all(approved.slice(0, 8).map(blog =>
+    adminGet<CoverCheck>(request, `/api/admin/studio/drafts/${encodeURIComponent(blog.id)}/covers`).catch(() => null)));
+  const readyDrafts: ReadyDraft[] = approved.map((blog, index) => {
+    const cover = covers[index];
+    return { ...blog, deliveryConfirmed: !!cover?.confirmed && cover.confirmedVersion === blog.version };
+  });
+  return { rows: social.rows, blogs: overview.drafts, readyDrafts };
 }
 
 export const meta = () => [{ title: '社媒稿件 · Chipshow Studio' }];
+
+function ApprovedDeliveryStrip({ drafts, onDerive }: { drafts: ReadyDraft[]; onDerive: (draftId: string) => void }) {
+  const expert = useOperatorMode() === 'expert';
+  const renderCard = (draft: ReadyDraft) => (
+    <article key={draft.id} className="flex min-w-0 flex-col justify-between gap-2.5 rounded-card border border-line bg-surface-2 p-3">
+      <div className="min-w-0">
+        <p className="break-words text-sm font-semibold leading-5 text-ink">{draft.title_zh || draft.title_en}</p>
+        {draft.title_zh && draft.title_en && <p lang="en" className="mt-0.5 truncate text-xs text-ink-3">{draft.title_en}</p>}
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Badge tone={draft.deliveryConfirmed ? 'ok' : 'warn'}>
+          正文 v{draft.version} · {draft.deliveryConfirmed ? '成品已确认' : '待确认成品'}
+        </Badge>
+        <div className="flex flex-wrap items-center gap-2">
+          <ButtonLink size="sm" tone="primary" to={`${parentPath(draft.id)}?stage=delivery`}>直达下载交付包 →</ButtonLink>
+          <Button size="sm" tone="ghost" onClick={() => onDerive(draft.id)}>派生社媒稿</Button>
+        </div>
+      </div>
+    </article>
+  );
+  return (
+    <section aria-labelledby="approved-delivery-heading" className="mb-5 rounded-panel border border-line bg-surface p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <PackageCheck className="size-4 text-accent" aria-hidden="true" />
+          <h2 id="approved-delivery-heading" className="text-sm font-semibold text-ink">选择已批准稿件直接下载成品包</h2>
+        </div>
+        <span className="text-xs text-ink-3">共 {drafts.length} 篇已批准</span>
+      </div>
+      <p className="mt-1 text-xs leading-6 text-ink-3">直接进入已批准稿件的交付页确认封面并下载手工交付 ZIP，或在下方同步派生 LinkedIn / Facebook 帖文。</p>
+      {!drafts.length ? (
+        <p className="mt-3 rounded-control bg-bg-sunk p-3 text-sm leading-6 text-ink-3">
+          暂无已批准的英文稿。先前往 <Link to="/admin/studio?tab=drafts" className="font-medium text-accent underline underline-offset-2">稿件列表</Link> 完成人工审稿与批准。
+        </p>
+      ) : (
+        <>
+          <div className="mt-3 grid gap-2.5 sm:grid-cols-2">{drafts.slice(0, 4).map(renderCard)}</div>
+          {drafts.length > 4 && (
+            <details className="operator-disclosure mt-3" open={expert}>
+              <summary className="cursor-pointer">展开其余 {drafts.length - 4} 篇已批准稿件</summary>
+              <div className="mt-2.5 grid gap-2.5 sm:grid-cols-2">{drafts.slice(4).map(renderCard)}</div>
+            </details>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
 
 export default function StudioSocial() {
   const data = useLoaderData<typeof loader>();
@@ -62,8 +122,13 @@ export default function StudioSocial() {
     for (const [key, value] of Object.entries(changes)) value === null ? next.delete(key) : next.set(key, value);
     setSearch(next);
   };
-  return <AdminPage title="社媒稿件" subtitle="从已批准的 Blog 派生，单独编辑、审核和导出。中英文各审各的，导出后由运营自行发布。"
-    actions={<Link to="/admin/studio?tab=drafts" className="text-sm text-accent">返回 Blog 稿件 →</Link>}>
+  return <AdminPage title="交付与社媒稿件" subtitle="已批准的英文 Blog 可直接进入交付页下载手工成品包，或从已发布链接派生海外社媒稿，中英文各审各的。"
+    actions={<div className="flex flex-wrap items-center gap-2">
+      <ButtonLink size="sm" to="/admin/workbench">← 返回工作台</ButtonLink>
+      <Link to="/admin/studio?tab=drafts" className="text-sm font-medium text-accent">返回 Blog 稿件 →</Link>
+    </div>}>
+    <WorkflowStepper active={4} />
+    <ApprovedDeliveryStrip drafts={data.readyDrafts} onDerive={draftId => navigate({ tab: 'derive', draft_id: draftId })} />
     <div className="mb-5 flex flex-wrap items-center gap-2">
       <Button tone={deriving ? undefined : 'primary'} onClick={() => navigate({ tab: null })}>社媒稿件 · {data.rows.length}</Button>
       <Button tone={deriving ? 'primary' : undefined} onClick={() => navigate({ tab: 'derive' })}>下载成品包 / 派生社媒稿</Button>

@@ -14,6 +14,13 @@ export function isWorkbenchNavActive(pathname: string, search: string, target: s
   return pathname === url.pathname || pathname.startsWith(`${url.pathname}/`);
 }
 
+/** Step-4 dual-path target: go straight to delivery on a draft detail page, or to the Step-4 hub otherwise. */
+export function resolveStep4Href(pathname: string, draftId?: string | null): string {
+  if (draftId) return `/admin/studio/drafts/${encodeURIComponent(draftId)}?stage=delivery`;
+  const match = /^\/admin\/studio\/drafts\/([^/?#]+)/.exec(pathname);
+  return match ? `/admin/studio/drafts/${match[1]}?stage=delivery` : '/admin/studio/social';
+}
+
 export const workbenchNavigation: WorkbenchNavEntry[] = [
   { to: '/admin/workbench', label: '工作台', icon: 'home' },
   { to: '/admin/studio?tab=materials', label: '新闻材料', icon: 'news' },

@@ -12,6 +12,7 @@ import { ArrowRight, BookOpenText, ExternalLink, FileCheck2, Newspaper, SlidersH
 import { Checkbox } from '../../components/ui/primitives/checkbox';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../../components/ui/primitives/dialog';
 import { studioPageLabels } from '../../features/admin/navigation';
+import { OPERATOR_STATUS_COPY } from '../../features/admin/operator-status-copy';
 
 type ExtractionState = 'ok' | 'partial' | 'unconfirmed' | 'skipped' | 'conflict' | 'unsupported' | 'failed';
 type Editorial = { decision: 'KEEP' | 'SKIP' | 'HOLD'; reason_zh: string; task_id?: string };
@@ -213,6 +214,7 @@ export default function Studio({ loaderData: data }: Route.ComponentProps) {
     } finally {generatingRef.current=false;}
   };
   return <AdminPage title={page.title} subtitle={page.description} actions={<>{tab === 'drafts' && <ButtonLink to="/admin/studio/published">上线后抽查</ButtonLink>}<ButtonLink to="/admin/studio/pitch"><BookOpenText className="size-4" aria-hidden="true"/>写下买家问题</ButtonLink></>}>
+    {!data.generation.ready && (tab === 'materials' || tab === 'sources') && <p role="status" className="mb-4 rounded-control border border-amber/30 bg-amber-soft px-4 py-3 text-xs leading-6 text-amber-ink">{OPERATOR_STATUS_COPY.safetySwitchPaused}</p>}
     {tab === 'materials' && !binding && nextDraft && <section className="mb-6 flex flex-wrap items-center gap-4 rounded-panel border border-accent/20 bg-accent-softer p-5" aria-label="继续已有稿件"><span className="grid size-11 shrink-0 place-items-center rounded-card bg-surface text-accent"><FileCheck2 className="size-6" aria-hidden="true"/></span><div className="min-w-0 flex-1 basis-40"><p className="text-xs font-medium text-accent">已有稿件，随时继续</p><h2 className="mt-1 text-base font-semibold text-ink">{nextDraft.title_zh || nextDraft.title_en}</h2><p className="mt-1 text-xs text-ink-3">核对文章和证据，无需重新生成。</p></div><ButtonLink to={`/admin/studio/drafts/${nextDraft.id}`}><span>继续审稿</span><ArrowRight className="size-4" aria-hidden="true"/></ButtonLink></section>}
     {generationStep && <p role="status" aria-live="polite" className="mb-4 rounded-card bg-accent-soft p-4 text-sm text-accent">{generationStep}</p>}
     {tab==='review'&&data.planningMetrics&&<Card title="本期选题成效" className="mb-5">

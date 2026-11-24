@@ -4,6 +4,7 @@ import type { AdminChannel, AdminChannelId, AdminChannels, AdminChannelTest } fr
 import { SITE } from "@aihot/site";
 import { adminGet } from "../../lib/admin.server";
 import { useAdminAction } from "../../features/admin/action";
+import { OPERATOR_STATUS_COPY } from "../../features/admin/operator-status-copy";
 import { AdminPage, Badge, Button, Card, Field, Input } from "../../features/admin/ui";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../../components/ui/primitives/tabs";
 
@@ -89,7 +90,7 @@ export default function Channels() {
   return (
     <AdminPage title="模型连接" subtitle="配置服务地址、模型与密钥，选择采编使用的服务。">
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-panel border border-line bg-surface p-4"><div><p className="text-sm font-semibold">API 生成：{data.modelCallsEnabled ? '已开启' : '已暂停'}</p><p className="mt-1 text-xs text-ink-3">开启后，手动生成和已启用的采编任务可使用服务商额度。Codex 文件接棒不受此开关影响。</p></div><Button busy={busy} onClick={()=>void run('PUT','/api/admin/channels/generation',{enabled:!data.modelCallsEnabled},{success:data.modelCallsEnabled?'已暂停 API 生成':'已开启 API 生成'})}>{data.modelCallsEnabled?'暂停生成':'开启生成'}</Button></div>
-      {!data.modelCallsEnabled && <p className="mb-4 text-[13px] text-ink-3">当前生成总开关关闭：可以保存配置和检查模型列表，实际生成暂停。</p>}
+      {!data.modelCallsEnabled && <p role="status" className="mb-4 rounded-control border border-amber/30 bg-amber-soft px-4 py-3 text-[13px] leading-6 text-amber-ink">{OPERATOR_STATUS_COPY.safetySwitchPaused}（仍可保存渠道配置或检查模型列表，不触发实际生成扣费。）</p>}
       {data.activeId === null && <p className="mb-4 text-[13px] text-ink-3">尚未切换渠道，现有调用继续使用原环境配置。点击“保存并使用此渠道”后生效。</p>}
       <Tabs value={selected} onValueChange={(value) => setSelected(value as AdminChannelId)}>
         <TabsList aria-label="模型连接" className="flex flex-wrap justify-start">

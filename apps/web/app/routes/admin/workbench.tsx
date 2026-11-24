@@ -1,6 +1,7 @@
 import { Link } from 'react-router';
 import { BookOpenText, Files, Rss, Layers3, ArrowUpRight, Sparkles } from 'lucide-react';
 import { useOperatorMode } from '../../features/admin/operator-mode';
+import { OPERATOR_STATUS_COPY } from '../../features/admin/operator-status-copy';
 import { WorkflowStepper } from '../../features/admin/workflow-stepper';
 import type { Route } from './+types/workbench';
 import { adminGet } from '../../lib/admin.server';
@@ -77,6 +78,9 @@ export default function Workbench({ loaderData: data }: Route.ComponentProps) {
       </div>
       <div className="workbench-secondary-links"><Link to="/admin/studio?tab=sources">信源与采集</Link><Link to="/admin/studio?tab=review">审稿设置</Link><Link to="/admin/content">内容诊断</Link><Link to="/admin/studio/published">上线后抽查</Link><Link to="/admin/channels">模型连接</Link><Link to="/admin/runs">运行记录</Link></div>
     </details>
-    {!data.generation.ready && <p role="status" className="workbench-service-note">生成暂未就绪：{data.generation.reason || '请检查模型连接。'} <Link to="/admin/channels">查看连接</Link></p>}
+    {!data.generation.ready && <div role="status" className="mt-5 rounded-control border border-amber/30 bg-amber-soft px-4 py-3 text-sm leading-6 text-amber-ink">
+      <p>{OPERATOR_STATUS_COPY.safetySwitchPaused} <Link to="/admin/channels" className="ml-2 font-medium text-accent-ink underline underline-offset-2">查看模型连接 →</Link></p>
+      {expert && data.generation.reason && <p className="mt-1 text-xs text-ink-3">技术说明：{data.generation.reason}</p>}
+    </div>}
   </AdminPage>;
 }

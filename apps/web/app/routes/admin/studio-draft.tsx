@@ -13,6 +13,7 @@ import { useDelivery, type DeliveryCapability } from '../../features/admin/deliv
 import { ArticleWorkflow, type DraftStage } from '../../features/admin/workflow';
 import { DraftCovers } from '../../features/admin/draft-covers';
 import { DraftLedgerCard } from '../../features/admin/draft-ledger-card';
+import { OPERATOR_STATUS_COPY } from '../../features/admin/operator-status-copy';
 import { useDraftEditNavigation } from '../../features/admin/draft-edit-navigation';
 import { DraftRevisionStatus, useDraftRevision, type DraftRevisionRequest } from '../../features/admin/draft-revision';
 import { Checkbox } from '../../components/ui/primitives/checkbox';
@@ -665,7 +666,8 @@ function Editor({ row, stage, stageHeadingRef, note, setNote }: { row: Detail; s
           <dt>WordPress 送达</dt><dd>{wordpressLabels[row.deliverables.wordpress.state]}{row.deliverables.wordpress.syncedVersion != null && ` · 版本 ${row.deliverables.wordpress.syncedVersion}`}</dd>
         </dl>}
         {row.ledger && <DraftLedgerCard ledger={row.ledger} />}
-        <p className="mt-3 text-sm leading-7 text-ink-3">{row.wordpress.currentSynced && !dirty ? '当前版本与已核对的 WordPress 草稿对应。' : delivery.wordpressWritesAllowed ? '修改稿件后，需要审核当前版本，再更新原 WordPress 草稿。' : '正文变更后重新审核。确认当前成品后可下载交付包。'}</p>
+        <p className="mt-3 text-sm leading-7 text-ink-3">{row.wordpress.currentSynced && !dirty ? '当前版本与已核对的 WordPress 草稿对应。' : delivery.wordpressWritesAllowed ? '修改稿件后，需要审核当前版本，再更新原 WordPress 草稿。' : row.status === 'approved' && row.deliverables?.bundle.state === 'ready' ? '当前正文与封面均已确认，可直接下载交付包，或在官网发布后派生海外社媒稿。' : OPERATOR_STATUS_COPY.draftPendingConfirmation}</p>
+        {row.status === 'approved' && <p className="mt-2 text-sm"><Link to={`/admin/studio/social?tab=derive&draft_id=${encodeURIComponent(row.id)}`} className="font-medium text-accent underline underline-offset-2">去派生本稿的海外社媒帖文 →</Link></p>}
       </Card>
       <Card title="单独下载正文">
         {row.status === 'approved' && !dirty ? <div className="flex flex-wrap gap-3">

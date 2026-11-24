@@ -102,30 +102,31 @@ export interface Column<T> {
   align?: "right";
 }
 
-export function DataTable<T>({ rows, columns, rowKey, empty = "暂无数据", onRowClick, dense }: { rows: T[]; columns: Column<T>[]; rowKey: (r: T) => string | number; empty?: ReactNode; onRowClick?: (r: T) => void; dense?: boolean }) {
+export function DataTable<T>({ rows, columns, rowKey, empty = "暂无数据", onRowClick, dense, mobileStack = false }: { rows: T[]; columns: Column<T>[]; rowKey: (r: T) => string | number; empty?: ReactNode; onRowClick?: (r: T) => void; dense?: boolean; mobileStack?: boolean }) {
   const scrollable = useContext(InScrollCard);
   if (!rows.length) return <Empty>{empty}</Empty>;
   return (
-    <div className={scrollable ? "min-h-0 flex-1 overflow-auto" : "overflow-x-auto"} tabIndex={scrollable ? 0 : undefined}>
-      <table className="w-full min-w-[640px] border-collapse text-left text-[13px]">
-        <thead>
-          <tr className="border-b border-line text-[12px] text-ink-3">
+    <div className={scrollable ? "min-h-0 flex-1 overflow-auto" : mobileStack ? "seo-responsive-table overflow-x-auto" : "overflow-x-auto"} tabIndex={scrollable ? 0 : undefined}>
+      <table role={mobileStack ? "table" : undefined} className="w-full min-w-[640px] border-collapse text-left text-[13px]">
+        <thead role={mobileStack ? "rowgroup" : undefined}>
+          <tr role={mobileStack ? "row" : undefined} className="border-b border-line text-[12px] text-ink-3">
             {columns.map((c) => (
-              <th key={c.key} className={`whitespace-nowrap px-3 py-2 font-medium ${scrollable ? "sticky top-0 z-10 bg-surface" : ""} ${c.align === "right" ? "text-right" : ""} ${c.className ?? ""}`}>
+              <th key={c.key} role={mobileStack ? "columnheader" : undefined} className={`whitespace-nowrap px-3 py-2 font-medium ${scrollable ? "sticky top-0 z-10 bg-surface" : ""} ${c.align === "right" ? "text-right" : ""} ${c.className ?? ""}`}>
                 {c.label}
               </th>
             ))}
           </tr>
         </thead>
-        <tbody>
+        <tbody role={mobileStack ? "rowgroup" : undefined}>
           {rows.map((r) => (
             <tr
               key={rowKey(r)}
+              role={mobileStack ? "row" : undefined}
               onClick={onRowClick ? () => onRowClick(r) : undefined}
               className={`border-b border-line/70 last:border-0 ${onRowClick ? "cursor-pointer transition-colors hover:bg-bg-sunk/60" : ""}`}
             >
               {columns.map((c) => (
-                <td key={c.key} className={`${dense ? "py-1.5" : "py-2.5"} px-3 align-top text-ink-2 ${c.align === "right" ? "num text-right" : ""} ${c.className ?? ""}`}>
+                <td key={c.key} role={mobileStack ? "cell" : undefined} data-label={mobileStack && typeof c.label === "string" ? c.label : undefined} className={`${dense ? "py-1.5" : "py-2.5"} px-3 align-top text-ink-2 ${c.align === "right" ? "num text-right" : ""} ${c.className ?? ""}`}>
                   {c.render(r)}
                 </td>
               ))}

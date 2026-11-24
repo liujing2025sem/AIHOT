@@ -319,8 +319,9 @@ body:has(.admin-workspace) [role="dialog"] {
 .seo-funnel strong { display: block; font-size: 17px; font-variant-numeric: tabular-nums; }
 .seo-funnel svg { position: absolute; right: 10px; top: 10px; width: 12px; height: 12px; color: var(--ink-4); }
 .seo-funnel small { display: block; font-size: 12px; color: var(--ink-3); }
-.seo-connector-status { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 9999px; background: var(--surface); padding: 4px 10px; font-size: 12px; color: var(--ink-2); }
-.seo-audits .overflow-x-auto { max-height: 18rem; }
+.seo-connector-status { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; max-width: 100%; border: 1px solid var(--line); border-radius: 9999px; background: var(--surface); padding: 4px 10px; font-size: 12px; line-height: 1.4; color: var(--ink-2); }
+.seo-audits .overflow-x-auto { max-height: 22rem; }
+.seo-audits table { min-width: 0; }
 .persona-evaluation { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; }
 .seo-geo-board .admin-card { min-width: 0; }
 .seo-geo-board .admin-card > div:first-child { flex-wrap: wrap; }
@@ -345,9 +346,22 @@ body:has(.admin-workspace) [role="dialog"] {
   .operator-steps small { font-size: 11px; }
   .operator-tabs { gap: 0 12px; }
   .operator-tabs :is(a, button) { font-size: 13px; }
-  .seo-funnel a { padding: 7px 5px; }
-  .seo-funnel svg { display: none; }
-  .seo-funnel h2 { font-size: 11px; line-height: 1.4; }
-  .seo-funnel strong { margin-top: 3px; font-size: 13px; }
+  .seo-funnel { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: var(--radius-control); overflow: hidden; }
+  .seo-funnel a { padding: 10px 12px; background: var(--surface-2); border-inline-start: 0; }
+  .seo-funnel a + a { border-inline-start: 0; }
+  .seo-funnel a:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .seo-funnel svg { display: block; right: 10px; top: 10px; }
+  .seo-funnel h2 { padding-inline-end: 16px; font-size: 12px; line-height: 1.4; word-break: keep-all; }
+  .seo-funnel strong { margin-top: 3px; font-size: 15px; line-height: 1.35; }
   .persona-evaluation { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 640px) {
+  .seo-responsive-table { overflow-x: visible; }
+  .seo-responsive-table table { display: block; min-width: 0; }
+  .seo-responsive-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .seo-responsive-table tbody { display: grid; gap: 12px; }
+  .seo-responsive-table tr { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--surface-2); }
+  .seo-responsive-table td { display: block; min-width: 0; padding: 0; }
+  .seo-responsive-table td[data-label]::before { content: attr(data-label); display: block; margin-bottom: 2px; font-size: 11px; font-weight: 600; color: var(--ink-4); }
+  .seo-audits .seo-responsive-table { max-height: none; }
 }

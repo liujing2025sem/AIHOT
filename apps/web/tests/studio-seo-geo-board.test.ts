@@ -4,8 +4,13 @@ import { tmpdir } from 'node:os';
 import nodePath from 'node:path';
 import { test } from 'node:test';
 import { chromium, expect } from '@playwright/test';
-import { CHIPSHOW_DEFAULT_GEO_PERSONAS, recordPersonaPreflightCommand, saveGeoPersonasCommand, CHIPSHOW_STRATEGIC_LANES, evaluateSeoGeoReadiness, summarizeGlobalStudioReceipts, type GscRow, type SeoGeoBoardResponse } from '@aihot/contracts/studio-seo-geo';
-import { commercialKbQuery } from '@aihot/contracts/studio-seo-geo';
+import {
+  CHIPSHOW_CRM_WIN_BASELINE, CHIPSHOW_DEFAULT_GEO_PERSONAS, CHIPSHOW_STRATEGIC_LANES,
+  commercialKbQuery, evaluateSeoGeoReadiness, latestPlatformCitationStatus,
+  recordAiCitationCheckCommand, recordPersonaPreflightCommand, saveGeoPersonasCommand,
+  summarizeGeoOutcomes, summarizeGlobalStudioReceipts, upsertPublishedGeoOutcomeCommand,
+  type GscRow, type PublishedGeoOutcomeView, type SeoGeoBoardResponse,
+} from '@aihot/contracts/studio-seo-geo';
 import { createCommercialKbReader } from '../../api/src/routes/admin-studio-seo-geo.ts';
 import { fakeApi, startWebServer, visit, writeCommercialKbFixture } from './web-server.ts';
 
@@ -132,6 +137,7 @@ test('commercial knowledge opens on demand across editorial pages and copies onl
 
 for (const viewport of [{width:1440,height:900},{width:390,height:844}]) test('operator actions and snapshot boundaries at '+viewport.width, async () => {
   const board = fixture(), writes: {method:string;path:string;input:unknown}[] = [];
+  const outcomes: PublishedGeoOutcomeView[] = [];
   const gsc: GscRow = {id:'gsc-1',query:'service clearance',page:'https://www.chipshow.com/service/',position:4.2,period:null,
     ownership:'own',lane:'component_selection',matchedQuestionId:null,matchedRecommendationId:null,impressions:1400,clicks:12,
     ctr:12/1400,lowCtrHighImpression:true,opportunityKind:'striking_distance'};
@@ -147,11 +153,61 @@ for (const viewport of [{width:1440,height:900},{width:390,height:844}]) test('o
     if (url.pathname === '/api/admin/studio/pitches' || url.pathname === '/api/admin/studio/questions') return {rows:[]};
     if (url.pathname === base) {
       const view = url.searchParams.get('view');
-      assert.ok(['discover','preflight','ops'].includes(view!));
+      assert.ok(['discover','preflight','outcomes','ops'].includes(view!));
       const selectedDraftPersonaInput = url.searchParams.get('draftId') === 'outdoor'
-        ? {...board.draftOptions[1], bodyEn:'Check the front-service clearance.'} : board.selectedDraftPersonaInput;
-      return {...board, view, selectedDraftPersonaInput, connectors:board.connectors.map(c => c.id === 'gsc_api' ? {...c, importedRows: board.gscPanel.totalRows} : c),
-        gscBatches:board.gscPanel.batches, semrushBatches:board.semrushPanel.batches};
+        ? {...board.draftOptions[1], bodyEn:'Check the front-service clearance for a 6m x 3m (18 sqm) C-Slim US warehouse LED cabinet layout CAD drawing.'}
+        : board.selectedDraftPersonaInput;
+      return {
+        ...board, view, selectedDraftPersonaInput,
+        outcomesSummary: summarizeGeoOutcomes(outcomes),
+        outcomesPanel: { summary: summarizeGeoOutcomes(outcomes), outcomes, crmBaseline: CHIPSHOW_CRM_WIN_BASELINE },
+        connectors:board.connectors.map(c => c.id === 'gsc_api' ? {...c, importedRows: board.gscPanel.totalRows} : c),
+        gscBatches:board.gscPanel.batches, semrushBatches:board.semrushPanel.batches,
+      };
+    }
+    if (url.pathname === base + '/outcomes' && req.method === 'POST') {
+      const input = upsertPublishedGeoOutcomeCommand.parse(writes.at(-1)?.input);
+      const latestApproved = 2;
+      const entry: PublishedGeoOutcomeView = {
+        id: input.id ?? 'out-' + (outcomes.length + 1),
+        draftId: input.draftId,
+        draftVersion: input.draftVersion,
+        publishedUrl: input.publishedUrl,
+        site: input.site,
+        publishedAt: input.publishedAt,
+        whatsappShortcode: input.whatsappShortcode ?? null,
+        cadHookEnabled: input.cadHookEnabled,
+        targetGeoTopicId: input.targetGeoTopicId ?? null,
+        linkedSeries: input.linkedSeries,
+        citations: [],
+        qualifiedInquiriesCount: input.qualifiedInquiriesCount ?? null,
+        latestApprovedDraftVersion: latestApproved,
+        needsRepublishSync: latestApproved > input.draftVersion,
+        draftTitleEn: board.draftOptions.find(d => d.draftId === input.draftId)?.titleEn ?? null,
+        draftTitleZh: board.draftOptions.find(d => d.draftId === input.draftId)?.titleZh ?? null,
+        platformStatus: latestPlatformCitationStatus([]),
+      };
+      outcomes.unshift(entry);
+      return entry;
+    }
+    if (url.pathname.startsWith(base + '/outcomes/') && url.pathname.endsWith('/citation') && req.method === 'POST') {
+      const outcomeId = decodeURIComponent(url.pathname.split('/')[6]!);
+      const input = recordAiCitationCheckCommand.parse(writes.at(-1)?.input);
+      const target = outcomes.find(o => o.id === outcomeId);
+      assert.ok(target);
+      target.citations.unshift({
+        id: 'cit-' + (target.citations.length + 1),
+        platform: input.platform,
+        query: input.query,
+        status: input.status,
+        citedUrl: input.citedUrl ?? null,
+        competitorCited: input.competitorCited ?? null,
+        checkedAt: input.checkedAt,
+        notes: input.notes,
+      });
+      if (input.qualifiedInquiriesCount !== undefined) target.qualifiedInquiriesCount = input.qualifiedInquiriesCount;
+      target.platformStatus = latestPlatformCitationStatus(target.citations);
+      return target;
     }
     if (url.pathname === base+'/persona-preflight') {
       const {buyerReactionText, ...input} = recordPersonaPreflightCommand.parse(writes.at(-1)?.input);
@@ -210,9 +266,16 @@ for (const viewport of [{width:1440,height:900},{width:390,height:844}]) test('o
       await expect(page.getByRole('heading',{name:new RegExp(name)})).toBeVisible();
     const views = page.getByRole('navigation',{name:'SEO 与 GEO 视图'});
     const discover = views.getByRole('link',{name:'今天写什么'}), ops = views.getByRole('link',{name:'导入数据与费用复盘'});
-    const preflight = views.getByRole('link',{name:'上线前把关'});
+    const preflight = views.getByRole('link',{name:'上线前把关'}), outcomesTab = views.getByRole('link',{name:'发布后回流'});
     await expect(discover).toHaveAttribute('aria-current','page');
     await expect(page.getByText('GSC 使用 CSV 快照 · GA4、Bing 未接入')).toBeVisible();
+    if (viewport.width <= 640) {
+      const funnelLinks = page.locator('.seo-funnel a');
+      const b0 = await funnelLinks.nth(0).boundingBox();
+      const b1 = await funnelLinks.nth(1).boundingBox();
+      const b2 = await funnelLinks.nth(2).boundingBox();
+      assert.ok(b0 && b1 && b2 && Math.abs(b0.y - b1.y) < 4 && b2.y > b0.y + 20, 'mobile funnel uses clean 2-column grid');
+    }
     const gscImport = page.locator('details').filter({has:page.getByText(/导入 GSC 查询快照 CSV/)});
     await expect(page.getByRole('heading',{name:'全站费用与孤儿回执台账'})).toHaveCount(0);
     assert.doesNotMatch(html,/studio-task:blocked/);
@@ -231,7 +294,7 @@ for (const viewport of [{width:1440,height:900},{width:390,height:844}]) test('o
     await expect(page.getByText(/基线载入完成/)).toBeVisible();
     await expect(seed).toHaveCount(0);
     await discover.click();
-    await expect(observed.getByText('待导入真实 GSC CSV 快照（演练基线绝不伪造 GSC 实测数据）。')).toBeVisible();
+    await expect(observed.getByText('尚未导入真实 GSC CSV：系统绝不伪造点击量，可先用下方 Semrush 竞争缺口卡选词，或点此导入导出表')).toBeVisible();
     await estimates.getByRole('button',{name:/抢占蓝海/}).click();
     await expect(estimates.getByText('novastar vx1000 manual')).toHaveCount(0);
     await estimates.getByRole('button',{name:'全部赛道'}).click();
@@ -263,7 +326,10 @@ for (const viewport of [{width:1440,height:900},{width:390,height:844}]) test('o
     await observed.getByRole('button',{name:'转入买家问题地图'}).click();
     await expect(observed.getByRole('link',{name:'已入问题地图 ✓'})).toBeVisible();
     await expect(observed.getByRole('link',{name:'去命题备料'})).toHaveAttribute('href','/admin/studio/pitch?question_id=question-1');
-    await observed.getByRole('button',{name:'发起旧页升级'}).click();
+    const upgradeBtn = observed.getByRole('button',{name:'发起旧页升级'});
+    const upgradeBox = await upgradeBtn.boundingBox();
+    assert.ok(upgradeBox && upgradeBox.x >= 0 && upgradeBox.x + upgradeBox.width <= viewport.width, '发起旧页升级 never clips horizontally at ' + viewport.width);
+    await upgradeBtn.click();
     await expect(observed.getByRole('link',{name:'查看选题卡 →'})).toHaveAttribute('href',/planning#recommendation-recommendation-1/);
     await ops.click();
     await gscImport.locator('summary').click();
@@ -312,8 +378,36 @@ for (const viewport of [{width:1440,height:900},{width:390,height:844}]) test('o
     await page.getByRole('button',{name:'复制 JSON-LD'}).click();
     await expect(page.getByText('已复制 JSON-LD ✓',{exact:true})).toBeVisible();
     assert.equal(JSON.parse(await page.evaluate(() => navigator.clipboard.readText()))['@type'],'TechArticle');
+    await expect(page.getByRole('heading',{name:'成交转化钩子体检（基于 1,367 赢单铁证）+ 一键发布素材'})).toBeVisible();
+    await page.getByRole('button',{name:'复制 llms.txt 词条'}).click();
+    await expect(page.getByText('已复制 llms.txt 词条 ✓',{exact:true})).toBeVisible();
+    const llmsCopied = await page.evaluate(() => navigator.clipboard.readText());
+    assert.match(llmsCopied, /Cabinet service guide/);
+    assert.doesNotMatch(llmsCopied, /[\u3400-\u9fff]|AIHOT|Unishine|Hemao/i);
+    await page.getByRole('button',{name:'复制英文 CAD 转化钩子块'}).click();
+    await expect(page.getByText('已复制英文 CAD 转化钩子块 ✓',{exact:true})).toBeVisible();
+    const cadCopied = await page.evaluate(() => navigator.clipboard.readText());
+    assert.match(cadCopied, /CAD layout/i);
+    assert.doesNotMatch(cadCopied, /[\u3400-\u9fff]|AIHOT|Unishine|Hemao/i);
     await page.getByText('展开 JSON-LD 与逐项诊断',{exact:true}).click();
-    await expect(page.locator('pre')).toContainText('TechArticle');
+    await expect(page.locator('.seo-audits pre')).toContainText('TechArticle');
+    await outcomesTab.click();
+    await expect(outcomesTab).toHaveAttribute('aria-current','page');
+    await expect(page.getByText('未回流', {exact:true})).toBeVisible();
+    await page.getByLabel('发布正文版本').fill('1');
+    await page.getByLabel('官网实际发布 URL').fill('https://www.chipshow.com/guides/cabinet-service-guide/');
+    await page.getByLabel('WhatsApp / CAD 追踪短码').fill('CS-WA-CAB01');
+    await page.getByRole('button',{name:'登记官网发布回流'}).click();
+    await expect(page.getByText('稿件已升版待同步')).toBeVisible();
+    await expect(page.getByText('有效询盘：未回流')).toBeVisible();
+    await page.getByText('记录 AI 引用核查与有效询盘').click();
+    await page.getByLabel('AI 平台').selectOption('perplexity');
+    await page.getByLabel('实测买家提问').fill('6x3m outdoor LED cabinet clearance guide');
+    await page.getByLabel('有效询盘数').fill('3');
+    await page.getByRole('button',{name:'保存本次引用核查'}).click();
+    await expect(page.getByText('有效询盘：3 条')).toBeVisible();
+    await expect(page.getByLabel('四平台 AI 引用状态').getByText('已引用', {exact:true})).toBeVisible();
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'outcomes tab no horizontal overflow at ' + viewport.width);
     await ops.click();
     await page.getByRole('link',{name:'7天',exact:true}).click();
     await expect(page.getByRole('link',{name:'7天',exact:true})).toHaveAttribute('aria-current','page');
