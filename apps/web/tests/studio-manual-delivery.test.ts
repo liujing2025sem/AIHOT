@@ -497,7 +497,7 @@ test('cover upload failures retain the file and both descriptions until a confir
     const uploadUrl = web.origin + '/api/admin/studio/drafts/cover-input-0/covers';
     await page.route(uploadUrl, async route => route.request().method() === 'POST' ? route.abort('failed') : route.continue());
     await page.getByRole('button', { name: '上传为候选', exact: true }).click();
-    await expect(page.getByText('网络错误，请稍后再试', { exact: true })).toBeVisible();
+    await expect(page.getByText('暂未确认保存结果（网络连接中断），请先刷新或回读列表核对是否已生效，再决定是否重试', { exact: true })).toBeVisible();
     await expectRetained();
     await page.unroute(uploadUrl);
     fixture.upload.status = 200;

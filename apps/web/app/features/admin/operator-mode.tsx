@@ -21,7 +21,7 @@ export function OperatorModeSwitch() {
   return <div className="operator-mode" role="group" aria-label="工作区显示模式">
     {(['focus', 'expert'] as const).map(value =>
       <button key={value} type="button" aria-pressed={mode === value} onClick={() => select(value)}>
-        {value === 'focus' ? '专注' : '专家'}<span className="max-sm:sr-only">模式</span>
+        {value === 'focus' ? '专注' : '专家'}<span className="operator-mode-suffix max-sm:sr-only">模式</span>
       </button>)}
   </div>;
 }

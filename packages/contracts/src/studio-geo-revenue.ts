@@ -1644,7 +1644,11 @@ function collectSafeAttributionLines(input: BidKitExportInput): string[] {
     if (ref.identity !== 'EXTERNAL_AUTHORITY_REF' && !ref.attributionRequired && !ref.attributionText) continue;
 
     const publisher = sanitizePublicEnglish(ref.publisher ?? '');
-    const customNote = sanitizePublicEnglish(ref.attributionText ?? '');
+    const rawNote = ref.attributionText ?? '';
+    const knownAuth = KNOWN_AUTHORITY_ATTRIBUTIONS.find(a => a.match.test(publisher) || a.match.test(rawNote));
+    const customNote = CJK_RE.test(rawNote)
+      ? (knownAuth?.note ?? '')
+      : sanitizePublicEnglish(rawNote);
     const safeUrl = ref.sourceUrl && isSafeHttpUrl(ref.sourceUrl) ? ref.sourceUrl.trim() : '';
     const key = (publisher || customNote || safeUrl).toLowerCase();
     if (!key || seen.has(key)) continue;
