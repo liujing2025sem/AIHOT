@@ -6,6 +6,7 @@ import { Activity, BookOpenText, ChevronDown, ChevronRight, Files, House, Layers
 import type { Route } from './+types/layout';
 import type { AdminMe, AdminNavCounts } from '@aihot/contracts/admin';
 import { NavigationProgress } from '../../components/shell/Chrome';
+import { ThemeSwitch } from '../../components/shell/ThemeSwitch';
 import { Button } from '../../components/ui/primitives/button';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../../components/ui/primitives/tooltip';
 import { Toaster } from '../../features/admin/toast';
@@ -121,17 +122,19 @@ export default function AdminLayout({ loaderData }: Route.ComponentProps) {
         </footer>
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="studio-header sticky top-0 z-30 flex h-16 shrink-0 items-center justify-between border-b border-line bg-surface px-3 sm:px-6">
-          <div className="flex min-w-0 items-center gap-2">
+        <header className="studio-header sticky top-0 z-30 flex h-16 shrink-0 items-center justify-between border-b border-line bg-surface px-2 sm:px-6">
+          <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
             <Button type="button" variant="ghost" size="icon" className="hidden lg:inline-flex" aria-label={collapsed ? '展开侧栏' : '收起侧栏'} onClick={() => setCollapsed(v => !v)}>{collapsed ? <PanelLeftOpen/> : <PanelLeftClose/>}</Button>
-            <Button type="button" variant="ghost" size="icon" className="lg:hidden" popoverTarget="studio-sidebar" aria-label="打开工作台导航"><Menu/></Button>
+            <Button type="button" variant="ghost" size="icon" className="size-9 lg:hidden sm:size-10" popoverTarget="studio-sidebar" aria-label="打开工作台导航"><Menu/></Button>
             <span className="hidden text-xs text-ink-4 sm:inline">编辑台</span><ChevronRight className="hidden size-3 text-ink-4 sm:inline" aria-hidden="true"/>
             <span className="truncate text-sm font-medium">{current?.label || '内容工作'}</span>
           </div>
           <div className="studio-header-tools">
             <Link to="/admin/studio?tab=tasks" aria-label="查看处理进度" title="查看处理进度"><Activity/><span className="hidden md:inline">查看处理进度</span></Link>
-            <button type="button" popoverTarget="operator-guide-popover" aria-label="新手 4 步指南"><BookOpenText/><span><span className="hidden sm:inline">新手 </span>4 步指南</span></button>
-            <OperatorGuide/><OperatorModeSwitch/>
+            <button type="button" popoverTarget="operator-guide-popover" aria-label="新手 4 步指南" title="新手 4 步指南"><BookOpenText/><span className="hidden sm:inline">新手 4 步指南</span></button>
+            <OperatorGuide/>
+            <ThemeSwitch className="studio-theme-switch h-[30px] w-[78px] shrink-0 sm:h-[32px] sm:w-[96px]"/>
+            <OperatorModeSwitch/>
           </div>
         </header>
         <main id="admin-main" className="min-w-0 flex-1"><Outlet/></main>

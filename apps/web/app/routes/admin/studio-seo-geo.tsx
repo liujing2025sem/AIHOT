@@ -22,20 +22,6 @@ const endpoint = '/api/admin/studio/seo-geo', imports = '/api/admin/studio/searc
 const planning = '/admin/studio/planning';
 const disclosure = 'operator-disclosure mt-3 rounded-control bg-bg-sunk px-3 py-2 text-xs leading-6';
 const linkStyle = 'text-accent-ink underline underline-offset-2';
-// The shared editorial shell sets its own light palette. This route also follows the reader's dark theme.
-const darkPalette = `.admin-workspace:has(.seo-geo-board) {
-  --ok: inherit; --ok-ink: inherit; --ok-soft: inherit;
-}
-[data-theme="dark"] .admin-workspace:has(.seo-geo-board) {
-  color-scheme: dark;
-  --bg: inherit; --bg-sunk: inherit; --bg-muted: inherit; --surface: inherit; --surface-2: inherit;
-  --raised: inherit; --sidebar: inherit; --well: inherit; --control-border: inherit;
-  --ink: inherit; --ink-2: inherit; --ink-3: inherit; --ink-4: inherit;
-  --line: inherit; --line-strong: inherit; --line-soft: inherit;
-  --accent: inherit; --accent-ink: inherit; --accent-contrast: inherit; --accent-soft: inherit; --accent-softer: inherit;
-  --amber: inherit; --amber-ink: inherit;
-  --amber-soft: inherit; --hot: inherit; --hot-soft: inherit;
-}`;
 type Command = ReturnType<typeof useAdminAction>;
 const emptyOutcomesPanel: GeoOutcomesPanelData = {
   summary: {
@@ -305,7 +291,6 @@ export default function SeoGeoBoard({loaderData: data}: Route.ComponentProps) {
     ? data.draftAudits.find(a => a.draftId === data.personas.selectedDraftPersonaInput?.draftId) ?? data.draftAudits[0]
     : undefined;
   return <AdminPage title="SEO 与 GEO 增长作战台" actions={<span className="seo-connector-status"><Cable aria-hidden="true"/>GSC 使用 CSV 快照 · GA4、Bing 未接入</span>}>
-    <style>{darkPalette}</style>
     <div className="seo-geo-board">
       <WorkflowStepper active={data.view === 'outcomes' ? 4 : data.view === 'preflight' ? 3 : 1}/>
       <Funnel board={data.funnel}/>
