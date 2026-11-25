@@ -99,7 +99,7 @@ export default function Studio({ loaderData: data }: Route.ComponentProps) {
   const [importError, setImportError] = useState('');
   const [generationStep, setGenerationStep] = useState('');
   const generatingRef = useRef(false);
-  const { run, busy: actionBusy } = useAdminAction();
+  const { run, busy: actionBusy, getLastOutcome } = useAdminAction();
   const revalidator = useRevalidator();
   const [extracting, setExtracting] = useState(false);
   const [stopping, setStopping] = useState(false);
@@ -167,11 +167,13 @@ export default function Studio({ loaderData: data }: Route.ComponentProps) {
         const result = await run<Extraction>('POST', `/api/admin/studio/materials/${a.id}/extract`, {}, { revalidate: false });
         setResults(items => [...items, { id: a.id, title: a.title, result }]);
         if (result?.material) setSelected(items => items.map(item => item.id === a.id ? { ...item, ...result.material, body_length: result.material.body_length ?? result.material.body_text?.length ?? item.body_length } : item));
+        if (getLastOutcome()?.authExpired) break;
       }
     } finally {
       extractingRef.current = false;
       setExtracting(false);
-      void revalidator.revalidate();
+      const outcome = getLastOutcome();
+      if (!outcome?.authExpired && outcome?.status !== 'unknown') void revalidator.revalidate();
     }
   };
   const switchTab = (value: string) => { const next = new URLSearchParams(sp); next.set('tab', value); setSp(next); };
@@ -202,7 +204,8 @@ export default function Studio({ loaderData: data }: Route.ComponentProps) {
     } finally {
       generatingRef.current = false;
       setGenerationStep('');
-      void revalidator.revalidate();
+      const outcome = getLastOutcome();
+      if (!outcome?.authExpired && outcome?.status !== 'unknown') void revalidator.revalidate();
     }
   };
   const composeBrief = async () => {

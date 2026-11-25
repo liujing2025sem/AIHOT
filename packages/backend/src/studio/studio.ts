@@ -174,13 +174,13 @@ async function prepareStudioTask(
     const [card] = await db<{ id: string; question_id: string | null; document: Record<string, unknown> }[]>`
       SELECT id, question_id, document FROM studio_recommendations WHERE id=${body.planning_context.card_id}`;
     if (!card) invalid('选题卡不存在，请重新选择。');
-    // Server-lock catalog provenance from the stored recommendation card (or existing task snapshot on re-bind).
+    // Server-lock catalog provenance strictly from the authoritative recommendation card.
     const cardOrigin = card.document?.origin === 'catalog' ? 'catalog' as const : undefined;
     const cardRefs = Array.isArray(card.document?.catalog_refs) && card.document.catalog_refs.length
       ? card.document.catalog_refs
       : undefined;
-    const lockedOrigin = preservedPlan?.origin ?? cardOrigin;
-    const lockedRefs = preservedPlan?.catalog_refs?.length ? preservedPlan.catalog_refs : cardRefs;
+    const lockedOrigin = cardOrigin ?? preservedPlan?.origin;
+    const lockedRefs = cardRefs ?? (preservedPlan?.catalog_refs?.length ? preservedPlan.catalog_refs : undefined);
     const { origin: _dropOrigin, catalog_refs: _dropRefs, ...planRest } = body.planning_context;
     lockedPlan = {
       ...planRest,
@@ -197,7 +197,10 @@ async function prepareStudioTask(
     if (!mat.articleId) return mat;
     const rev = articleRevisionById.get(mat.articleId);
     if (rev === undefined) invalid(`项目材料“${mat.title}”引用的素材（${mat.articleId}）未绑定到当前任务。`);
-    return { ...mat, articleRevision: mat.articleRevision ?? rev };
+    if (mat.articleRevision !== undefined && mat.articleRevision !== null && mat.articleRevision !== rev) {
+      invalid(`项目材料“${mat.title}”引用的素材版本（v${mat.articleRevision}）与当前任务已绑定版本（v${rev}）不一致。`);
+    }
+    return { ...mat, articleRevision: rev };
   });
   const methods = await camosMethods({ query: (rows.map(a => a.title).join(' ') || lockedPlan?.question || 'LED display editorial').slice(0, 500), writing: body.writing });
   const profile = await aggregateWritingProfile(db);
@@ -238,18 +241,39 @@ export async function bindStudioTaskMaterials(id:string,input:unknown,actor:stri
   const held=task.state==='received'&&task.response?.drafts?.length===0&&task.response.decisions?.every((d:{decision:string})=>d.decision==='HOLD');
   const projectOnlyBind = body.article_ids === undefined && (body.project_context !== undefined || body.project_materials !== undefined);
   if((!projectOnlyBind && task.state!=='waiting'&&!held)||!previous.editorial_plan)invalid('仅待补证据或零稿HOLD的选题任务可绑定素材。');
-  const nextArticleIds = body.article_ids ?? previous.articles.map(a => a.binding.article_id);
-  const packet=await prepareStudioTask(id,{
-    article_ids: nextArticleIds,
-    writing: previous.writing,
-    planning_context: previous.editorial_plan,
-    project_context: body.project_context ?? previous.project_context,
-    project_materials: body.project_materials ?? previous.project_materials,
-  }, sql, previous.editorial_plan);
+  let packet: Packet;
+  if (projectOnlyBind) {
+    // Patch ONLY project_context/project_materials onto the existing packet so snapshots, pitch, and received receipt stay intact.
+    const existingRevById = new Map(previous.articles.map(a => [a.binding.article_id, a.binding.revision]));
+    const nextMaterials = (body.project_materials ?? previous.project_materials)?.map(mat => {
+      if (!mat.articleId) return mat;
+      const rev = existingRevById.get(mat.articleId);
+      if (rev === undefined) invalid(`项目材料“${mat.title}”引用的素材（${mat.articleId}）未绑定到当前任务。`);
+      if (mat.articleRevision !== undefined && mat.articleRevision !== null && mat.articleRevision !== rev) {
+        invalid(`项目材料“${mat.title}”引用的素材版本（v${mat.articleRevision}）与当前任务已绑定版本（v${rev}）不一致。`);
+      }
+      return { ...mat, articleRevision: rev };
+    });
+    packet = packetSchema.parse({
+      ...previous,
+      ...(body.project_context !== undefined ? { project_context: body.project_context } : {}),
+      ...(nextMaterials !== undefined ? { project_materials: nextMaterials } : {}),
+    });
+  } else {
+    const nextArticleIds = body.article_ids ?? previous.articles.map(a => a.binding.article_id);
+    packet = await prepareStudioTask(id, {
+      article_ids: nextArticleIds,
+      writing: previous.writing,
+      planning_context: previous.editorial_plan,
+      pitch: previous.pitch,
+      project_context: body.project_context ?? previous.project_context,
+      project_materials: body.project_materials ?? previous.project_materials,
+    }, sql, previous.editorial_plan);
+  }
   return sql.begin(async tx=>{
     const [current]=await tx`SELECT state,request,response_hash FROM studio_tasks WHERE id=${id} FOR UPDATE`;
     if(current.state!==task.state||current.response_hash!==task.response_hash||JSON.stringify(current.request)!==JSON.stringify(task.request))throw new Conflict('任务已更新，请刷新后继续。');
-    await checkSources(packet,tx);
+    if (!projectOnlyBind) await checkSources(packet,tx);
     if (projectOnlyBind) {
       await tx`UPDATE studio_tasks SET request=${tx.json(packet as never)} WHERE id=${id}`;
     } else {

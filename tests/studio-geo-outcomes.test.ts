@@ -565,6 +565,36 @@ test('upsert validates draftVersion and site-host alignment, and citation checks
       SELECT count(*)::int AS n FROM audit_log WHERE actor = ${actor} AND action = 'studio.seo_geo.record_citation'`;
     assert.equal(replayed?.qualifiedInquiriesCount, 4, 'replaying older Idempotency-Key must not regress newer inquiry count');
     assert.equal(auditAfterReplay, auditBeforeReplay, 'replaying already-processed Idempotency-Key must not append duplicate audit log');
+
+    // 5. Replaying a second Idempotency-Key that previously matched via tuple-dedupe must also short-circuit via seenKeys.
+    const secondTupleKey = `adm-tuple-second-${tag()}`;
+    await recordAiCitationCheck(sql, outcomeA.id, {
+      platform: 'chatgpt',
+      query: 'oregon convention center led wall power sheet',
+      status: 'mentioned',
+      checkedAt: '2026-11-24',
+      qualifiedInquiriesCount: 5,
+    }, actor, { idempotencyKey: secondTupleKey });
+    await recordAiCitationCheck(sql, outcomeA.id, {
+      platform: 'google_aio',
+      query: 'oregon convention center led wall power sheet',
+      status: 'cited',
+      checkedAt: '2026-11-24',
+      qualifiedInquiriesCount: 7,
+    }, actor, { idempotencyKey: `adm-newer-inq2-${tag()}` });
+    const [{ n: auditBeforeSecondReplay }] = await sql<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM audit_log WHERE actor = ${actor} AND action = 'studio.seo_geo.record_citation'`;
+    const replayedSecond = await recordAiCitationCheck(sql, outcomeA.id, {
+      platform: 'chatgpt',
+      query: 'oregon convention center led wall power sheet',
+      status: 'mentioned',
+      checkedAt: '2026-11-24',
+      qualifiedInquiriesCount: 5,
+    }, actor, { idempotencyKey: secondTupleKey });
+    const [{ n: auditAfterSecondReplay }] = await sql<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM audit_log WHERE actor = ${actor} AND action = 'studio.seo_geo.record_citation'`;
+    assert.equal(replayedSecond?.qualifiedInquiriesCount, 7, 'replaying tuple-deduped second Idempotency-Key must not regress newer inquiry count');
+    assert.equal(auditAfterSecondReplay, auditBeforeSecondReplay, 'replaying tuple-deduped second Idempotency-Key must not append duplicate audit log');
   } finally {
     await cleanupFixture([idA, idB]);
   }

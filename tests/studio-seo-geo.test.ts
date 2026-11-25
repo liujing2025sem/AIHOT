@@ -357,6 +357,7 @@ test('preflight board blocks negated false-positives and wires server-evaluated 
           category: 'power_structural_interface',
           title: 'C-Slim-P6 US 120/208V 60Hz Power & Load Separation',
           evidenceIdentity: 'SPEC_CATALOG_BOUND',
+          verificationStatus: 'verified_primary',
           coveredModels: ['C-Slim-P6'],
           includesPeakAndTypicalPower: true,
           voltageGridScope: 'US_60HZ',

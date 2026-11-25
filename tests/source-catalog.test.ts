@@ -228,6 +228,21 @@ test('POST /api/admin/sources/catalog/promote -> question_id=null -> readback ->
     assert.equal(card.document.catalog_refs?.length, 1);
     assert.equal(card.document.catalog_refs?.[0]?.key, 'NA-EX-METRO4683');
     assert.equal(card.document.catalog_refs?.[0]?.deadline, '2026-12-08 14:00 PST');
+    assert.equal(card.document.catalog_refs?.[0]?.addendumVersion, 'Addendum 2');
+    assert.equal(card.document.catalog_refs?.[0]?.addendumPublishedAt, '2026-11-23');
+
+    // Non-addendum notice (PAVCO replacement NOI with page modification date 2024-10-08) must NOT extract an addendumPublishedAt.
+    const pavcoRes = await app.inject({
+      method: 'POST',
+      url: '/api/admin/sources/catalog/promote',
+      headers,
+      payload: { kind: 'procurement_example', key: 'NA-EX-PAVCO' },
+    });
+    assert.equal(pavcoRes.statusCode, 200);
+    const pavcoCard = (await recommendationOverview()).rows.find((row) => row.id === pavcoRes.json<{ id: string }>().id);
+    assert.equal(pavcoCard?.document.catalog_refs?.[0]?.addendumVersion ?? null, null);
+    assert.equal(pavcoCard?.document.catalog_refs?.[0]?.addendumPublishedAt ?? null, null);
+
     // Automated metrics denominator remains unpolluted (trigger === 'M' goes to manual_total)
     assert.equal(overview.metrics.total, 0);
     assert.equal(overview.metrics.manual_total, 3);

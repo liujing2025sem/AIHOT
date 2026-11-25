@@ -360,12 +360,31 @@ test('E2E Oregon Convention Center #4683 business loop: catalog -> promote -> ad
     assert.match(rfi, /UL 48 \/ UL 62368-1/);
     assert.match(rfi, /Branch Power/);
 
-    // 4d. Binding structured project materials via normal HTTP bind endpoint upgrades preflight to requirements_with_materials
+    // 4d. Binding mismatched articleRevision must fail; valid partial project_context + project_materials preserves Oregon #4683 deadline/addendum and upgrades tier
+    const badRevRes = await app.inject({
+      method: 'POST',
+      url: `/api/admin/studio/tasks/${encodeURIComponent(adopted.task_id)}/materials`,
+      headers,
+      payload: {
+        project_materials: [{
+          id: 'mat-bad-rev',
+          category: 'ul_safety_certification',
+          title: 'Stale revision cert',
+          evidenceIdentity: 'FIRST_PARTY_MEASURED',
+          verificationStatus: 'verified_primary',
+          articleId,
+          articleRevision: 999,
+        }],
+      },
+    });
+    assert.equal(badRevRes.statusCode, 400);
+
     const bindProjectRes = await app.inject({
       method: 'POST',
       url: `/api/admin/studio/tasks/${encodeURIComponent(adopted.task_id)}/materials`,
       headers,
       payload: {
+        project_context: { proposedModel: 'C-Slim-P2.6' },
         project_materials: [
           {
             id: 'mat-oregon-ul-ru',
@@ -373,7 +392,7 @@ test('E2E Oregon Convention Center #4683 business loop: catalog -> promote -> ad
             title: 'C-Slim PSU UL RU E999999',
             evidenceIdentity: 'UPSTREAM_SUPPLIER_REF',
             verificationStatus: 'verified_primary',
-            coveredModels: ['C-Slim'],
+            coveredModels: ['C-Slim-P2.6'],
             ulListingKind: 'component_recognition_ru',
             ulJurisdictionScope: 'US',
             verifiedAt: '2026-11-24T08:00:00Z',
@@ -391,6 +410,8 @@ test('E2E Oregon Convention Center #4683 business loop: catalog -> promote -> ad
     assert.equal(withMaterialsRes.statusCode, 200);
     const withMaterials = withMaterialsRes.json<Extract<ScopedSeoGeoBoard, { view: 'preflight' }>>();
     assert.equal(withMaterials.projectMaterialCheck?.tier, 'requirements_with_materials');
+    assert.match(withMaterials.preBidChecklistEn ?? '', /2026-12-08 14:00 PST/, 'partial project_context override must retain Oregon deadline');
+    assert.match(withMaterials.preBidChecklistEn ?? '', /Addendum 2 \(2026-11-23\)/, 'partial project_context override must retain Oregon addendum');
     assert.equal(
       withMaterials.projectMaterialCheck?.items.find((i) => i.id === 'ul_safety_certification')?.evidence,
       'conflicting',

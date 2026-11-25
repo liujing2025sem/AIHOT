@@ -33,6 +33,7 @@ export class CorruptedGeoOutcomesError extends Conflict {
 const storedCitationSchema = AiCitationSnapshotSchema.extend({
   id: z.string().trim().min(1).max(120),
   outcomeId: z.string().trim().min(1).max(120),
+  seenKeys: z.array(z.string().trim().min(1).max(200)).max(64).optional(),
 }).strict();
 type StoredCitationCheck = z.infer<typeof storedCitationSchema>;
 
@@ -170,7 +171,7 @@ function toOutcomeView(
   draft?: DraftMeta,
 ): PublishedGeoOutcomeView {
   const citations: AiCitationSnapshot[] = checks.length
-    ? checks.map(({ outcomeId: _outcomeId, ...snapshot }) => snapshot)
+    ? checks.map(({ outcomeId: _outcomeId, seenKeys: _seenKeys, ...snapshot }) => snapshot)
     : outcome.citations;
   const latestApprovedDraftVersion = draft?.status === 'approved' ? draft.version : null;
   return {
@@ -287,11 +288,15 @@ export async function recordAiCitationCheck(
       }
     }
     const normalizedQuery = normalizeCitationQuery(parsed.query);
+    const trimmedKey = opts.idempotencyKey?.trim();
     const existingById = requestedId
       ? citations.findIndex(c => c.id === requestedId && c.outcomeId === outcomeId)
       : -1;
-    // Exact Idempotency-Key replay (without an explicit observation id revision): return current view with zero side effects or inquiry regression.
-    if (existingById >= 0 && !parsed.id?.trim() && opts.idempotencyKey?.trim()) {
+    const existingBySeenKey = trimmedKey
+      ? citations.findIndex(c => c.outcomeId === outcomeId && c.seenKeys?.includes(trimmedKey))
+      : -1;
+    // Exact Idempotency-Key replay (whether matched by primary ID or tuple-deduped seenKeys): return current view with zero side effects or inquiry regression.
+    if ((existingById >= 0 || existingBySeenKey >= 0) && !parsed.id?.trim() && trimmedKey) {
       const [draft] = await tx<DraftMeta[]>`
         SELECT id, version, status, document->>'title_en' AS "titleEn", document->>'title_zh' AS "titleZh"
         FROM studio_drafts WHERE id = ${current.draftId}`;
@@ -308,6 +313,9 @@ export async function recordAiCitationCheck(
             && c.status === parsed.status,
         );
     const existing = existingIndex >= 0 ? citations[existingIndex] : undefined;
+    const seenKeys = trimmedKey
+      ? [...new Set([...(existing?.seenKeys ?? []), trimmedKey])].slice(-64)
+      : existing?.seenKeys;
     const snapshot: StoredCitationCheck = {
       id: existing?.id ?? fallbackId,
       outcomeId,
@@ -318,6 +326,7 @@ export async function recordAiCitationCheck(
       competitorCited: parsed.competitorCited ?? null,
       checkedAt: parsed.checkedAt,
       ...(parsed.notes ? { notes: parsed.notes } : {}),
+      ...(seenKeys?.length ? { seenKeys } : {}),
     };
     const nextCitations = existingIndex >= 0
       ? citations.with(existingIndex, snapshot)

@@ -221,7 +221,6 @@ export function parseAdminResponse(res: ResponseLike, rawText: string): ParsedAd
 
 /** Stateful, React-independent runner for admin commands so every concurrency and recovery invariant is standalone-testable. */
 export function createAdminActionRunner(deps: AdminActionRunnerDeps): AdminActionRunner {
-  const MAX_RETAINED_KEYS = 64;
   const keys = new Map<string, string>();
   const inFlightLabels = new Set<string>();
   const inFlightIdentities = new Set<string>();
@@ -276,13 +275,9 @@ export function createAdminActionRunner(deps: AdminActionRunnerDeps): AdminActio
     inFlightLabels.add(label);
     inFlightIdentities.add(identity);
 
-    // Retain pending idempotency keys per canonical submission identity so A -> B -> A reuses A's key.
+    // Retain pending idempotency keys per canonical submission identity until saved (no arbitrary eviction).
     let key = keys.get(identity);
     if (!key) {
-      if (keys.size >= MAX_RETAINED_KEYS) {
-        const oldest = keys.keys().next().value;
-        if (oldest !== undefined) keys.delete(oldest);
-      }
       key = (deps.newKey ?? newIdempotencyKey)();
       keys.set(identity, key);
     }

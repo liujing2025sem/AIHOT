@@ -597,6 +597,7 @@ function hasLocalWarehouseSignal(text: string, matchedSeries: readonly ChipshowW
   if (matchedSeries.length === 0) return false;
   const clauses = splitIntoClauses(stripUrls(text));
   const warehouseRe = /\b(?:us\s+warehouse|eu\s+warehouse|netherlands\s+warehouse|us\/eu\s+(?:local\s+)?(?:warehouse|stock)|us\/nl|local\s+stock|spot[- ]stock|local\s+inventory|fast\s+dispatch)\b/gi;
+  const otherSeriesOnlyRe = /\b(?:for\s+(?:other|another)\s+series|other\s+series\s+only|another\s+series\s+only|only\s+(?:for\s+)?(?:other|another)\s+series)\b/i;
   // Reject if prose mentions a matched series ONLY in negated context (e.g. "No C-Slim, but US warehouse available for other series").
   const mentionedSeries = matchedSeries.filter(s => clauses.some(c => new RegExp(seriesPattern(s).source, 'i').test(c)));
   if (mentionedSeries.length > 0) {
@@ -605,6 +606,8 @@ function hasLocalWarehouseSignal(text: string, matchedSeries: readonly ChipshowW
   }
   return clauses.some(clause => {
     if (!hasPositivePatternInClause(clause, warehouseRe)) return false;
+    const positiveSeriesInClause = matchedSeries.some(s => hasPositivePatternInClause(clause, seriesPattern(s)));
+    if (otherSeriesOnlyRe.test(clause) && !positiveSeriesInClause) return false;
     const negatedInSameClause = matchedSeries.some(s => {
       const re = new RegExp(seriesPattern(s).source, 'gi');
       let m: RegExpExecArray | null;
@@ -1208,17 +1211,20 @@ function resolveApplicability(
 }
 
 function isTrustedBoundMaterial(m: BoundProjectMaterial): boolean {
-  return m.verificationStatus !== 'unverified' && m.verificationStatus !== 'archive_only';
+  return m.verificationStatus === 'verified_primary' || m.verificationStatus === 'verified_secondary';
 }
 
 function extractEn12966Requirements(requestedStandards: readonly string[] | undefined): {
   requiredEditionTokens: string[];
   requiredClasses: string[];
 } {
-  const enLines = (requestedStandards ?? []).filter(s => /\ben\s*12966\b/i.test(s));
-  const corpus = enLines.join(' ');
-  const editionMatches = corpus.match(/\b(?:19|20)\d{2}(?:\s*\+\s*A\d+:\d{4})?\b/gi) ?? [];
-  const classMatches = corpus.match(/\b(?:L[1-3]\(?T?\)?|R[1-3]|C[12]|B[1-7]|T[1-3]|D[1-4]|P[1-3]|WL[1-9]|DSL[1-4])\b/gi) ?? [];
+  const allStandards = requestedStandards ?? [];
+  const enLines = allStandards.filter(s => /\ben\s*12966\b/i.test(s));
+  const editionCorpus = enLines.join(' ');
+  // Performance classes (e.g. "Class L3", "R2", "C2", "T2") may be listed as separate requestedStandards entries alongside EN 12966.
+  const classCorpus = allStandards.join(' ');
+  const editionMatches = editionCorpus.match(/\b(?:19|20)\d{2}(?:\s*\+\s*A\d+:\d{4})?\b/gi) ?? [];
+  const classMatches = classCorpus.match(/\b(?:L[1-3]\(?T?\)?|R[1-3]|C[12]|B[1-7]|T[1-3]|D[1-4]|P[1-3]|WL[1-9]|DSL[1-4])\b/gi) ?? [];
   return {
     requiredEditionTokens: [...new Set(editionMatches.map(s => s.replace(/\s+/g, '').toUpperCase()))],
     requiredClasses: [...new Set(classMatches.map(s => s.toUpperCase()))],
@@ -1228,9 +1234,11 @@ function extractEn12966Requirements(requestedStandards: readonly string[] | unde
 function ulScopeMatchesJurisdiction(
   scope: BoundProjectMaterial['ulJurisdictionScope'],
   jurisdiction: ProjectJurisdiction,
+  requestedStandards?: readonly string[],
 ): boolean {
-  const needsCa = jurisdiction === 'CA' || jurisdiction === 'US_CA';
-  const needsUs = jurisdiction === 'US' || jurisdiction === 'US_CA';
+  const culRequested = standardRequested(requestedStandards, /\bc[ -]?ul\b/i);
+  const needsCa = jurisdiction === 'CA' || jurisdiction === 'US_CA' || culRequested;
+  const needsUs = jurisdiction === 'US' || jurisdiction === 'US_CA' || (standardRequested(requestedStandards, /\bul\s*(?:48|62368)/i) && jurisdiction !== 'CA');
   if (needsCa && needsUs) return scope === 'US_CA';
   if (needsCa) return scope === 'CA' || scope === 'US_CA';
   if (needsUs) return scope === 'US' || scope === 'US_CA';
@@ -1355,7 +1363,7 @@ function evaluateBoundEvidenceForItem(
         const verifiedFull = trusted.filter(m => m.ulListingKind === 'full_display_listing');
         const anyFull = eligible.filter(m => m.ulListingKind === 'full_display_listing');
         const hasRuOnly = eligible.some(m => m.ulListingKind === 'component_recognition_ru' || m.evidenceIdentity === 'UPSTREAM_SUPPLIER_REF');
-        const verifiedScopeOk = verifiedFull.filter(m => ulScopeMatchesJurisdiction(m.ulJurisdictionScope, jurisdiction));
+        const verifiedScopeOk = verifiedFull.filter(m => ulScopeMatchesJurisdiction(m.ulJurisdictionScope, jurisdiction, ctx.requestedStandards));
         coveringMaterials = verifiedScopeOk;
 
         if (anyFull.length === 0 && hasRuOnly) {
@@ -1561,11 +1569,30 @@ function evaluateBoundEvidenceForItem(
       }
 
       case 'addenda_and_submittal_alignment': {
+        const reqAddendum = ctx.tenderRevision?.match(/\baddendum\s*#?\s*(\d+)\b/i)?.[1] ?? null;
+        const revMatches = (m: BoundProjectMaterial): boolean => {
+          if (!reqAddendum) return Boolean(m.standardEdition?.trim() || m.standardCode?.trim());
+          const text = [m.standardEdition ?? '', m.standardCode ?? '', m.title].join(' ');
+          const boundNums = [...text.matchAll(/\baddendum\s*#?\s*(\d+)\b/gi)].map(x => Number(x[1]));
+          return boundNums.some(n => n >= Number(reqAddendum));
+        };
+        const revConflict = reqAddendum !== null
+          && eligible.some(m => {
+            const text = [m.standardEdition ?? '', m.standardCode ?? '', m.title].join(' ');
+            const boundNums = [...text.matchAll(/\baddendum\s*#?\s*(\d+)\b/gi)].map(x => Number(x[1]));
+            return boundNums.length > 0 && Math.max(...boundNums) < Number(reqAddendum);
+          })
+          && !eligible.some(revMatches);
         const verifiedCovering = trusted.filter(
-          m => Boolean(m.verifiedAt?.trim()) && Boolean(m.standardEdition?.trim() || m.standardCode?.trim()),
+          m => Boolean(m.verifiedAt?.trim()) && revMatches(m),
         );
         coveringMaterials = verifiedCovering;
-        if (verifiedCovering.length === 0) {
+        if (revConflict) {
+          evidence = 'conflicting';
+          actionBucket = 'resolve_before_submittal';
+          detailZh = `已绑定补遗版本早于标书最新要求（${ctx.tenderRevision}），禁止按旧版补遗报价，须按最新补遗复核。`;
+          detailEn = `Conflict: bound addendum record predates required ${sanitizePublicEnglish(ctx.tenderRevision ?? '')}; align with the latest addendum.`;
+        } else if (verifiedCovering.length === 0) {
           evidence = 'needs_review';
           actionBucket = 'resolve_before_submittal';
           detailZh = '尚未核验补遗编号/标书版本与核验日期，请登记最新确认补遗（Addenda）与原始时区截标时间。';
@@ -1862,8 +1889,8 @@ export function evaluateProjectBidMaterialCheck(input: ProjectBidCheckInput = {}
 }
 
 const EMAIL_PII_RE = /[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/gi;
-const PHONE_PII_RE = /(?:\+?\d{1,3}[\s.-]?)?(?:\(\d{2,4}\)|\d{2,4})[\s.-]\d{3,4}[\s.-]\d{3,4}\b/g;
-const INTERNAL_TOKEN_RE = /\b(?:aihot|unishine|unishineled|hemao|benchmark_only)\b/gi;
+const PHONE_PII_RE = /(?:\+\d{7,15}\b|(?:\+?\d{1,3}[\s.-]?)?(?:\(\d{2,4}\)|\d{2,4})[\s.-]\d{3,4}[\s.-]\d{3,4}\b)/g;
+const INTERNAL_TOKEN_RE = /(?:\b(?:aihot|unishine|unishineled|hemao)\b|benchmark_only)/gi;
 const UNKNOWN_TZ_CUE_RE = /时区未注明|原文未注明时区|时区待核实|timezone\s*(?:unknown|unverified|not\s+stated)|time\s*zone\s*(?:unknown|unverified|not\s+stated)/i;
 
 function safeDecodeUri(value: string): string {

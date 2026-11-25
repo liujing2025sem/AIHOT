@@ -247,11 +247,11 @@ function asString(value: unknown): string | null {
 function collectRawCatalogRefs(taskRequest: unknown, recommendationCatalogRefs: unknown): Record<string, unknown>[] {
   const req = asRecord(taskRequest);
   const plan = asRecord(req?.editorial_plan);
-  // Authoritative recommendation card catalog_refs take precedence over task-level copies on key collision.
-  const sources = [
-    ...(Array.isArray(recommendationCatalogRefs) ? recommendationCatalogRefs : []),
-    ...(Array.isArray(plan?.catalog_refs) ? plan.catalog_refs : []),
-  ];
+  // When the authoritative DB recommendation card has catalog_refs, use ONLY those so stale/tampered task copies cannot inject extra keys.
+  const cardRefs = Array.isArray(recommendationCatalogRefs) && recommendationCatalogRefs.length > 0
+    ? recommendationCatalogRefs
+    : null;
+  const sources = cardRefs ?? (Array.isArray(plan?.catalog_refs) ? plan.catalog_refs : []);
   const out: Record<string, unknown>[] = [];
   const seen = new Set<string>();
   for (const item of sources) {
@@ -367,7 +367,8 @@ function classifySourceUrlFromCatalog(
       // Catalog file unavailable in synthetic unit environment; fall through cleanly.
     }
   }
-  return { identity: 'EXTERNAL_AUTHORITY_REF', verificationStatus: 'verified_primary' };
+  // Unlisted external URLs stay unverified until explicitly matched to a verified catalog authority or own Chipshow page.
+  return { identity: 'EXTERNAL_AUTHORITY_REF', verificationStatus: 'unverified' };
 }
 
 function extractStructuredEvidence(row: PreflightDraftRow): {
@@ -451,60 +452,73 @@ function extractProjectBidInput(
       ? plan.project_materials
       : [];
 
-  let context: ProjectContextInput | null = rawContext ? { ...(rawContext as ProjectContextInput) } : null;
+  const explicitContext: ProjectContextInput | null = rawContext ? { ...(rawContext as ProjectContextInput) } : null;
 
-  // Hydrate procurement notice metadata ONLY from concrete procurement notices (never ordinary websites/portals).
-  if (!context) {
-    const noticeRef = catalogRefs.find(ref =>
-      ref.kind === 'procurement_example'
-      || (
-        ref.kind !== 'site'
-        && ref.kind !== 'business_source'
-        && Boolean(
-          ref.submission_deadline
-          || ref.deadline
-          || ref.addendum_updated_at
-          || ref.addendumPublishedAt
-          || ref.project_ref
-          || ref.notice_id
-          || ref.procedureOrLot
-          || ref.procurementStage,
-        )
-      ),
-    );
-    if (noticeRef) {
-      const deadlineRaw = asString(noticeRef.submission_deadline) ?? asString(noticeRef.deadline);
-      const tzRaw = asString(noticeRef.timezone);
-      const tzUnknown = (tzRaw && UNKNOWN_TZ_NOTE_RE.test(tzRaw)) || (deadlineRaw && UNKNOWN_TZ_NOTE_RE.test(deadlineRaw));
-      let submissionDeadline: string | null = deadlineRaw;
-      if (deadlineRaw) {
-        if (tzUnknown) {
-          submissionDeadline = `${deadlineRaw.replace(/[（(][^）)]*(?:未注明|待核实)[^）)]*[）)]/g, '').trim()} (original time zone not stated in source notice; verify before submittal)`;
-        } else if (tzRaw && !deadlineRaw.includes(tzRaw)) {
-          submissionDeadline = `${deadlineRaw} (${tzRaw})`;
-        }
+  // Always hydrate procurement notice baseline from concrete procurement notices first, then merge explicit overrides on top
+  // so setting e.g. proposedModel alone never discards the notice's deadline, jurisdiction, or addendum date.
+  let hydratedContext: ProjectContextInput | null = null;
+  const noticeRef = catalogRefs.find(ref =>
+    ref.kind === 'procurement_example'
+    || (
+      ref.kind !== 'site'
+      && ref.kind !== 'business_source'
+      && Boolean(
+        ref.submission_deadline
+        || ref.deadline
+        || ref.addendum_updated_at
+        || ref.addendumPublishedAt
+        || ref.project_ref
+        || ref.notice_id
+        || ref.procedureOrLot
+        || ref.procurementStage,
+      )
+    ),
+  );
+  if (noticeRef) {
+    const deadlineRaw = asString(noticeRef.submission_deadline) ?? asString(noticeRef.deadline);
+    const tzRaw = asString(noticeRef.timezone);
+    const tzUnknown = (tzRaw && UNKNOWN_TZ_NOTE_RE.test(tzRaw)) || (deadlineRaw && UNKNOWN_TZ_NOTE_RE.test(deadlineRaw));
+    let submissionDeadline: string | null = deadlineRaw;
+    if (deadlineRaw) {
+      if (tzUnknown) {
+        submissionDeadline = `${deadlineRaw.replace(/[（(][^）)]*(?:未注明|待核实)[^）)]*[）)]/g, '').trim()} (original time zone not stated in source notice; verify before submittal)`;
+      } else if (tzRaw && !deadlineRaw.includes(tzRaw)) {
+        submissionDeadline = `${deadlineRaw} (${tzRaw})`;
       }
-      // Preserve actual addendum release date separately from catalog verification date (never conflate lastVerifiedAt with addendum date).
-      const addendumPublishedAt = asString(noticeRef.addendumPublishedAt) ?? asString(noticeRef.addendum_updated_at);
-      const addendumVersion = asString(noticeRef.addendumVersion);
-      const tenderRevision = addendumVersion && addendumPublishedAt
-        ? `${addendumVersion} (${addendumPublishedAt})`
-        : addendumVersion ?? (addendumPublishedAt ? `Addendum ${addendumPublishedAt}` : null);
-      const titleCorpus = [asString(noticeRef.title), asString(noticeRef.procedureOrLot), row.titleEn].filter(Boolean).join(' ');
-      context = {
-        projectRef: asString(noticeRef.project_ref) ?? asString(noticeRef.notice_id) ?? asString(noticeRef.procedureOrLot) ?? asString(noticeRef.title),
-        jurisdiction: normalizeCatalogJurisdiction(asString(noticeRef.jurisdiction), asString(noticeRef.region)),
-        scenario: (asString(noticeRef.scenario) as ProjectContextInput['scenario']) ?? inferScenarioFromText(titleCorpus),
-        tenderRevision,
-        submissionDeadline,
-        clarificationDeadline: asString(noticeRef.clarification_deadline),
-        addendumUpdatedAt: addendumPublishedAt,
-        requestedStandards: Array.isArray(noticeRef.requested_standards)
-          ? noticeRef.requested_standards.filter((v): v is string => typeof v === 'string')
-          : undefined,
-      };
     }
+    const addendumPublishedAt = asString(noticeRef.addendumPublishedAt) ?? asString(noticeRef.addendum_updated_at);
+    const addendumVersion = asString(noticeRef.addendumVersion);
+    const tenderRevision = addendumVersion && addendumPublishedAt
+      ? `${addendumVersion} (${addendumPublishedAt})`
+      : addendumVersion ?? (addendumPublishedAt ? `Addendum ${addendumPublishedAt}` : null);
+    const titleCorpus = [asString(noticeRef.title), asString(noticeRef.procedureOrLot), row.titleEn].filter(Boolean).join(' ');
+    hydratedContext = {
+      projectRef: asString(noticeRef.project_ref) ?? asString(noticeRef.notice_id) ?? asString(noticeRef.procedureOrLot) ?? asString(noticeRef.title),
+      jurisdiction: normalizeCatalogJurisdiction(asString(noticeRef.jurisdiction), asString(noticeRef.region)),
+      scenario: (asString(noticeRef.scenario) as ProjectContextInput['scenario']) ?? inferScenarioFromText(titleCorpus),
+      tenderRevision,
+      submissionDeadline,
+      clarificationDeadline: asString(noticeRef.clarification_deadline),
+      addendumUpdatedAt: addendumPublishedAt,
+      requestedStandards: Array.isArray(noticeRef.requested_standards)
+        ? noticeRef.requested_standards.filter((v): v is string => typeof v === 'string')
+        : undefined,
+    };
   }
+
+  let context: ProjectContextInput | null = hydratedContext && explicitContext
+    ? {
+      ...hydratedContext,
+      ...Object.fromEntries(
+        Object.entries(explicitContext).filter(([k, v]) => {
+          if (v === undefined || v === null || v === '') return false;
+          if (k === 'jurisdiction' && v === 'UNKNOWN' && hydratedContext.jurisdiction && hydratedContext.jurisdiction !== 'UNKNOWN') return false;
+          if (k === 'scenario' && v === 'unknown' && hydratedContext.scenario && hydratedContext.scenario !== 'unknown') return false;
+          return true;
+        }),
+      ),
+    }
+    : (explicitContext ?? hydratedContext);
 
   if (context && (!context.proposedSeries || context.proposedSeries.length === 0) && linkedSeries?.length) {
     context = { ...context, proposedSeries: [...linkedSeries] };

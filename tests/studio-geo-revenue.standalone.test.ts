@@ -417,6 +417,7 @@ test('P0-6 & P0-7 evaluateProjectBidMaterialCheck uses 3 tiers, applicability-be
         category: 'emc_compliance_scope',
         title: 'C-Slim FCC Part 15 Class A Apparatus Report',
         evidenceIdentity: 'FIRST_PARTY_MEASURED',
+        verificationStatus: 'verified_primary',
         coveredModels: ['C-Slim-P2.6'],
         standardCode: 'FCC Part 15',
         emcScope: 'apparatus_only',
@@ -469,6 +470,7 @@ test('P0-6 & P0-7 evaluateProjectBidMaterialCheck uses 3 tiers, applicability-be
         category: 'ul_safety_certification',
         title: 'C-Alloy-DMS20 UL 48 Full Display Listing',
         evidenceIdentity: 'FIRST_PARTY_MEASURED',
+        verificationStatus: 'verified_primary',
         coveredModels: ['C-Alloy-DMS20'],
         standardCode: 'UL 48',
         ulListingKind: 'full_display_listing',
@@ -480,6 +482,7 @@ test('P0-6 & P0-7 evaluateProjectBidMaterialCheck uses 3 tiers, applicability-be
         category: 'ntcip_1203_protocol',
         title: 'C-Alloy-DMS20 NTCIP 1203 v03 PRL & Controller Lab Log',
         evidenceIdentity: 'FIRST_PARTY_MEASURED',
+        verificationStatus: 'verified_primary',
         coveredModels: ['C-Alloy-DMS20'],
         standardCode: 'NTCIP 1203',
         standardEdition: 'v03',
@@ -492,6 +495,7 @@ test('P0-6 & P0-7 evaluateProjectBidMaterialCheck uses 3 tiers, applicability-be
         category: 'power_structural_interface',
         title: 'C-Alloy-DMS20 US 120/240V 60Hz Load & Weight Separation Sheet',
         evidenceIdentity: 'SPEC_CATALOG_BOUND',
+        verificationStatus: 'verified_primary',
         coveredModels: ['C-Alloy-DMS20'],
         includesPeakAndTypicalPower: true,
         voltageGridScope: 'US_60HZ',
@@ -569,6 +573,7 @@ test('P0-6 & P0-7 evaluateProjectBidMaterialCheck uses 3 tiers, applicability-be
         category: 'ul_safety_certification',
         title: 'C-Slim-P4 UL 48 Listing (US only)',
         evidenceIdentity: 'FIRST_PARTY_MEASURED',
+        verificationStatus: 'verified_primary',
         coveredModels: ['C-Slim-P4'],
         standardCode: 'UL 48',
         ulListingKind: 'full_display_listing',
@@ -809,4 +814,54 @@ test('Review hardening: atomic model-matched certs, 4-generator egress safety, s
   }
   assert.match(dirtyChecklist, /2025-11-24 12:00 \(original time zone not stated in source notice; verify before submittal\)/);
   assert.match(dirtyLlms, /https:\/\/www\.chipshow\.com\/guides\/pending-slug\//);
+
+  // Re-check closure assertions: omitted verificationStatus, UNKNOWN+cUL, split EN 12966 class, lot_BENCHMARK_ONLY_4, E.164 phone, Addendum 1 vs 2, other-series-only stock
+  const omittedVerUl = evaluateProjectBidMaterialCheck({
+    context: { jurisdiction: 'UNKNOWN', scenario: 'outdoor_dooh', proposedModel: 'M1', requestedStandards: ['UL 48', 'cUL'] },
+    materials: [{
+      id: 'm-omit', category: 'ul_safety_certification', title: 'M1 UL 48', evidenceIdentity: 'FIRST_PARTY_MEASURED',
+      coveredModels: ['M1'], ulListingKind: 'full_display_listing', ulJurisdictionScope: 'US',
+    }],
+  });
+  assert.equal(omittedVerUl.items.find(i => i.id === 'ul_safety_certification')?.evidence, 'needs_review');
+
+  const culConflict = evaluateProjectBidMaterialCheck({
+    context: { jurisdiction: 'UNKNOWN', scenario: 'outdoor_dooh', proposedModel: 'M1', requestedStandards: ['UL 48', 'cUL'] },
+    materials: [{
+      id: 'm-us', category: 'ul_safety_certification', title: 'M1 UL 48', evidenceIdentity: 'FIRST_PARTY_MEASURED',
+      verificationStatus: 'verified_primary', coveredModels: ['M1'], ulListingKind: 'full_display_listing', ulJurisdictionScope: 'US',
+    }],
+  });
+  assert.equal(culConflict.items.find(i => i.id === 'ul_safety_certification')?.evidence, 'conflicting');
+
+  const splitEnClass = evaluateProjectBidMaterialCheck({
+    context: { jurisdiction: 'EU', scenario: 'roadway_vms', proposedModel: 'V1', requestedStandards: ['EN 12966:2014+A1:2018', 'Class L3'] },
+    materials: [{
+      id: 'm-l1', category: 'en_12966_roadway_vms', title: 'V1 EN 12966:2014+A1:2018 L1', evidenceIdentity: 'FIRST_PARTY_MEASURED',
+      verificationStatus: 'verified_primary', coveredModels: ['V1'], standardCode: 'EN 12966', standardEdition: '2014+A1:2018', performanceClasses: ['L1'],
+    }],
+  });
+  assert.equal(splitEnClass.items.find(i => i.id === 'en_12966_roadway_vms')?.evidence, 'needs_review');
+
+  const staleAddendum = evaluateProjectBidMaterialCheck({
+    context: { jurisdiction: 'US', scenario: 'commercial_indoor', tenderRevision: 'Addendum 2 (2026-11-23)', addendumUpdatedAt: '2026-11-23' },
+    materials: [{
+      id: 'm-add1', category: 'addenda_and_submittal_alignment', title: 'Addendum 1 log', evidenceIdentity: 'EXTERNAL_AUTHORITY_REF',
+      verificationStatus: 'verified_primary', standardEdition: 'Addendum 1', verifiedAt: '2026-11-24T12:00:00Z',
+    }],
+  });
+  assert.equal(staleAddendum.items.find(i => i.id === 'addenda_and_submittal_alignment')?.evidence, 'conflicting');
+
+  const otherSeriesStock = evaluateCommercialConversionReadiness({
+    titleEn: 'C-Slim display design',
+    bodyEn: 'Our US warehouse has stock for another series only.',
+  });
+  assert.equal(otherSeriesStock.checks.find(c => c.id === 'local_warehouse_spot_stock')?.passed, false);
+
+  const e164AndUnderscore = buildPreBidChecklistEn({
+    context: { projectRef: 'lot_BENCHMARK_ONLY_4', jurisdiction: 'US', scenario: 'commercial_indoor' },
+    whatsappShortcode: '+12025550123',
+    externalReferences: [{ identity: 'EXTERNAL_AUTHORITY_REF', publisher: 'Oregon Metro', sourceUrl: 'https://example.org/p?tel=+12025550123', attributionRequired: true }],
+  });
+  assert.doesNotMatch(e164AndUnderscore, /BENCHMARK_ONLY|\+12025550123/i);
 });

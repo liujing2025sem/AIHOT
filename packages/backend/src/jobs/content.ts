@@ -247,12 +247,21 @@ export async function registerExtractionJobs(boss: PgBoss) {
  * (pg-boss refuses the duplicate while it still exists). Returns the jobs actually created.
  */
 export async function sweepUnprocessed(): Promise<{ enqueued: number }> {
-  const rows = await sql<{ id: string }[]>`
-    SELECT id FROM articles
-    WHERE processing_state = 'new' AND created_at < now() - interval '3 minutes'
-      AND (processing_retry_at IS NULL OR processing_retry_at <= now())
-      AND (processing_queued_at IS NULL OR processing_queued_at < now() - ${QUEUED_STALE}::interval)
-    ORDER BY discovered_at DESC LIMIT 500`;
+  // When collection is disabled, skip body-pending articles that would require outbound extraction so they cannot starve ready-to-analyze articles behind the 500-row limit.
+  const rows = config.collectEnabled
+    ? await sql<{ id: string }[]>`
+      SELECT id FROM articles
+      WHERE processing_state = 'new' AND created_at < now() - interval '3 minutes'
+        AND (processing_retry_at IS NULL OR processing_retry_at <= now())
+        AND (processing_queued_at IS NULL OR processing_queued_at < now() - ${QUEUED_STALE}::interval)
+      ORDER BY discovered_at DESC LIMIT 500`
+    : await sql<{ id: string }[]>`
+      SELECT id FROM articles
+      WHERE processing_state = 'new' AND created_at < now() - interval '3 minutes'
+        AND (processing_retry_at IS NULL OR processing_retry_at <= now())
+        AND (processing_queued_at IS NULL OR processing_queued_at < now() - ${QUEUED_STALE}::interval)
+        AND body_status <> 'pending'
+      ORDER BY discovered_at DESC LIMIT 500`;
   let enqueued = 0;
   for (const r of rows) if (await queueProcessing(r.id)) enqueued += 1;
   return { enqueued };

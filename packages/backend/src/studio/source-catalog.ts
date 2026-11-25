@@ -264,15 +264,29 @@ function findCatalogEntry(catalog: SourceCatalogFile, kind: CatalogEntryKind, ke
   return entry ? { kind, entry } : null;
 }
 
-function extractAddendumMeta(amendmentNote: string | null | undefined): {
+function extractAddendumMeta(
+  amendmentNote: string | null | undefined,
+  noticeVersionRelation?: string | null,
+): {
   addendumVersion: string | null;
   addendumPublishedAt: string | null;
 } {
   if (!amendmentNote?.trim()) return { addendumVersion: null, addendumPublishedAt: null };
-  const addenda = [...amendmentNote.matchAll(/\b(Addendum\s*#?\s*\d+)\b/gi)].map((m) => m[1]!.replace(/\s+/g, ' ').trim());
+  // Extract dates ONLY when attached to an actual addendum/补遗 (never page modification dates on unrelated notices like PAVCO).
+  const isAddendum = noticeVersionRelation === '补遗' || /\baddendum\b|补遗/i.test(amendmentNote);
+  if (!isAddendum) return { addendumVersion: null, addendumPublishedAt: null };
+  const paired = [...amendmentNote.matchAll(/\b(Addendum\s*#?\s*\d+)\b[^0-9\n]{0,12}(\d{4}-\d{2}-\d{2})?/gi)];
+  if (paired.length > 0) {
+    const last = paired[paired.length - 1]!;
+    const dates = paired.map((m) => m[2]).filter((d): d is string => Boolean(d)).sort();
+    return {
+      addendumVersion: last[1]!.replace(/\s+/g, ' ').trim(),
+      addendumPublishedAt: dates.length ? dates[dates.length - 1]! : null,
+    };
+  }
   const dates = [...amendmentNote.matchAll(/\b(\d{4}-\d{2}-\d{2})\b/g)].map((m) => m[1]!).sort();
   return {
-    addendumVersion: addenda.length ? addenda[addenda.length - 1]! : null,
+    addendumVersion: null,
     addendumPublishedAt: dates.length ? dates[dates.length - 1]! : null,
   };
 }
@@ -286,7 +300,7 @@ function buildRefAndCopy(found: FoundCatalogEntry, note?: string): {
   const noteSuffix = note ? `｜运营备注：${note}` : '';
   if (found.kind === 'procurement_example') {
     const ex = found.entry;
-    const { addendumVersion, addendumPublishedAt } = extractAddendumMeta(ex.amendmentNote);
+    const { addendumVersion, addendumPublishedAt } = extractAddendumMeta(ex.amendmentNote, ex.noticeVersionRelation);
     const catalogRef = catalogRefSchema.parse({
       kind: 'procurement_example',
       key: ex.key,
