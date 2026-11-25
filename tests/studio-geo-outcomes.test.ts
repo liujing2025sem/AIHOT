@@ -6,7 +6,7 @@ import { CHIPSHOW_CRM_WIN_BASELINE, type GeoOutcomesPanel, type PublishedGeoOutc
 import { config } from '@aihot/backend/config';
 import { closeDb, sql } from '@aihot/backend/db';
 import {
-  deletePublishedGeoOutcome, GEO_CITATIONS_SETTINGS_KEY, GEO_OUTCOMES_SETTINGS_KEY,
+  CorruptedGeoOutcomesError, deletePublishedGeoOutcome, GEO_CITATIONS_SETTINGS_KEY, GEO_OUTCOMES_SETTINGS_KEY,
   getSeoGeoCommandBoard, listPublishedGeoOutcomes, recordAiCitationCheck, upsertPublishedGeoOutcome,
 } from '@aihot/backend/studio/studio-seo-geo';
 import { registerAdminStudioSeoGeo } from '../apps/api/src/routes/admin-studio-seo-geo.ts';
@@ -71,12 +71,109 @@ test('empty outcome registry stays honest (unmeasured / null) and exposes static
     assert.equal(empty.crmBaseline.localStockSharePct, 37.81);
     assert.deepEqual(empty.crmBaseline, CHIPSHOW_CRM_WIN_BASELINE);
 
-    // Corrupted settings payload falls back gracefully without crashing.
-    await sql`INSERT INTO settings(key, value, updated_by) VALUES(${GEO_OUTCOMES_SETTINGS_KEY}, '{"bad":true}', ${actor})`;
-    const recovered = await listPublishedGeoOutcomes(sql);
-    assert.deepEqual(recovered.outcomes, []);
+    // Corrupted settings payload fails closed (409) naming the corrupted key and preserves raw stored JSON untouched.
+    const corruptedPayload = { bad: true };
+    await sql`INSERT INTO settings(key, value, updated_by) VALUES(${GEO_OUTCOMES_SETTINGS_KEY}, ${sql.json(corruptedPayload)}, ${actor})`;
+    await assert.rejects(
+      listPublishedGeoOutcomes(sql),
+      (err: unknown) => err instanceof CorruptedGeoOutcomesError && err.statusCode === 409 && err.settingKey === GEO_OUTCOMES_SETTINGS_KEY && err.message.includes(GEO_OUTCOMES_SETTINGS_KEY),
+    );
+    const [preserved] = await sql<{ value: unknown }[]>`SELECT value FROM settings WHERE key = ${GEO_OUTCOMES_SETTINGS_KEY}`;
+    assert.deepEqual(preserved?.value, corruptedPayload);
   } finally {
     await cleanupFixture([]);
+  }
+});
+
+test('corrupted outcomes or citations arrays preserve valid historical records untouched and refuse overwrite', async t => {
+  const id = 'geo-corrupt-' + tag();
+  const app = Fastify();
+  t.after(() => app.close());
+  registerAdminStudioSeoGeo(app);
+  const prevAdmin = config.devAdmin;
+  t.after(() => { config.devAdmin = prevAdmin; });
+  config.devAdmin = { displayName: 'Geo Corrupt QA' };
+
+  try {
+    await seedDraft(id, { version: 2, status: 'approved' });
+    const created = await upsertPublishedGeoOutcome(sql, {
+      draftId: id,
+      draftVersion: 1,
+      publishedUrl: 'https://www.chipshow.com/billboard-corrupt-guard/',
+      site: 'global',
+      publishedAt: '2026-11-24',
+      cadHookEnabled: true,
+      linkedSeries: ['C-Slim'],
+    }, actor);
+
+    // Inject mixed array (valid historical outcome + corrupted entry) into studio.geo_published_outcomes.
+    const [beforeRow] = await sql<{ value: unknown[] }[]>`SELECT value FROM settings WHERE key = ${GEO_OUTCOMES_SETTINGS_KEY}`;
+    const mixedOutcomes = [...beforeRow!.value, { id: 'broken-entry', draftId: id, publishedUrl: 'not-a-valid-url' }];
+    await sql`UPDATE settings SET value = ${sql.json(mixedOutcomes as never)} WHERE key = ${GEO_OUTCOMES_SETTINGS_KEY}`;
+
+    await assert.rejects(
+      upsertPublishedGeoOutcome(sql, {
+        draftId: id,
+        draftVersion: 2,
+        publishedUrl: 'https://www.chipshow.com/new-page-must-not-wipe-history/',
+        site: 'global',
+        publishedAt: '2026-11-25',
+        cadHookEnabled: true,
+        linkedSeries: ['C-Slim'],
+      }, actor),
+      (err: unknown) => err instanceof CorruptedGeoOutcomesError && err.statusCode === 409 && err.message.includes(GEO_OUTCOMES_SETTINGS_KEY),
+    );
+    await assert.rejects(
+      deletePublishedGeoOutcome(sql, created.id, actor),
+      (err: unknown) => err instanceof CorruptedGeoOutcomesError && err.statusCode === 409,
+    );
+    const httpRead = await app.inject('/api/admin/studio/seo-geo/outcomes');
+    assert.equal(httpRead.statusCode, 409);
+    assert.match(httpRead.json<{ detail: string }>().detail, new RegExp(GEO_OUTCOMES_SETTINGS_KEY.replace('.', '\\.')));
+
+    const httpWrite = await app.inject({
+      method: 'POST',
+      url: '/api/admin/studio/seo-geo/outcomes',
+      headers: { 'x-csrf-token': 'dev' },
+      payload: {
+        draftId: id,
+        draftVersion: 2,
+        publishedUrl: 'https://www.chipshow.com/should-not-overwrite/',
+        site: 'global',
+        publishedAt: '2026-11-25',
+      },
+    });
+    assert.equal(httpWrite.statusCode, 409);
+
+    // Verify original valid + corrupted raw payload is preserved byte-for-byte untouched!
+    const [afterOutcomes] = await sql<{ value: unknown }[]>`SELECT value FROM settings WHERE key = ${GEO_OUTCOMES_SETTINGS_KEY}`;
+    assert.deepEqual(afterOutcomes?.value, mixedOutcomes);
+
+    // Restore valid outcomes, then corrupt studio.geo_citation_checks with mixed array.
+    await sql`UPDATE settings SET value = ${sql.json(beforeRow!.value as never)} WHERE key = ${GEO_OUTCOMES_SETTINGS_KEY}`;
+    await recordAiCitationCheck(sql, created.id, {
+      platform: 'chatgpt',
+      query: '6x3m billboard cabinet weight',
+      status: 'cited',
+      checkedAt: '2026-11-24',
+    }, actor);
+    const [beforeCiteRow] = await sql<{ value: unknown[] }[]>`SELECT value FROM settings WHERE key = ${GEO_CITATIONS_SETTINGS_KEY}`;
+    const mixedCitations = [...beforeCiteRow!.value, { id: 'bad-cite', outcomeId: created.id, platform: 'invalid_engine' }];
+    await sql`UPDATE settings SET value = ${sql.json(mixedCitations as never)} WHERE key = ${GEO_CITATIONS_SETTINGS_KEY}`;
+
+    await assert.rejects(
+      recordAiCitationCheck(sql, created.id, {
+        platform: 'perplexity',
+        query: 'outdoor led billboard sizing',
+        status: 'mentioned',
+        checkedAt: '2026-11-25',
+      }, actor),
+      (err: unknown) => err instanceof CorruptedGeoOutcomesError && err.statusCode === 409 && err.settingKey === GEO_CITATIONS_SETTINGS_KEY && err.message.includes(GEO_CITATIONS_SETTINGS_KEY),
+    );
+    const [afterCiteRow] = await sql<{ value: unknown }[]>`SELECT value FROM settings WHERE key = ${GEO_CITATIONS_SETTINGS_KEY}`;
+    assert.deepEqual(afterCiteRow?.value, mixedCitations, 'corrupted citations setting must remain untouched');
+  } finally {
+    await cleanupFixture([id]);
   }
 });
 
@@ -316,5 +413,129 @@ test('scoped board views (preflight & outcomes) and HTTP routes enforce auth, CS
     assert.deepEqual(delRes.json(), { deleted: true, id: created.id });
   } finally {
     await cleanupFixture([id]);
+  }
+});
+
+test('upsert validates draftVersion and site-host alignment, and citation checks deduplicate concurrently by stable ID and tuple', async t => {
+  const idA = 'geo-dedupe-a-' + tag();
+  const idB = 'geo-dedupe-b-' + tag();
+  const app = Fastify();
+  t.after(() => app.close());
+  registerAdminStudioSeoGeo(app);
+  const prevAdmin = config.devAdmin;
+  t.after(() => { config.devAdmin = prevAdmin; });
+  config.devAdmin = { displayName: 'Geo Dedupe QA' };
+
+  try {
+    await seedDraft(idA, { version: 2, status: 'approved' });
+    await seedDraft(idB, { version: 1, status: 'approved' });
+
+    // Reject future draftVersion (> draft.version) and mismatched site vs host.
+    await assert.rejects(upsertPublishedGeoOutcome(sql, {
+      draftId: idA,
+      draftVersion: 3,
+      publishedUrl: 'https://www.chipshow.com/future-version/',
+      site: 'global',
+      publishedAt: '2026-11-24',
+    }, actor), { statusCode: 400 });
+    await assert.rejects(upsertPublishedGeoOutcome(sql, {
+      draftId: idA,
+      draftVersion: 1,
+      publishedUrl: 'https://www.chipshow.eu/wrong-site-code/',
+      site: 'us',
+      publishedAt: '2026-11-24',
+    }, actor), { statusCode: 400 });
+
+    // Historical draftVersion (1 <= 2) with matching site succeeds.
+    const outcomeA = await upsertPublishedGeoOutcome(sql, {
+      draftId: idA,
+      draftVersion: 1,
+      publishedUrl: 'https://www.chipshow.com/billboard-dedupe-a/',
+      site: 'global',
+      publishedAt: '2026-11-24',
+    }, actor);
+    const outcomeB = await upsertPublishedGeoOutcome(sql, {
+      draftId: idB,
+      draftVersion: 1,
+      publishedUrl: 'https://www.chipshowledusa.com/billboard-dedupe-b/',
+      site: 'us',
+      publishedAt: '2026-11-24',
+    }, actor);
+
+    // 1. Concurrent identical citation submissions without explicit ID must deduplicate to a single snapshot.
+    const [r1, r2] = await Promise.all([
+      recordAiCitationCheck(sql, outcomeA.id, {
+        platform: 'chatgpt',
+        query: '  6x3m outdoor LED billboard cabinet weight  ',
+        status: 'cited',
+        citedUrl: 'https://www.chipshow.com/billboard-dedupe-a/',
+        checkedAt: '2026-11-24',
+        notes: 'first attempt',
+      }, actor),
+      recordAiCitationCheck(sql, outcomeA.id, {
+        platform: 'chatgpt',
+        query: '6x3m   outdoor led billboard cabinet weight',
+        status: 'cited',
+        citedUrl: 'https://www.chipshow.com/billboard-dedupe-a/',
+        checkedAt: '2026-11-24',
+        notes: 'retry attempt',
+      }, actor),
+    ]);
+    assert.ok(r1 && r2);
+    let panel = await listPublishedGeoOutcomes(sql);
+    let viewA = panel.outcomes.find(o => o.id === outcomeA.id)!;
+    assert.equal(viewA.citations.length, 1, 'concurrent duplicate tuple submissions must store exactly one snapshot');
+
+    // 2. Explicit stable ID updates in place even when status/notes change, and cannot hijack another outcome.
+    const firstExplicit = await recordAiCitationCheck(sql, outcomeA.id, {
+      id: 'obs-perplexity-20261124',
+      platform: 'perplexity',
+      query: 'commercial outdoor billboard sizing',
+      status: 'mentioned',
+      checkedAt: '2026-11-24',
+      notes: 'initial observation',
+    }, actor);
+    const updatedExplicit = await recordAiCitationCheck(sql, outcomeA.id, {
+      id: 'obs-perplexity-20261124',
+      platform: 'perplexity',
+      query: 'commercial outdoor billboard sizing',
+      status: 'cited',
+      citedUrl: 'https://www.chipshow.com/billboard-dedupe-a/',
+      checkedAt: '2026-11-24',
+      notes: 'updated observation',
+    }, actor);
+    assert.equal(firstExplicit!.citations.length, 2);
+    assert.equal(updatedExplicit!.citations.length, 2, 'matching explicit id must update in place without duplicating');
+    const storedObs = updatedExplicit!.citations.find(c => c.id === 'obs-perplexity-20261124');
+    assert.equal(storedObs?.status, 'cited');
+    assert.equal(storedObs?.notes, 'updated observation');
+
+    await assert.rejects(recordAiCitationCheck(sql, outcomeB.id, {
+      id: 'obs-perplexity-20261124',
+      platform: 'perplexity',
+      query: 'cross outcome collision',
+      status: 'absent',
+      checkedAt: '2026-11-24',
+    }, actor), { code: 'conflict' });
+
+    // 3. HTTP retries carrying the same Idempotency-Key header deduplicate concurrently.
+    const headers = { 'x-csrf-token': 'dev', 'idempotency-key': 'adm-cite-retry-0001' };
+    const httpPayload = {
+      platform: 'gemini',
+      query: 'outdoor led billboard wind load',
+      status: 'mentioned',
+      checkedAt: '2026-11-24',
+    };
+    const [http1, http2] = await Promise.all([
+      app.inject({ method: 'POST', url: `/api/admin/studio/seo-geo/outcomes/${encodeURIComponent(outcomeA.id)}/citation`, headers, payload: httpPayload }),
+      app.inject({ method: 'POST', url: `/api/admin/studio/seo-geo/outcomes/${encodeURIComponent(outcomeA.id)}/citation`, headers, payload: httpPayload }),
+    ]);
+    assert.equal(http1.statusCode, 200);
+    assert.equal(http2.statusCode, 200);
+    panel = await listPublishedGeoOutcomes(sql);
+    viewA = panel.outcomes.find(o => o.id === outcomeA.id)!;
+    assert.equal(viewA.citations.length, 3, 'concurrent HTTP retries with same Idempotency-Key must store only one snapshot');
+  } finally {
+    await cleanupFixture([idA, idB]);
   }
 });

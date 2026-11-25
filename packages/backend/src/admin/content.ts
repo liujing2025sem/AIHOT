@@ -20,6 +20,7 @@ import { PresentationMismatch, presentationCounts, rebaseTranslation } from "../
 import { fetchRss } from "../sources/rss.ts";
 import { listingEntries, loadSource } from "../sources/collect.ts";
 import type { SourceRow } from "../sources/types.ts";
+import { assertCollectEnabled } from "../sources/valve.ts";
 import { computeHotRanking, storedHotRanking } from "../events/hot.ts";
 import { audit, auditHistory, Conflict } from "../audit.ts";
 import { sha256, stableJson } from "../lib/ids.ts";
@@ -337,6 +338,7 @@ export function rerun(id: string, step: AdminRerun["step"], requestId: string, a
 export async function rerun(id: string, step: AdminRerun["step"], requestId: string, actor: string, options: Pick<AdminRerun, "preview" | "version"> = {}) {
   z.enum(["extract", "analyze", "group", "presentation"]).parse(step);
   z.string().regex(/^[\w-]{8,80}$/, "a stable request id is required").parse(requestId);
+  if (step === "presentation" || step === "extract") assertCollectEnabled();
   if (step === "presentation") return refreshPresentation(id, options, requestId, actor);
   return sql.begin(async (tx) => {
     const [a] = await tx`SELECT id FROM articles WHERE id = ${id} FOR UPDATE`;

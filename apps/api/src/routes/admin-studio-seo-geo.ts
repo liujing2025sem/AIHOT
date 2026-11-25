@@ -22,8 +22,12 @@ export function registerAdminStudioSeoGeo(app: FastifyInstance, readKnowledge = 
   app.get(base + '/commercial-kb', adminHandler(async req => readKnowledge(commercialKbQuery.parse(req.query))));
   app.get(base + '/outcomes', adminHandler(async () => listPublishedGeoOutcomes()));
   app.post(base + '/outcomes', adminHandler(async (req, _reply, admin) => saveStudioGeoOutcome(body(req), actorOf(admin))));
-  app.post(base + '/outcomes/:id/citation', adminHandler(async (req, reply, admin) =>
-    orNotFound(req, reply, await saveStudioAiCitationCheck(param(req, 'id'), body(req), actorOf(admin)))));
+  app.post(base + '/outcomes/:id/citation', adminHandler(async (req, reply, admin) => {
+    const idempotencyKey = typeof req.headers['idempotency-key'] === 'string'
+      ? req.headers['idempotency-key'].trim().slice(0, 200)
+      : undefined;
+    return orNotFound(req, reply, await saveStudioAiCitationCheck(param(req, 'id'), body(req), actorOf(admin), { idempotencyKey }));
+  }));
   app.delete(base + '/outcomes/:id', adminHandler(async (req, reply, admin) =>
     orNotFound(req, reply, await removeStudioGeoOutcome(param(req, 'id'), actorOf(admin)))));
   app.post(base + '/persona-preflight', adminHandler(async (req, _reply, admin) => recordStudioPersonaPreflight(body(req), actorOf(admin))));

@@ -5,6 +5,7 @@ import { sql } from "../db.ts";
 import { guardedFetch, DEFAULT_UA } from "../lib/http-fetch.ts";
 import { produceImage } from "../media/images.ts";
 import { sourceOwnsPost } from "./account.ts";
+import { assertCollectEnabled } from "./valve.ts";
 
 const BATCH = 200;
 // A site without an icon rarely grows one; 公众号 misses are mostly WeChat turning the server away for a while.
@@ -129,6 +130,7 @@ async function findMissingIcons(): Promise<{ checked: number; found: number }> {
 }
 
 export async function refreshSourceIcons() {
+  assertCollectEnabled();
   const x = await refreshXAvatars();
   const sites = await findMissingIcons();
   return { xAvatars: x, ...sites };

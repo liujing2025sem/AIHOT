@@ -1,0 +1,216 @@
+// P0-3 safety-valve verification: when COLLECT_ENABLED is false (or unset), every manual source
+// preview, fetch, icon probe, studio source collect, material extract, content presentation/extract
+// rerun, forced collectSource, and scheduler entry point refuses/skips with 0 outbound HTTP requests
+// and 0 queued crawl jobs.
+import { tag } from "./setup.ts";
+import assert from "node:assert/strict";
+import http from "node:http";
+import { after, test } from "node:test";
+import Fastify from "fastify";
+import { config } from "@aihot/backend/config";
+import { closeDb, sql } from "@aihot/backend/db";
+import { stopBoss } from "@aihot/backend/jobs/queue";
+import { collectSource, scheduleDueSources } from "@aihot/backend/sources/collect";
+import { refreshSourceIcons } from "@aihot/backend/sources/icons";
+import { COLLECT_DISABLED_MESSAGE, CollectDisabledError } from "@aihot/backend/sources/valve";
+import { upsertMaterial } from "@aihot/backend/content/materials";
+import { registerAdmin } from "../apps/api/src/routes/admin.ts";
+import { registerAdminStudio } from "../apps/api/src/routes/admin-studio.ts";
+
+const T = tag();
+const probeHits: Array<{ method: string; url: string }> = [];
+
+const probeServer = http.createServer((req, res) => {
+  const url = req.url ?? "/";
+  probeHits.push({ method: req.method ?? "GET", url });
+  if (url === "/feed.xml") {
+    res.writeHead(200, { "content-type": "application/rss+xml; charset=utf-8" });
+    res.end(
+      `<rss version="2.0"><channel><title>Valve Probe</title>`
+      + `<item><title>Outdoor LED Probe ${T}</title><link>${base}/post/1</link>`
+      + `<pubDate>${new Date().toUTCString()}</pubDate></item></channel></rss>`,
+    );
+    return;
+  }
+  if (url === "/favicon.ico") {
+    res.writeHead(404);
+    res.end();
+    return;
+  }
+  res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+  res.end(
+    `<!doctype html><html><head><title>Probe Page</title><link rel="icon" href="/favicon.ico"></head>`
+    + `<body><article><h1>Outdoor LED Probe ${T}</h1><p>${"Measured commercial LED cabinet engineering specification. ".repeat(12)}</p></article></body></html>`,
+  );
+});
+
+await new Promise<void>((resolve) => probeServer.listen(0, "127.0.0.1", () => resolve()));
+const base = `http://127.0.0.1:${(probeServer.address() as { port: number }).port}`;
+const prevPrivateFetch = config.allowPrivateNetworkFetch;
+config.allowPrivateNetworkFetch = true;
+
+after(async () => {
+  config.allowPrivateNetworkFetch = prevPrivateFetch;
+  await new Promise<void>((resolve) => probeServer.close(() => resolve()));
+  await stopBoss();
+  await closeDb();
+});
+
+async function countQueuedJobs(): Promise<number> {
+  const [{ exists }] = await sql<{ exists: string | null }[]>`SELECT to_regclass('pgboss.job')::text AS exists`;
+  if (!exists) return 0;
+  const [{ count }] = await sql<{ count: number }[]>`SELECT count(*)::int AS count FROM pgboss.job`;
+  return count;
+}
+
+test("COLLECT_ENABLED=false (and unset) blocks all manual preview/fetch/icon/extract endpoints with 0 outbound requests and 0 queued jobs", async (t) => {
+  const rssId = `valve-rss-${T}`;
+  const mpId = `valve-mp-${T}`;
+  const app = Fastify();
+  t.after(() => app.close());
+  registerAdmin(app);
+  registerAdminStudio(app);
+
+  const prevAdmin = config.devAdmin;
+  const prevCollect = process.env.COLLECT_ENABLED;
+  t.after(() => {
+    config.devAdmin = prevAdmin;
+    if (prevCollect === undefined) delete process.env.COLLECT_ENABLED;
+    else process.env.COLLECT_ENABLED = prevCollect;
+  });
+  config.devAdmin = { displayName: "Safety Valve QA" };
+  const headers = { "x-csrf-token": "dev" };
+
+  await sql`INSERT INTO sources (id, name, kind, config, tier, participation_mode, enabled, next_fetch_at)
+    VALUES (${rssId}, 'Valve RSS Probe', 'rss', ${sql.json({ feedUrl: `${base}/feed.xml` })}, 'T2', 'editorial', true, now() - interval '1 hour')`;
+  await sql`INSERT INTO sources (id, name, kind, config, tier, participation_mode, enabled, next_fetch_at)
+    VALUES (${mpId}, 'Valve MP Probe', 'mp_account', ${sql.json({ ghid: `gh_${T}` })}, 'T2', 'editorial', true, now() - interval '1 hour')`;
+
+  const { articleId } = await upsertMaterial({
+    sourceId: rssId,
+    url: `${base}/post/1`,
+    title: `Probe Article ${T}`,
+    via: "fetch",
+  });
+
+  const jobsBefore = await countQueuedJobs();
+  probeHits.length = 0;
+
+  for (const valveValue of ["false", undefined] as const) {
+    if (valveValue === undefined) delete process.env.COLLECT_ENABLED;
+    else process.env.COLLECT_ENABLED = valveValue;
+    assert.equal(config.collectEnabled, false);
+
+    // 1. Draft preview endpoint
+    const draftPreview = await app.inject({
+      method: "POST",
+      url: "/api/admin/sources/preview",
+      headers,
+      payload: { id: "draft-probe", kind: "rss", config: { feedUrl: `${base}/feed.xml` } },
+    });
+    assert.equal(draftPreview.statusCode, 409, draftPreview.body);
+    assert.equal(draftPreview.json<{ detail: string }>().detail, COLLECT_DISABLED_MESSAGE);
+
+    // 2. Stored source preview endpoint
+    const storedPreview = await app.inject({
+      method: "POST",
+      url: `/api/admin/sources/${encodeURIComponent(rssId)}/preview`,
+      headers,
+    });
+    assert.equal(storedPreview.statusCode, 409, storedPreview.body);
+    assert.equal(storedPreview.json<{ detail: string }>().detail, COLLECT_DISABLED_MESSAGE);
+
+    // 3. Manual fetchNow endpoints (RSS + WeChat mp_account)
+    for (const id of [rssId, mpId]) {
+      const fetchRes = await app.inject({
+        method: "POST",
+        url: `/api/admin/sources/${encodeURIComponent(id)}/fetch`,
+        headers,
+      });
+      assert.equal(fetchRes.statusCode, 409, fetchRes.body);
+      assert.equal(fetchRes.json<{ detail: string }>().detail, COLLECT_DISABLED_MESSAGE);
+    }
+
+    // 4. Studio manual source collect & manual material extract endpoints
+    const studioCollect = await app.inject({
+      method: "POST",
+      url: `/api/admin/studio/sources/${encodeURIComponent(rssId)}/collect`,
+      headers,
+    });
+    assert.equal(studioCollect.statusCode, 409, studioCollect.body);
+    assert.equal(studioCollect.json<{ detail: string }>().detail, COLLECT_DISABLED_MESSAGE);
+
+    const studioExtract = await app.inject({
+      method: "POST",
+      url: `/api/admin/studio/materials/${encodeURIComponent(articleId)}/extract`,
+      headers,
+    });
+    assert.equal(studioExtract.statusCode, 409, studioExtract.body);
+    assert.equal(studioExtract.json<{ detail: string }>().detail, COLLECT_DISABLED_MESSAGE);
+
+    // 5. Content rerun presentation / extract endpoints
+    const rerunPresentation = await app.inject({
+      method: "POST",
+      url: `/api/admin/content/${encodeURIComponent(articleId)}/rerun`,
+      headers: { ...headers, "idempotency-key": `valve-pres-${valveValue ?? "unset"}-${T.slice(0, 8)}` },
+      payload: { step: "presentation", preview: true },
+    });
+    assert.equal(rerunPresentation.statusCode, 409, rerunPresentation.body);
+
+    const rerunExtract = await app.inject({
+      method: "POST",
+      url: `/api/admin/content/${encodeURIComponent(articleId)}/rerun`,
+      headers: { ...headers, "idempotency-key": `valve-ext-${valveValue ?? "unset"}-${T.slice(0, 8)}` },
+      payload: { step: "extract" },
+    });
+    assert.equal(rerunExtract.statusCode, 409, rerunExtract.body);
+
+    // 6. Favicon / source icon refresh guard
+    await assert.rejects(
+      refreshSourceIcons(),
+      (err: unknown) => err instanceof CollectDisabledError && err.statusCode === 409 && err.code === "conflict",
+    );
+
+    // 7. Direct collectSource({ force: true }) & scheduleDueSources must NOT bypass master valve
+    const forced = await collectSource(rssId, { force: true });
+    assert.equal(forced.status, "skipped");
+    assert.equal(forced.error, COLLECT_DISABLED_MESSAGE);
+    assert.deepEqual(await scheduleDueSources(), { enqueued: 0, shards: 0 });
+  }
+
+  assert.deepEqual(probeHits, [], "COLLECT_ENABLED=false must guarantee 0 outbound HTTP requests");
+  assert.equal(await countQueuedJobs(), jobsBefore, "COLLECT_ENABLED=false must guarantee 0 queued crawl jobs");
+  const [{ runCount }] = await sql<{ runCount: number }[]>`SELECT count(*)::int AS "runCount" FROM fetch_runs WHERE source_id = ${rssId}`;
+  assert.equal(runCount, 0, "COLLECT_ENABLED=false must record 0 fetch runs");
+
+  // Positive control: explicitly opening COLLECT_ENABLED=true lets the exact same endpoints work.
+  process.env.COLLECT_ENABLED = "true";
+  assert.equal(config.collectEnabled, true);
+
+  const liveDraftPreview = await app.inject({
+    method: "POST",
+    url: "/api/admin/sources/preview",
+    headers,
+    payload: { id: "draft-probe", kind: "rss", config: { feedUrl: `${base}/feed.xml` } },
+  });
+  assert.equal(liveDraftPreview.statusCode, 200, liveDraftPreview.body);
+  assert.equal(liveDraftPreview.json<{ count: number }>().count, 1);
+  assert.ok(probeHits.length >= 1, "positive control confirms probe server actually received preview fetch");
+
+  const liveStoredPreview = await app.inject({
+    method: "POST",
+    url: `/api/admin/sources/${encodeURIComponent(rssId)}/preview`,
+    headers,
+  });
+  assert.equal(liveStoredPreview.statusCode, 200, liveStoredPreview.body);
+  assert.equal(liveStoredPreview.json<{ count: number }>().count, 1);
+
+  const liveFetch = await app.inject({
+    method: "POST",
+    url: `/api/admin/sources/${encodeURIComponent(rssId)}/fetch`,
+    headers,
+  });
+  assert.equal(liveFetch.statusCode, 200, liveFetch.body);
+  assert.ok(liveFetch.json<{ jobId: string | null }>().jobId, "opening COLLECT_ENABLED=true queues manual fetch job");
+  assert.ok((await countQueuedJobs()) > jobsBefore);
+});

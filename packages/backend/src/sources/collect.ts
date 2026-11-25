@@ -16,6 +16,8 @@ import { admitListing, filterPublicationWindow } from "./filters.ts";
 import { fetchJsonList } from "./json-list.ts";
 import { fetchXSearch, planXShards, readXSearch, shardHandle, shardQuery, selfThreadHandle, SHARDABLE_SQL, tweetToCandidate, type XBacklog } from "./x.ts";
 import { FetchError, type Candidate, type SourceRow } from "./types.ts";
+import { config } from "../config.ts";
+import { COLLECT_DISABLED_MESSAGE } from "./valve.ts";
 
 export interface CollectResult {
   sourceId: string;
@@ -279,6 +281,8 @@ async function recordFetch(db: Db, sourceId: string, runId: number, run: { found
 
 /** `xSince` reads an X account again from that post, without moving its watermark back. */
 export async function collectSource(sourceId: string, opts: { force?: boolean; xSince?: string } = {}): Promise<CollectResult> {
+  // `force` only bypasses source pause, never the master COLLECT_ENABLED safety valve.
+  if (!config.collectEnabled) return { sourceId, status: "skipped", found: 0, created: 0, revised: 0, error: COLLECT_DISABLED_MESSAGE };
   const source = await loadSource(sourceId);
   if (!source) return { sourceId, status: "skipped", found: 0, created: 0, revised: 0, error: "missing" };
   if (!source.enabled && !opts.force) return { sourceId, status: "skipped", found: 0, created: 0, revised: 0, error: "paused" };
@@ -404,6 +408,7 @@ function coveredTo(m: SourceRow): bigint {
  * each account's cursor, so they survive a change of shards.
  */
 export async function collectXShard(key: string, sourceIds: string[]): Promise<{ key: string; status: "ok" | "failed" | "skipped"; accounts: number; found: number; created: number; error?: string }> {
+  if (!config.collectEnabled) return { key, status: "skipped", accounts: 0, found: 0, created: 0, error: COLLECT_DISABLED_MESSAGE };
   const members = (
     await sql<SourceRow[]>`
       SELECT id, name, kind, config, tier, participation_mode, first_party, interval_minutes, enabled, cursor, fail_count
@@ -481,6 +486,7 @@ async function scheduleXShards(): Promise<number> {
 
 /** Every minute: enqueue due sources (enabled, not WeChat/external), oldest due first; X accounts by shard. */
 export async function scheduleDueSources(): Promise<{ enqueued: number; shards: number }> {
+  if (!config.collectEnabled) return { enqueued: 0, shards: 0 };
   const rows = await sql<{ id: string }[]>`
     SELECT id FROM sources
     WHERE enabled AND kind IN ('rss', 'web_list', 'json_list', 'x_search') AND (next_fetch_at IS NULL OR next_fetch_at <= now()) AND NOT (${sharded()})

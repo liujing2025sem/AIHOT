@@ -65,8 +65,12 @@ export const config = {
   dataDir: str("AIHOT_DATA_DIR", path.join(REPO_ROOT, ".data")),
   // Name of this deployment in alerts ("production" sends them without a prefix).
   environmentName: str("AIHOT_ENVIRONMENT", isProduction ? "production" : "development"),
-  // External-action valve: off unless the environment turns it on, like COLLECT_ENABLED (read by the
-  // worker).
+  // External-action valves: off unless the environment turns them on.
+  get collectEnabled(): boolean {
+    const raw = env.COLLECT_ENABLED;
+    if (raw !== undefined && raw !== "") return raw === "true";
+    return credential("collectors", "COLLECT_ENABLED") === "true";
+  },
   get modelCallsEnabled(): boolean { return modelCallsOverride ?? (channelCredential("MODEL_CALLS_ENABLED") === "true"); },
   set modelCallsEnabled(value: boolean) { modelCallsOverride = value; },
   devAdmin: env.DEV_AUTH_ROLE === "admin" ? { displayName: env.DEV_AUTH_DISPLAY_NAME || "Dev Admin" } : null,

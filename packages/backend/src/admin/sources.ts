@@ -17,6 +17,7 @@ import { assertSupportedConfig, UnsupportedConfig } from "../sources/config-keys
 import { enrichDetails, listingEntries, storedDetails } from "../sources/collect.ts";
 import { filterPublicationWindow } from "../sources/filters.ts";
 import { FetchError, type Candidate, type SourceRow } from "../sources/types.ts";
+import { assertCollectEnabled } from "../sources/valve.ts";
 import { fetchWebList } from "../sources/web-list.ts";
 import { fetchXSearch } from "../sources/x.ts";
 import { xHandle } from "../sources/account.ts";
@@ -79,11 +80,13 @@ export async function sourceDetail(id: string): Promise<BeforeJson<AdminSourceDe
 
 /** A stored source fetched now without storing anything; null when there is no such source. */
 export async function previewStoredSource(id: string): Promise<BeforeJson<AdminSourcePreview> | null> {
+  assertCollectEnabled();
   const [source] = await sql<SourceRow[]>`SELECT * FROM sources WHERE id = ${id}`;
   return source ? previewSource(source) : null;
 }
 
 export async function previewSource(draft: Pick<SourceRow, "id" | "kind" | "config"> & Partial<SourceRow>): Promise<BeforeJson<AdminSourcePreview>> {
+  assertCollectEnabled();
   const source = { name: draft.id, enabled: true, cursor: null, tier: "T2", participation_mode: "editorial", ...draft } as SourceRow;
   assertSupportedConfig(source.kind, source.config);
   const started = performance.now();
@@ -271,6 +274,7 @@ export async function createSource(input: unknown, actor: string): Promise<Befor
 }
 
 export async function fetchNow(id: string, actor: string) {
+  assertCollectEnabled();
   const [s] = await sql<{ id: string; kind: string; config: Record<string, unknown> }[]>`SELECT id, kind, config FROM sources WHERE id = ${id}`;
   if (!s) return null;
   const own = kindHooks(s.kind).find((h) => h.fetchNow)?.fetchNow;

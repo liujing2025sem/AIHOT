@@ -13,12 +13,22 @@ import {
   type PublishedGeoOutcome,
   type PublishedGeoOutcomeView,
 } from '@aihot/contracts/studio-seo-geo';
-import { audit } from '../audit.ts';
+import { audit, Conflict } from '../audit.ts';
 import { sql, type Db, type Tx } from '../db.ts';
-import { newUuid } from '../lib/ids.ts';
+import { newUuid, sha256 } from '../lib/ids.ts';
 
 export const GEO_OUTCOMES_SETTINGS_KEY = 'studio.geo_published_outcomes';
 export const GEO_CITATIONS_SETTINGS_KEY = 'studio.geo_citation_checks';
+
+export class CorruptedGeoOutcomesError extends Conflict {
+  readonly statusCode = 409;
+  readonly settingKey: string;
+  constructor(settingKey: string, detail: string) {
+    super(`GEO 成效存储配置（${settingKey}）存在损坏或无效数据，已拦截读写以保护原始记录：${detail}`);
+    this.name = 'CorruptedGeoOutcomesError';
+    this.settingKey = settingKey;
+  }
+}
 
 const storedCitationSchema = AiCitationSnapshotSchema.extend({
   id: z.string().trim().min(1).max(120),
@@ -26,8 +36,18 @@ const storedCitationSchema = AiCitationSnapshotSchema.extend({
 }).strict();
 type StoredCitationCheck = z.infer<typeof storedCitationSchema>;
 
+const recordCitationInputSchema = recordAiCitationCheckCommand.extend({
+  id: z.string().trim().min(1).max(120).optional(),
+}).strict();
+
 const outcomesListSchema = z.array(PublishedGeoOutcomeSchema);
 const citationsListSchema = z.array(storedCitationSchema);
+
+const SITE_DOMAINS: Record<PublishedGeoOutcome['site'], string> = {
+  global: 'chipshow.com',
+  us: 'chipshowledusa.com',
+  eu: 'chipshow.eu',
+};
 
 const EMAIL_RE = /[\p{L}\p{N}._%+-]+\s*@\s*[\p{L}\p{N}.-]+/u;
 const PHONE_RE = /(?<![a-z0-9])(?:\+|00)?\d(?:[\s().\-\u2010-\u2015]*\d){6,}(?![a-z0-9])/iu;
@@ -56,10 +76,22 @@ function assertCleanInputs(values: (string | null | undefined)[]) {
     const scrubbed = text
       .replace(UUID_RE, '#')
       .replace(/\b\d{4}-\d{2}-\d{2}\b/g, '#')
+      .replace(/\b20\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\b/g, '#')
       .replace(/\b\d{4}-W\d{2}\b/g, '#');
     if (EMAIL_RE.test(text) || PHONE_RE.test(scrubbed)) {
       throw Object.assign(new Error('包含邮箱或电话等隐私信息，禁止保存'), { statusCode: 400 });
     }
+  }
+}
+
+function assertSiteMatchesUrl(site: PublishedGeoOutcome['site'], url: string) {
+  const host = new URL(url).hostname.toLowerCase().replace(/\.$/, '');
+  const expected = SITE_DOMAINS[site];
+  if (host !== expected && !host.endsWith('.' + expected)) {
+    throw Object.assign(
+      new Error(`发布站点（${site}）与发布链接域名（${host}）不匹配，应属于 ${expected}`),
+      { statusCode: 400 },
+    );
   }
 }
 
@@ -68,21 +100,68 @@ function normalizeUrlKey(url: string): string {
   return `${parsed.origin.toLowerCase()}${parsed.pathname.replace(/\/+$/, '') || '/'}${parsed.search}`;
 }
 
+function normalizeCitationQuery(value: string): string {
+  return value.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+function formatValidationIssues(issues: ReadonlyArray<{ path: PropertyKey[]; message: string }>): string {
+  return issues
+    .slice(0, 3)
+    .map(issue => `${issue.path.length ? issue.path.map(String).join('.') : 'root'}: ${issue.message}`)
+    .join('; ')
+    .slice(0, 220);
+}
+
+function parseStoredCollection<T>(
+  byKey: Map<string, unknown>,
+  key: string,
+  schema: z.ZodType<T[]>,
+): T[] {
+  // Missing row is legitimately empty; any present row must validate strictly or fail closed so
+  // subsequent writes never silently overwrite valid historical records with [].
+  if (!byKey.has(key)) return [];
+  const parsed = schema.safeParse(byKey.get(key));
+  if (!parsed.success) {
+    throw new CorruptedGeoOutcomesError(key, formatValidationIssues(parsed.error.issues));
+  }
+  return parsed.data;
+}
+
 async function readStoredState(db: Db) {
   const rows = await db<{ key: string; value: unknown }[]>`
     SELECT key, value FROM settings WHERE key IN (${GEO_OUTCOMES_SETTINGS_KEY}, ${GEO_CITATIONS_SETTINGS_KEY})`;
   const byKey = new Map(rows.map(r => [r.key, r.value]));
-  const parsedOutcomes = outcomesListSchema.safeParse(byKey.get(GEO_OUTCOMES_SETTINGS_KEY));
-  const parsedCitations = citationsListSchema.safeParse(byKey.get(GEO_CITATIONS_SETTINGS_KEY));
   return {
-    outcomes: parsedOutcomes.success ? parsedOutcomes.data : [],
-    citations: parsedCitations.success ? parsedCitations.data : [],
+    outcomes: parseStoredCollection(byKey, GEO_OUTCOMES_SETTINGS_KEY, outcomesListSchema),
+    citations: parseStoredCollection(byKey, GEO_CITATIONS_SETTINGS_KEY, citationsListSchema),
   };
 }
 
 async function writeSetting(tx: Tx, key: string, value: unknown, actor: string) {
   await tx`INSERT INTO settings(key, value, updated_by) VALUES(${key}, ${tx.json(value as never)}, ${actor})
     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = now()`;
+}
+
+function stableCitationIdentity(
+  outcomeId: string,
+  parsed: z.infer<typeof recordCitationInputSchema>,
+  idempotencyKey?: string,
+): { requestedId: string | null; fallbackId: string } {
+  const explicitId = parsed.id?.trim() || null;
+  if (explicitId) return { requestedId: explicitId, fallbackId: explicitId };
+  const key = idempotencyKey?.trim();
+  if (key) {
+    const derived = 'geo-cite-key-' + sha256(`${outcomeId}\0${key}`).slice(0, 24);
+    return { requestedId: derived, fallbackId: derived };
+  }
+  const fingerprint = [
+    outcomeId,
+    parsed.platform,
+    parsed.checkedAt,
+    normalizeCitationQuery(parsed.query),
+    parsed.status,
+  ].join('\0');
+  return { requestedId: null, fallbackId: 'geo-cite-' + sha256(fingerprint).slice(0, 24) };
 }
 
 function toOutcomeView(
@@ -139,12 +218,19 @@ export async function upsertPublishedGeoOutcome(
 ): Promise<PublishedGeoOutcomeView> {
   const parsed = upsertPublishedGeoOutcomeCommand.parse(input);
   assertCleanInputs([parsed.id, parsed.whatsappShortcode, ...parsed.linkedSeries]);
+  assertSiteMatchesUrl(parsed.site, parsed.publishedUrl);
   return inTx(db, async tx => {
     await tx`SELECT pg_advisory_xact_lock(hashtext('studio.geo_outcomes'))`;
     const [draft] = await tx<DraftMeta[]>`
       SELECT id, version, status, document->>'title_en' AS "titleEn", document->>'title_zh' AS "titleZh"
       FROM studio_drafts WHERE id = ${parsed.draftId} FOR SHARE`;
     if (!draft) throw Object.assign(new Error('稿件不存在'), { statusCode: 400 });
+    if (parsed.draftVersion > draft.version) {
+      throw Object.assign(
+        new Error(`登记的稿件版本（v${parsed.draftVersion}）不能高于当前稿件最新版本（v${draft.version}）`),
+        { statusCode: 400 },
+      );
+    }
     const { outcomes, citations } = await readStoredState(tx);
     const urlKey = normalizeUrlKey(parsed.publishedUrl);
     const index = parsed.id
@@ -180,9 +266,10 @@ export async function recordAiCitationCheck(
   outcomeId: string,
   input: unknown,
   actor: string,
+  opts: { idempotencyKey?: string } = {},
 ): Promise<PublishedGeoOutcomeView | null> {
-  const parsed = recordAiCitationCheckCommand.parse(input);
-  assertCleanInputs([parsed.query, parsed.competitorCited, parsed.notes]);
+  const parsed = recordCitationInputSchema.parse(input);
+  assertCleanInputs([parsed.id, parsed.query, parsed.competitorCited, parsed.notes]);
   if (parsed.citedUrl && !httpUrl(parsed.citedUrl)) {
     throw Object.assign(new Error('引用链接必须为 http(s) 地址'), { statusCode: 400 });
   }
@@ -192,8 +279,30 @@ export async function recordAiCitationCheck(
     const index = outcomes.findIndex(o => o.id === outcomeId);
     if (index < 0) return null;
     const current = outcomes[index]!;
+    const { requestedId, fallbackId } = stableCitationIdentity(outcomeId, parsed, opts.idempotencyKey);
+    if (requestedId) {
+      const crossOutcome = citations.find(c => c.id === requestedId && c.outcomeId !== outcomeId);
+      if (crossOutcome) {
+        throw new Conflict(`引用观察 ID（${requestedId}）已归属其他页面记录，无法覆盖`);
+      }
+    }
+    const normalizedQuery = normalizeCitationQuery(parsed.query);
+    const existingById = requestedId
+      ? citations.findIndex(c => c.id === requestedId && c.outcomeId === outcomeId)
+      : -1;
+    const existingIndex = existingById >= 0
+      ? existingById
+      : citations.findIndex(
+          c =>
+            c.outcomeId === outcomeId
+            && c.platform === parsed.platform
+            && c.checkedAt === parsed.checkedAt
+            && normalizeCitationQuery(c.query) === normalizedQuery
+            && c.status === parsed.status,
+        );
+    const existing = existingIndex >= 0 ? citations[existingIndex] : undefined;
     const snapshot: StoredCitationCheck = {
-      id: 'geo-cite-' + newUuid(),
+      id: existing?.id ?? fallbackId,
       outcomeId,
       platform: parsed.platform,
       query: parsed.query,
@@ -203,15 +312,18 @@ export async function recordAiCitationCheck(
       checkedAt: parsed.checkedAt,
       ...(parsed.notes ? { notes: parsed.notes } : {}),
     };
-    const nextCitations = [...citations, snapshot];
+    const nextCitations = existingIndex >= 0
+      ? citations.with(existingIndex, snapshot)
+      : [...citations, snapshot];
     await writeSetting(tx, GEO_CITATIONS_SETTINGS_KEY, nextCitations, actor);
     let nextOutcome = current;
     if (parsed.qualifiedInquiriesCount !== undefined) {
       nextOutcome = { ...current, qualifiedInquiriesCount: parsed.qualifiedInquiriesCount, updatedAt: new Date().toISOString() };
       await writeSetting(tx, GEO_OUTCOMES_SETTINGS_KEY, outcomes.with(index, nextOutcome), actor);
     }
-    await audit(actor, 'studio.seo_geo.record_citation', 'studio-geo-outcome:' + outcomeId, null, null, {
+    await audit(actor, 'studio.seo_geo.record_citation', 'studio-geo-outcome:' + outcomeId, null, existing ?? null, {
       citationId: snapshot.id,
+      deduplicated: existingIndex >= 0,
       platform: snapshot.platform,
       status: snapshot.status,
       qualifiedInquiriesCount: nextOutcome.qualifiedInquiriesCount,

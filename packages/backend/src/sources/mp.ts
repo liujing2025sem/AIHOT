@@ -9,6 +9,8 @@ import { sanitizeBody } from "../content/sanitize.ts";
 import { identityKeyForUrl } from "../lib/url.ts";
 import { dajialaConfigured, mpArticle, mpHistory, type MpArticle } from "../providers/dajiala.ts";
 import { failureKind } from "../providers/receipts.ts";
+import { config } from "../config.ts";
+import { COLLECT_DISABLED_MESSAGE } from "./valve.ts";
 
 const MAX_NEW_PER_CHECK = 8;
 /** Posts older than this on the first check of an account are history, not news. */
@@ -38,6 +40,7 @@ interface MpSource {
 }
 
 export async function checkMpAccount(sourceId: string, reason: "schedule" | "manual") {
+  if (!config.collectEnabled) return { sourceId, status: "disabled" as const, error: COLLECT_DISABLED_MESSAGE };
   const [source] = await sql<MpSource[]>`SELECT id, name, config, cursor, enabled, participation_mode FROM sources WHERE id = ${sourceId} AND kind = 'mp_account'`;
   if (!source) return { sourceId, status: "missing" as const };
   if (!source.enabled && reason !== "manual") return { sourceId, status: "paused" as const };
@@ -125,8 +128,8 @@ export async function checkMpAccount(sourceId: string, reason: "schedule" | "man
 
 /** Every enabled account is checked once per its interval (the paid list call is the cost). */
 export async function scheduleMpReconcile(now = new Date()) {
-  // Without Dajiala there is nothing to check the accounts with.
-  if (!dajialaConfigured()) return { enqueued: 0 };
+  // Without collection enabled or Dajiala there is nothing to check the accounts with.
+  if (!config.collectEnabled || !dajialaConfigured()) return { enqueued: 0 };
   const rows = await sql<{ id: string; last: string | null; interval_minutes: number }[]>`
     SELECT id, cursor->>'lastCheckedAt' AS last, interval_minutes FROM sources WHERE kind = 'mp_account' AND enabled`;
   let enqueued = 0;

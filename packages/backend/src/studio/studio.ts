@@ -6,6 +6,7 @@ import postgres from 'postgres';
 import { sql, type Db } from '../db.ts';
 import { audit, auditHistory, Conflict } from '../audit.ts';
 import { collectSource } from '../sources/collect.ts';
+import { assertCollectEnabled } from '../sources/valve.ts';
 import { pageFetchable } from '../content/extract.ts';
 import { contentHash, fillPublicationTime, reviseMaterial } from '../content/materials.ts';
 import { fetchDetail } from '../sources/web-list.ts';
@@ -593,6 +594,7 @@ export async function exportStudioDraft(id: string, format: string, version?: nu
   });
 }
 export async function collectStudioSource(id: string, actor: string) {
+  assertCollectEnabled();
   const [source] = await sql`SELECT id,kind FROM sources WHERE id=${id}`;
   if (!source) return null;
   if (!['rss','web_list','json_list'].includes(source.kind)) invalid('此信源请在信源管理中使用对应采集方式。');
@@ -601,6 +603,7 @@ export async function collectStudioSource(id: string, actor: string) {
   return result;
 }
 export async function extractStudioMaterial(id: string, actor: string) {
+  assertCollectEnabled();
   const before = await studioMaterial(id);
   if (!before) return null;
   type State = 'ok' | 'partial' | 'unconfirmed' | 'skipped' | 'conflict' | 'unsupported' | 'failed';
