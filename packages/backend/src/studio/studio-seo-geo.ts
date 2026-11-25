@@ -1,9 +1,11 @@
 import {
-  buildCadConversionCalloutEn, buildLlmsTxtEntry, CHIPSHOW_DEFAULT_GEO_PERSONAS, evaluateCommercialConversionReadiness,
-  geoPersonaListSchema, saveGeoPersonasCommand,
+  buildCadConversionCalloutEn, buildLlmsTxtEntry, buildPreBidChecklistEn, buildRfiClarificationBlockEn,
+  CHIPSHOW_DEFAULT_GEO_PERSONAS, evaluateCommercialConversionReadiness, evaluateProjectBidMaterialCheck,
+  evidenceIdentitySchema, geoPersonaListSchema, httpUrl, saveGeoPersonasCommand,
   CHIPSHOW_STRATEGIC_LANES, chipshowPageOwnership, classifyChipshowLane, evaluateSeoGeoReadiness,
-  recordPersonaPreflightCommand, type PersonaJudgment, type DraftOption, type PublishedGeoOutcomeView,
-  type SeoGeoBoardOptions, type ScopedSeoGeoBoard,
+  recordPersonaPreflightCommand, type BoundProjectMaterial, type PersonaJudgment, type DraftOption,
+  type ProjectBidCheckInput, type ProjectContextInput, type PublishedGeoOutcomeView,
+  type SeoGeoBoardOptions, type ScopedSeoGeoBoard, type StructuredEvidenceRef,
   signalCommand, summarizeGlobalStudioReceipts, type GlobalReceiptAttemptInput, type GscRow, type SearchBatch,
   type SeedCounts, type SemrushRow, type SeoGeoBoardResponse, type SeoGeoDraftAuditInput, type SignalKind, type WithdrawSeedCounts,
 } from '@aihot/contracts/studio-seo-geo';
@@ -16,12 +18,12 @@ import {
   deletePublishedGeoOutcome, listPublishedGeoOutcomes, recordAiCitationCheck, upsertPublishedGeoOutcome,
 } from './studio-geo-outcomes.ts';
 export {
-  deletePublishedGeoOutcome, GEO_CITATIONS_SETTINGS_KEY, GEO_OUTCOMES_SETTINGS_KEY,
+  CorruptedGeoOutcomesError, deletePublishedGeoOutcome, GEO_CITATIONS_SETTINGS_KEY, GEO_OUTCOMES_SETTINGS_KEY,
   listPublishedGeoOutcomes, recordAiCitationCheck, upsertPublishedGeoOutcome,
 } from './studio-geo-outcomes.ts';
 export const saveStudioGeoOutcome = (input: unknown, actor: string) => upsertPublishedGeoOutcome(sql, input, actor);
-export const saveStudioAiCitationCheck = (outcomeId: string, input: unknown, actor: string) =>
-  recordAiCitationCheck(sql, outcomeId, input, actor);
+export const saveStudioAiCitationCheck = (outcomeId: string, input: unknown, actor: string, opts?: { idempotencyKey?: string }) =>
+  recordAiCitationCheck(sql, outcomeId, input, actor, opts);
 export const removeStudioGeoOutcome = (outcomeId: string, actor: string) => deletePublishedGeoOutcome(sql, outcomeId, actor);
 
 type Signal = { kind: SignalKind; query: string; page: string; position: number; period: string | null;
@@ -222,20 +224,243 @@ const listDraftOptions = (tx: Tx) => tx<DraftOption[]>`
   SELECT id AS "draftId", document->>'title_en' AS "titleEn", document->>'title_zh' AS "titleZh", version, status
   FROM studio_drafts ORDER BY updated_at DESC, id LIMIT 100`;
 
+type PreflightDraftRow = DraftOption & {
+  bodyEn: string;
+  metaDescriptionEn: string | null;
+  sourceUrl: string | null;
+  existingUrl: string | null;
+  evidence: unknown;
+  evidenceIdentitiesRaw: unknown;
+  taskRequest: unknown;
+  recommendationCatalogRefs: unknown;
+};
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
+}
+
+function asString(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() ? value.trim() : null;
+}
+
+function collectRawCatalogRefs(taskRequest: unknown, recommendationCatalogRefs: unknown): Record<string, unknown>[] {
+  const req = asRecord(taskRequest);
+  const plan = asRecord(req?.editorial_plan);
+  const sources = [
+    ...(Array.isArray(plan?.catalog_refs) ? plan.catalog_refs : []),
+    ...(Array.isArray(recommendationCatalogRefs) ? recommendationCatalogRefs : []),
+  ];
+  const out: Record<string, unknown>[] = [];
+  const seen = new Set<string>();
+  for (const item of sources) {
+    const rec = asRecord(item);
+    if (!rec) continue;
+    const key = asString(rec.key) ?? asString(rec.source_key) ?? asString(rec.id) ?? asString(rec.sourceUrl) ?? asString(rec.source_url) ?? JSON.stringify(rec);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(rec);
+  }
+  return out;
+}
+
+function normalizeCatalogReuseMode(
+  rawReuse: string | null,
+  identity: string,
+): StructuredEvidenceRef['reuseMode'] {
+  if (identity === 'BENCHMARK_ONLY' || rawReuse === 'benchmark_internal_only') return 'benchmark_internal_only';
+  if (rawReuse === 'verbatim_permitted') return 'verbatim_permitted';
+  if (
+    rawReuse === 'restricted_verify_license'
+    || rawReuse === 'standard_link_only_no_mirror'
+    || rawReuse === 'member_or_paywall_no_mirror'
+  ) return 'restricted_verify_license';
+  if (
+    rawReuse === 'link_and_summary'
+    || rawReuse === 'link_and_original_summary'
+    || rawReuse === 'public_notice_attribution'
+    || rawReuse === 'own_site_reference'
+  ) return 'link_and_summary';
+  return undefined;
+}
+
+function normalizeCatalogJurisdiction(
+  rawJurisdiction: string | null,
+  rawRegion: string | null,
+): ProjectContextInput['jurisdiction'] {
+  const j = (rawJurisdiction ?? '').trim();
+  if (j === 'US' || j === 'CA' || j === 'US_CA' || j === 'EU' || j === 'UK' || j === 'EU_UK' || j === 'GLOBAL' || j === 'UNKNOWN') {
+    return j;
+  }
+  if (/\b(?:canada|ontario|quebec|bc)\b|加拿大/i.test(j) && /\b(?:us|usa|united states)\b|美国/i.test(j)) return 'US_CA';
+  if (/\b(?:canada|ontario|quebec)\b|加拿大/i.test(j)) return 'CA';
+  if (/\b(?:us|usa|united states|federal|oregon|california|texas|florida|new york)\b|美国|联邦/i.test(j)) return 'US';
+  if (/\b(?:uk|united kingdom|britain|england|scotland)\b|英国/i.test(j)) return 'UK';
+  if (/\b(?:eu|europe|france|germany|netherlands|spain|italy|sweden|poland|belgium)\b|欧盟|欧洲|法国|德国|荷兰/i.test(j)) return 'EU';
+  if (rawRegion === 'NA') return 'US_CA';
+  if (rawRegion === 'EU') return 'EU_UK';
+  if (rawRegion === 'GLOBAL') return 'GLOBAL';
+  return undefined;
+}
+
+function inferScenarioFromText(text: string): ProjectContextInput['scenario'] {
+  if (/\b(?:vms|dms|highway|roadway|traffic|variable message|en\s*12966|ntcip)\b|交通|高速|情报板|诱导屏/i.test(text)) return 'roadway_vms';
+  if (/\b(?:billboard|dooh|outdoor|digital sign|signage)\b|户外|广告牌/i.test(text)) return 'outdoor_dooh';
+  if (/\b(?:indoor|retail|lobby|conference|control room|convention)\b|室内|零售|会议/i.test(text)) return 'commercial_indoor';
+  if (/\b(?:stadium|arena|rental|stage)\b|体育|舞台|租赁/i.test(text)) return 'stadium_rental';
+  return undefined;
+}
+
+function extractStructuredEvidence(row: PreflightDraftRow): {
+  structuredEvidenceRefs: StructuredEvidenceRef[];
+  evidenceIdentities: string[];
+  catalogRefs: Record<string, unknown>[];
+} {
+  const structuredEvidenceRefs: StructuredEvidenceRef[] = [];
+  const evidenceIdentities: string[] = [];
+
+  if (Array.isArray(row.evidenceIdentitiesRaw)) {
+    for (const item of row.evidenceIdentitiesRaw) {
+      if (typeof item === 'string' && item.trim()) evidenceIdentities.push(item.trim());
+    }
+  }
+
+  const safeSourceUrl = row.sourceUrl && httpUrl(row.sourceUrl) ? row.sourceUrl.trim() : null;
+  if (safeSourceUrl && Array.isArray(row.evidence)) {
+    const derivedIdentity = chipshowPageOwnership(safeSourceUrl) === 'own'
+      ? 'SPEC_CATALOG_BOUND' as const
+      : 'EXTERNAL_AUTHORITY_REF' as const;
+    row.evidence.forEach((entry, idx) => {
+      const rec = asRecord(entry);
+      const claim = asString(rec?.claim);
+      const quote = asString(rec?.quote);
+      if (!claim || !quote) return;
+      structuredEvidenceRefs.push({
+        id: `draft-evidence-${idx + 1}`,
+        identity: derivedIdentity,
+        sourceUrl: safeSourceUrl,
+        verificationStatus: 'verified_primary',
+        claim,
+        quote,
+      });
+    });
+  }
+
+  const catalogRefs = collectRawCatalogRefs(row.taskRequest, row.recommendationCatalogRefs);
+  catalogRefs.forEach((rec, idx) => {
+    const rawIdentity = asString(rec.evidenceIdentity) ?? asString(rec.evidence_identity) ?? asString(rec.identity);
+    const parsedIdentity = rawIdentity ? evidenceIdentitySchema.safeParse(rawIdentity) : null;
+    if (!parsedIdentity?.success) return;
+    const licenseAttr = asRecord(rec.licenseAttribution);
+    const refUrl = asString(rec.sourceUrl) ?? asString(rec.source_url) ?? asString(rec.url) ?? asString(licenseAttr?.sourceUrl);
+    if (refUrl && !httpUrl(refUrl)) return;
+    const rawReuse = asString(licenseAttr?.reuseMode) ?? asString(rec.reuse_mode) ?? asString(rec.reuseMode);
+    structuredEvidenceRefs.push({
+      id: asString(rec.key) ?? asString(rec.source_key) ?? asString(rec.id) ?? `catalog-ref-${idx + 1}`,
+      identity: parsedIdentity.data,
+      sourceUrl: refUrl,
+      publisher: asString(rec.buyer) ?? asString(rec.publisher) ?? asString(rec.entity_or_authority) ?? asString(rec.title),
+      reuseMode: normalizeCatalogReuseMode(rawReuse, parsedIdentity.data),
+      attributionRequired: licenseAttr?.required === true || rec.attribution_required === true || rec.attributionRequired === true,
+      attributionText: asString(licenseAttr?.note) ?? asString(rec.attribution_note) ?? asString(rec.attribution_text) ?? asString(rec.attributionText),
+      verifiedAt: asString(rec.lastVerifiedAt) ?? asString(rec.verified_at) ?? asString(rec.last_verified_at),
+    });
+  });
+
+  return { structuredEvidenceRefs, evidenceIdentities, catalogRefs };
+}
+
+function extractProjectBidInput(
+  row: PreflightDraftRow | undefined,
+  catalogRefs: readonly Record<string, unknown>[],
+  linkedSeries: readonly string[] | undefined,
+): ProjectBidCheckInput {
+  if (!row) return { context: null, materials: [] };
+  const req = asRecord(row.taskRequest);
+  const plan = asRecord(req?.editorial_plan);
+  const rawContext = asRecord(req?.project_context) ?? asRecord(plan?.project_context) ?? asRecord(req?.bid_context);
+  const rawMaterials = Array.isArray(req?.project_materials)
+    ? req.project_materials
+    : Array.isArray(plan?.project_materials)
+      ? plan.project_materials
+      : [];
+
+  let context: ProjectContextInput | null = rawContext ? { ...(rawContext as ProjectContextInput) } : null;
+
+  // Hydrate procurement notice metadata from bound catalog_refs (supports both T3 camelCase CatalogRef and snake_case)
+  if (!context) {
+    const noticeRef = catalogRefs.find(ref =>
+      Boolean(
+        ref.kind === 'procurement_example'
+        || ref.jurisdiction
+        || ref.scenario
+        || ref.submission_deadline
+        || ref.deadline
+        || ref.addendum_updated_at
+        || ref.project_ref
+        || ref.procedureOrLot,
+      ),
+    );
+    if (noticeRef) {
+      const deadlineRaw = asString(noticeRef.submission_deadline) ?? asString(noticeRef.deadline);
+      const tzRaw = asString(noticeRef.timezone);
+      const submissionDeadline = deadlineRaw && tzRaw && !deadlineRaw.includes(tzRaw)
+        ? `${deadlineRaw} (${tzRaw})`
+        : deadlineRaw;
+      const versionRel = asString(noticeRef.noticeVersionRelation);
+      const addendumUpdatedAt = asString(noticeRef.addendum_updated_at)
+        ?? (versionRel === '补遗' || versionRel === '修订' ? asString(noticeRef.lastVerifiedAt) : null);
+      const titleCorpus = [asString(noticeRef.title), asString(noticeRef.procedureOrLot), row.titleEn].filter(Boolean).join(' ');
+      context = {
+        projectRef: asString(noticeRef.project_ref) ?? asString(noticeRef.notice_id) ?? asString(noticeRef.procedureOrLot) ?? asString(noticeRef.title),
+        jurisdiction: normalizeCatalogJurisdiction(asString(noticeRef.jurisdiction), asString(noticeRef.region)),
+        scenario: (asString(noticeRef.scenario) as ProjectContextInput['scenario']) ?? inferScenarioFromText(titleCorpus),
+        submissionDeadline,
+        clarificationDeadline: asString(noticeRef.clarification_deadline),
+        addendumUpdatedAt,
+        requestedStandards: Array.isArray(noticeRef.requested_standards)
+          ? noticeRef.requested_standards.filter((v): v is string => typeof v === 'string')
+          : undefined,
+      };
+    }
+  }
+
+  if (context && (!context.proposedSeries || context.proposedSeries.length === 0) && linkedSeries?.length) {
+    context = { ...context, proposedSeries: [...linkedSeries] };
+  }
+
+  const materials: BoundProjectMaterial[] = [];
+  for (const item of rawMaterials) {
+    const rec = asRecord(item);
+    if (!rec) continue;
+    const id = asString(rec.id);
+    const category = asString(rec.category) as BoundProjectMaterial['category'] | null;
+    const title = asString(rec.title);
+    const parsedId = evidenceIdentitySchema.safeParse(rec.evidenceIdentity ?? rec.evidence_identity);
+    if (!id || !category || !title || !parsedId.success) continue;
+    materials.push({ ...(rec as BoundProjectMaterial), id, category, title, evidenceIdentity: parsedId.data });
+  }
+
+  return { context, materials };
+}
+
 async function preflightPanel(tx: Tx, outcomes: readonly PublishedGeoOutcomeView[], draftId?: string) {
   const [setting] = await tx`SELECT value FROM settings WHERE key=${personasKey}`;
   const personas = geoPersonaListSchema.safeParse(setting?.value);
   const draftOptions = await listDraftOptions(tx);
   const selectedId = draftId ?? draftOptions[0]?.draftId;
-  const [selectedRow] = selectedId ? await tx<(DraftOption & {
-    bodyEn: string; metaDescriptionEn: string | null; sourceUrl: string | null; existingUrl: string | null;
-  })[]>`
+  const [selectedRow] = selectedId ? await tx<PreflightDraftRow[]>`
     SELECT d.id AS "draftId", d.document->>'title_en' AS "titleEn", d.document->>'title_zh' AS "titleZh",
       d.version, d.status, d.document->>'body_en' AS "bodyEn",
       d.document->>'meta_description_en' AS "metaDescriptionEn",
       d.document#>>'{source,url}' AS "sourceUrl",
-      coalesce(nullif(t.request#>>'{editorial_plan,existing_url}',''), t.request#>>'{pitch,existing_url}', '') AS "existingUrl"
-    FROM studio_drafts d LEFT JOIN studio_tasks t ON t.id = d.task_id
+      coalesce(nullif(t.request#>>'{editorial_plan,existing_url}',''), t.request#>>'{pitch,existing_url}', '') AS "existingUrl",
+      coalesce(nullif(d.document->'evidence','null'),'[]') AS evidence,
+      coalesce(nullif(d.document->'evidence_identities','null'),'[]') AS "evidenceIdentitiesRaw",
+      coalesce(t.request, '{}'::jsonb) AS "taskRequest",
+      coalesce(nullif(r.document->'catalog_refs','null'),'[]') AS "recommendationCatalogRefs"
+    FROM studio_drafts d
+    LEFT JOIN studio_tasks t ON t.id = d.task_id
+    LEFT JOIN studio_recommendations r ON r.id = nullif(t.request#>>'{editorial_plan,card_id}', '')
     WHERE d.id=${selectedId}` : [];
   const selected = selectedRow ? {
     draftId: selectedRow.draftId, titleEn: selectedRow.titleEn, titleZh: selectedRow.titleZh,
@@ -249,14 +474,44 @@ async function preflightPanel(tx: Tx, outcomes: readonly PublishedGeoOutcomeView
     FROM audit_log WHERE action=${preflightAction} AND subject IN ${tx(subjects)}
     ORDER BY subject, after->>'personaId', created_at DESC, id DESC` : [];
   const linkedOutcome = selectedRow ? outcomes.find(o => o.draftId === selectedRow.draftId) : undefined;
-  const conversionReadiness = selectedRow ? evaluateCommercialConversionReadiness({
+  const extracted = selectedRow
+    ? extractStructuredEvidence(selectedRow)
+    : { structuredEvidenceRefs: [], evidenceIdentities: [], catalogRefs: [] };
+  const baseConversionReadiness = selectedRow ? evaluateCommercialConversionReadiness({
     titleEn: selectedRow.titleEn ?? '',
     bodyEn: selectedRow.bodyEn ?? '',
     metaDescriptionEn: selectedRow.metaDescriptionEn ?? '',
     linkedSeries: linkedOutcome?.linkedSeries,
+    evidenceIdentities: extracted.evidenceIdentities,
+    structuredEvidenceRefs: extracted.structuredEvidenceRefs,
     sourceUrl: selectedRow.sourceUrl ?? undefined,
+    evaluatedByServer: true,
   }) : null;
-  const kitSeries = linkedOutcome?.linkedSeries.length ? linkedOutcome.linkedSeries : conversionReadiness?.detectedStockSeries;
+  const kitSeries = linkedOutcome?.linkedSeries.length ? linkedOutcome.linkedSeries : baseConversionReadiness?.detectedStockSeries;
+  const bidInput = extractProjectBidInput(selectedRow, extracted.catalogRefs, kitSeries);
+  const projectMaterialCheck = evaluateProjectBidMaterialCheck(bidInput);
+  const preBidChecklistEn = buildPreBidChecklistEn({
+    check: projectMaterialCheck,
+    context: bidInput.context,
+    linkedSeries: kitSeries,
+    titleEn: selectedRow?.titleEn ?? '',
+    whatsappShortcode: linkedOutcome?.whatsappShortcode,
+    externalReferences: extracted.structuredEvidenceRefs,
+  });
+  const rfiClarificationBlockEn = buildRfiClarificationBlockEn({
+    check: projectMaterialCheck,
+    context: bidInput.context,
+    linkedSeries: kitSeries,
+    titleEn: selectedRow?.titleEn ?? '',
+    whatsappShortcode: linkedOutcome?.whatsappShortcode,
+    externalReferences: extracted.structuredEvidenceRefs,
+  });
+  const conversionReadiness = baseConversionReadiness ? {
+    ...baseConversionReadiness,
+    projectMaterialCheck,
+    preBidChecklistEn,
+    rfiClarificationBlockEn,
+  } : null;
   const llmsTxtEntry = selectedRow ? buildLlmsTxtEntry({
     titleEn: selectedRow.titleEn ?? '',
     url: linkedOutcome?.publishedUrl ?? selectedRow.existingUrl,
@@ -275,6 +530,7 @@ async function preflightPanel(tx: Tx, outcomes: readonly PublishedGeoOutcomeView
     geoPersonas: personas.success ? personas.data : [...CHIPSHOW_DEFAULT_GEO_PERSONAS], geoPersonasCustomized: personas.success,
     conversionReadiness, llmsTxtEntry, cadConversionCalloutEn,
     d6ComplianceSummary: conversionReadiness?.d6ComplianceSummary ?? null,
+    projectMaterialCheck, preBidChecklistEn, rfiClarificationBlockEn,
   };
 }
 

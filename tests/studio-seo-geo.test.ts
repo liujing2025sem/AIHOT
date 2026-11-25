@@ -258,3 +258,218 @@ test('read-only board reconciles real attempts, drafts, WordPress push receipts 
     await sql`DELETE FROM audit_log WHERE actor=${actor}`;
   }
 });
+
+test('preflight board blocks negated false-positives and wires server-evaluated project material check & pure-English bid kit', async () => {
+  const base = 'bid-pf-' + tag();
+  const negId = base + '-neg';
+  const bidId = base + '-bid';
+  const cardId = base + '-card';
+  try {
+    await sql`INSERT INTO sources(id,name,kind,enabled) VALUES(${base},'Preflight Test Source','external',false)`;
+    await sql`INSERT INTO articles(id,source_id,identity_key,url,title,discovered_at,timeline_at)
+      VALUES(${base},${base},${base},'https://www.chipshow.com/guides/test','Test source',now(),now())`;
+
+    // Case 1: Exact negated draft with ftp:// URL and empty evidence MUST score 0/4 on server preflight
+    await sql`INSERT INTO studio_tasks(id,request,state,created_by) VALUES(${negId},'{}','received',${actor})`;
+    const negDoc = {
+      title_en: 'Procurement exclusion note',
+      title_zh: '否定测试稿',
+      body_en: 'We cannot supply any 6 m x 3 m display. Do not request CAD layout. C-Slim is not in local stock. No EN 12966 compliance has been assessed.',
+      meta_description_en: 'Exclusion notice.',
+      keyword_hypothesis: 'exclusion',
+      source: { url: 'ftp://example.org/random', published_at: null },
+      evidence: [],
+      figures: [],
+    };
+    await sql`INSERT INTO studio_drafts(id,task_id,article_id,document,status,updated_by)
+      VALUES(${negId},${negId},${base},${sql.json(negDoc)},'draft',${actor})`;
+
+    const negBoard = await getSeoGeoCommandBoard({ view: 'preflight', draftId: negId });
+    assert.ok('conversionReadiness' in negBoard && negBoard.conversionReadiness);
+    assert.equal(negBoard.conversionReadiness.evaluatedByServer, true);
+    assert.equal(negBoard.conversionReadiness.passedCount, 0);
+    assert.equal(negBoard.conversionReadiness.scorePct, 0);
+    assert.equal(negBoard.d6ComplianceSummary?.valid5Tier, false);
+    assert.equal(negBoard.d6ComplianceSummary?.evidenceStatus, 'unassessed');
+    assert.equal(negBoard.d6ComplianceSummary?.validHttpSourceUrl, false);
+    assert.equal(negBoard.projectMaterialCheck?.tier, 'no_project_context');
+    assert.ok(negBoard.preBidChecklistEn && negBoard.rfiClarificationBlockEn);
+    assert.doesNotMatch(negBoard.preBidChecklistEn + '\n' + negBoard.rfiClarificationBlockEn, /[\u3000-\u303f\u3400-\u9fff\uff00-\uffef]|\b(?:aihot|unishine|hemao)\b/i);
+
+    // Case 2: Task + recommendation carrying catalog_refs (including BENCHMARK_ONLY + OAAA) & project_context/project_materials
+    const recDoc = {
+      trigger: 'M',
+      catalog_refs: [
+        {
+          source_key: 'oaaa-lum',
+          evidence_identity: 'EXTERNAL_AUTHORITY_REF',
+          publisher: 'OAAA',
+          source_url: 'https://oaaa.org/digital-brightness',
+          attribution_required: true,
+          attribution_note: 'OAAA outdoor digital luminance scope reference only.',
+        },
+        {
+          source_key: 'rival-bench',
+          evidence_identity: 'BENCHMARK_ONLY',
+          publisher: 'HiddenCompetitorBrand',
+          source_url: 'https://hidden-competitor.example.org/spec',
+          reuse_mode: 'benchmark_internal_only',
+          attribution_note: 'HiddenCompetitorBrand internal benchmark.',
+        },
+      ],
+    };
+    await sql`INSERT INTO studio_recommendations(id,input_key,document,updated_by)
+      VALUES(${cardId},${cardId},${sql.json(recDoc)},${actor})`;
+
+    const bidRequest = {
+      editorial_plan: {
+        card_id: cardId,
+        existing_url: 'https://www.chipshow.com/guides/us-billboard/',
+      },
+      project_context: {
+        projectRef: 'US-METRO-DOOH-2026 标段 AIHOT',
+        jurisdiction: 'US_CA',
+        scenario: 'outdoor_dooh',
+        mountingType: 'fixed_installation',
+        proposedSeries: ['C-Slim'],
+        proposedModel: 'C-Slim-P6',
+        requestedStandards: ['UL 48', 'FCC Part 15', 'EN 12966'],
+        supplyVoltageSpec: '120/208V 60Hz',
+        serviceAccessSide: 'front',
+        addendumUpdatedAt: '2026-11-22T12:00:00Z',
+        addendumAffectedCategories: ['power_structural_interface'],
+        submissionDeadline: '2026-12-18 16:00 PST',
+      },
+      project_materials: [
+        {
+          id: 'mat-ul-ru',
+          category: 'ul_safety_certification',
+          title: 'PSU UL RU Component E999999',
+          evidenceIdentity: 'UPSTREAM_SUPPLIER_REF',
+          coveredModels: ['C-Slim-P6'],
+          standardCode: 'UL 62368-1',
+          ulListingKind: 'component_recognition_ru',
+          ulJurisdictionScope: 'US_CA',
+          verifiedAt: '2026-11-23T08:00:00Z',
+        },
+        {
+          id: 'mat-pwr-stale',
+          category: 'power_structural_interface',
+          title: 'C-Slim-P6 US 120/208V 60Hz Power & Load Separation',
+          evidenceIdentity: 'SPEC_CATALOG_BOUND',
+          coveredModels: ['C-Slim-P6'],
+          includesPeakAndTypicalPower: true,
+          voltageGridScope: 'US_60HZ',
+          separatesCabinetWeightFromPeStamp: true,
+          verifiedAt: '2026-11-15T08:00:00Z',
+        },
+      ],
+    };
+    await sql`INSERT INTO studio_tasks(id,request,state,created_by) VALUES(${bidId},${sql.json(bidRequest)},'received',${actor})`;
+    const bidDoc = {
+      title_en: 'US Commercial Outdoor LED Sizing Guide (6x3m C-Slim)',
+      title_zh: '北美商用户外 LED 选型指南',
+      body_en: 'Plan a 6 m x 3 m (18 sqm) C-Slim display. Request a CAD layout drawing with cabinet net weight separated from steel load. US warehouse local stock check is available for C-Slim.',
+      meta_description_en: '6 m x 3 m C-Slim outdoor LED display sizing, CAD layout, and US warehouse stock checklist.',
+      keyword_hypothesis: '6x3m outdoor led sizing',
+      source: { url: 'https://www.chipshow.com/guides/us-billboard/', published_at: '2026-11-20' },
+      evidence: [{ claim: 'SMB billboard sizing', quote: '6 m x 3 m (18 sqm) C-Slim display' }],
+      figures: [],
+    };
+    await sql`INSERT INTO studio_drafts(id,task_id,article_id,document,status,updated_by)
+      VALUES(${bidId},${bidId},${base},${sql.json(bidDoc)},'approved',${actor})`;
+
+    const bidBoard = await getSeoGeoCommandBoard({ view: 'preflight', draftId: bidId });
+    assert.ok('conversionReadiness' in bidBoard && bidBoard.conversionReadiness);
+    assert.equal(bidBoard.conversionReadiness.passedCount, 4);
+    assert.equal(bidBoard.d6ComplianceSummary?.valid5Tier, true);
+    assert.equal(bidBoard.d6ComplianceSummary?.benchmarkOnlyRefCount, 1);
+
+    const check = bidBoard.projectMaterialCheck!;
+    assert.equal(check.tier, 'requirements_with_materials');
+    assert.deepEqual(bidBoard.conversionReadiness.projectMaterialCheck, check);
+    assert.equal(check.items.find(i => i.id === 'en_12966_roadway_vms')?.applicability, 'not_applicable');
+    assert.equal(check.items.find(i => i.id === 'en_12966_roadway_vms')?.evidence, null);
+    assert.equal(check.items.find(i => i.id === 'ul_safety_certification')?.evidence, 'conflicting');
+    assert.equal(check.items.find(i => i.id === 'power_structural_interface')?.evidence, 'needs_review');
+    assert.equal(check.items.find(i => i.id === 'power_structural_interface')?.addendumFlagged, true);
+    assert.ok(check.addendumAlertZh);
+    assert.equal(check.topGaps.length, 3);
+
+    const combinedEn = `${bidBoard.preBidChecklistEn}\n${bidBoard.rfiClarificationBlockEn}`;
+    assert.doesNotMatch(combinedEn, /[\u3000-\u303f\u3400-\u9fff\uff00-\uffef]|\b(?:aihot|unishine|hemao)\b/i);
+    assert.doesNotMatch(combinedEn, /HiddenCompetitorBrand|hidden-competitor\.example\.org/);
+    assert.match(combinedEn, /OAAA/);
+    assert.match(bidBoard.preBidChecklistEn!, /Branch Power & Voltage/);
+    assert.match(bidBoard.rfiClarificationBlockEn!, /EN 12966 Scope Clarification/);
+
+    // Case 3: T3 camelCase CatalogRef hydration (procurement_example -> requirements_without_materials + attribution)
+    const t3Id = base + '-t3';
+    const t3CardId = base + '-t3-card';
+    await sql`INSERT INTO studio_recommendations(id,input_key,document,updated_by)
+      VALUES(${t3CardId},${t3CardId},${sql.json({
+        trigger: 'M',
+        catalog_refs: [{
+          kind: 'procurement_example',
+          key: 'oregon-metro-occ-led',
+          title: 'Oregon Convention Center Outdoor Digital Signage RFP',
+          sourceUrl: 'https://www.oregonmetro.gov/procurement/occ-signage',
+          evidenceIdentity: 'EXTERNAL_AUTHORITY_REF',
+          region: 'NA',
+          jurisdiction: 'US (Oregon)',
+          buyer: 'Oregon Metro',
+          procedureOrLot: 'RFP-4402-OCC',
+          procurementStage: '竞争采购',
+          noticeVersionRelation: '补遗',
+          customerColumn: '项目机会',
+          deadline: '2026-12-20 14:00',
+          timezone: 'America/Los_Angeles',
+          lastVerifiedAt: '2026-11-24',
+          licenseAttribution: {
+            required: true,
+            reuseMode: 'public_notice_attribution',
+            note: 'Oregon Metro public procurement notice metadata (link and original summary only).',
+            sourceUrl: 'https://www.oregonmetro.gov/procurement/occ-signage',
+          },
+        }],
+      })},${actor})`;
+    await sql`INSERT INTO studio_tasks(id,request,state,created_by)
+      VALUES(${t3Id},${sql.json({ editorial_plan: { card_id: t3CardId, existing_url: '' } })},'received',${actor})`;
+    await sql`INSERT INTO studio_drafts(id,task_id,article_id,document,status,updated_by)
+      VALUES(${t3Id},${t3Id},${base},${sql.json({
+        title_en: 'Oregon Convention Center Outdoor LED Signage Checklist',
+        title_zh: '俄勒冈会展中心户外标牌核对',
+        body_en: 'Review branch power and UL 48 full-display requirements for outdoor digital signage.',
+        meta_description_en: 'Pre-bid site interface checklist for US outdoor LED signage.',
+        keyword_hypothesis: 'outdoor led signage checklist',
+        source: { url: 'https://www.oregonmetro.gov/procurement/occ-signage', published_at: '2026-11-24' },
+        evidence: [{ claim: 'Procurement notice', quote: 'Outdoor Digital Signage RFP' }],
+        figures: [],
+      })},'draft',${actor})`;
+
+    try {
+      const t3Board = await getSeoGeoCommandBoard({ view: 'preflight', draftId: t3Id });
+      assert.ok('projectMaterialCheck' in t3Board && t3Board.projectMaterialCheck);
+      assert.equal(t3Board.projectMaterialCheck.tier, 'requirements_without_materials');
+      assert.equal(t3Board.projectMaterialCheck.jurisdiction, 'US');
+      assert.equal(t3Board.projectMaterialCheck.scenario, 'outdoor_dooh');
+      assert.equal(t3Board.projectMaterialCheck.items.find(i => i.id === 'en_12966_roadway_vms')?.applicability, 'not_applicable');
+      assert.equal(t3Board.projectMaterialCheck.items.find(i => i.id === 'ul_safety_certification')?.applicability, 'applicable');
+      assert.match(t3Board.preBidChecklistEn!, /RFP-4402-OCC/);
+      assert.match(t3Board.preBidChecklistEn!, /America\/Los_Angeles/);
+      assert.match(t3Board.preBidChecklistEn!, /Oregon Metro/);
+      assert.doesNotMatch(t3Board.preBidChecklistEn! + '\n' + t3Board.rfiClarificationBlockEn!, /[\u3000-\u303f\u3400-\u9fff\uff00-\uffef]|\b(?:aihot|unishine|hemao)\b/i);
+    } finally {
+      await sql`DELETE FROM studio_drafts WHERE id=${t3Id}`;
+      await sql`DELETE FROM studio_tasks WHERE id=${t3Id}`;
+      await sql`DELETE FROM studio_recommendations WHERE id=${t3CardId}`;
+    }
+  } finally {
+    await sql`DELETE FROM studio_drafts WHERE id IN (${negId}, ${bidId})`;
+    await sql`DELETE FROM studio_tasks WHERE id IN (${negId}, ${bidId})`;
+    await sql`DELETE FROM studio_recommendations WHERE id=${cardId}`;
+    await sql`DELETE FROM articles WHERE id=${base}`;
+    await sql`DELETE FROM sources WHERE id=${base}`;
+    await sql`DELETE FROM audit_log WHERE actor=${actor}`;
+  }
+});

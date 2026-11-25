@@ -4,10 +4,14 @@ import {
   AiCitationSnapshotSchema,
   buildCadConversionCalloutEn,
   buildLlmsTxtEntry,
+  buildPreBidChecklistEn,
+  buildRfiClarificationBlockEn,
   CHIPSHOW_CRM_WIN_BASELINE,
   CHIPSHOW_WAREHOUSE_STOCK_SERIES,
   evaluateCommercialConversionReadiness,
+  evaluateProjectBidMaterialCheck,
   latestPlatformCitationStatus,
+  PROJECT_BID_RULES_VERSION,
   PublishedGeoOutcomeSchema,
   recordAiCitationCheckCommand,
   summarizeGeoOutcomes,
@@ -224,4 +228,388 @@ test('buildLlmsTxtEntry and buildCadConversionCalloutEn output zero CJK and zero
     evidenceIdentities: ['SPEC_CATALOG_BOUND'],
   });
   assert.equal(selfCheck.passedCount, 4);
+});
+
+test('P0-1 regression: explicit negation, empty input, ftp URL, bare prose standards, and benchmark-only refs never false-positive', () => {
+  // Exact reproducible false-positive case from v2.6 independent review
+  const negated = evaluateCommercialConversionReadiness({
+    titleEn: 'Procurement note',
+    bodyEn: 'We cannot supply any 6 m x 3 m display. Do not request CAD layout. C-Slim is not in local stock. No EN 12966 compliance has been assessed.',
+  });
+  assert.equal(negated.passedCount, 0);
+  assert.equal(negated.scorePct, 0);
+  assert.equal(negated.checks.find(c => c.id === 'smb_sweet_spot_math')?.kind, 'content_hint');
+  assert.equal(negated.checks.find(c => c.id === 'cad_layout_hook')?.kind, 'content_hint');
+  assert.equal(negated.checks.find(c => c.id === 'local_warehouse_spot_stock')?.kind, 'content_hint');
+  assert.equal(negated.checks.find(c => c.id === 'evidence_and_zero_hype')?.kind, 'structured_evidence');
+  assert.equal(negated.d6ComplianceSummary.valid5Tier, false);
+  assert.equal(negated.d6ComplianceSummary.hasStructuredEvidence, false);
+  assert.equal(negated.d6ComplianceSummary.evidenceStatus, 'unassessed');
+
+  // Additional negation tokens: can't, don't, without, never, excluded, unassessed, unavailable
+  const moreNegations = evaluateCommercialConversionReadiness({
+    titleEn: 'Exclusions',
+    bodyEn: [
+      "We can't supply 8 m x 3 m panels; <=30 sqm layouts are excluded.",
+      "Don't request a CAD layout drawing; submittal drawing is unavailable.",
+      'Without local stock, C-Smart fast dispatch is never offered and remains unassessed.',
+    ].join(' '),
+    linkedSeries: ['C-Smart'],
+  });
+  assert.equal(moreNegations.passedCount, 0);
+
+  // Bare ftp:// sourceUrl and bare prose keywords never pass evidence_and_zero_hype
+  const ftpCase = evaluateCommercialConversionReadiness({
+    titleEn: 'Custom display',
+    bodyEn: 'Request CAD layout for a 6 m x 3 m C-Slim display. Local stock available. See EN 12966 datasheet.',
+    sourceUrl: 'ftp://example.org/random',
+  });
+  assert.equal(ftpCase.checks.find(c => c.id === 'evidence_and_zero_hype')?.passed, false);
+  assert.equal(ftpCase.d6ComplianceSummary.valid5Tier, false);
+  assert.equal(ftpCase.d6ComplianceSummary.validHttpSourceUrl, false);
+
+  // Empty input distinguishes enumFormatValid (true) from hasStructuredEvidence (false)
+  const empty = evaluateCommercialConversionReadiness({ titleEn: '', bodyEn: '' });
+  assert.equal(empty.passedCount, 0);
+  assert.equal(empty.d6ComplianceSummary.enumFormatValid, true);
+  assert.equal(empty.d6ComplianceSummary.hasStructuredEvidence, false);
+  assert.equal(empty.d6ComplianceSummary.valid5Tier, false);
+  assert.equal(empty.d6ComplianceSummary.evidenceStatus, 'unassessed');
+
+  // BENCHMARK_ONLY alone does not substantiate Chipshow capability claims
+  const benchmarkOnly = evaluateCommercialConversionReadiness({
+    titleEn: '6x3m C-Slim comparison',
+    bodyEn: 'Compare 6 m x 3 m layouts and request CAD drawing with US/EU local stock check.',
+    linkedSeries: ['C-Slim'],
+    structuredEvidenceRefs: [{
+      id: 'bench-1',
+      identity: 'BENCHMARK_ONLY',
+      sourceUrl: 'https://competitor.example.org/spec',
+      publisher: 'Peer Brand',
+      reuseMode: 'benchmark_internal_only',
+    }],
+  });
+  assert.equal(benchmarkOnly.d6ComplianceSummary.hasStructuredEvidence, false);
+  assert.equal(benchmarkOnly.d6ComplianceSummary.evidenceStatus, 'benchmark_only');
+  assert.equal(benchmarkOnly.checks.find(c => c.id === 'evidence_and_zero_hype')?.passed, false);
+
+  // Non-stock custom display with structured evidence is NOT penalized for inapplicable stock check
+  const nonStockCustom = evaluateCommercialConversionReadiness({
+    titleEn: 'Custom C-Alloy 6x3m Display Guide',
+    bodyEn: 'Request a CAD layout drawing and steel-load summary for a 6 m x 3 m custom outdoor display.',
+    linkedSeries: ['C-Alloy'],
+    structuredEvidenceRefs: [{
+      id: 'd1-1',
+      identity: 'SPEC_CATALOG_BOUND',
+      sourceUrl: 'https://www.chipshow.com/products/c-alloy/',
+      verificationStatus: 'verified_primary',
+    }],
+  });
+  assert.equal(nonStockCustom.checks.find(c => c.id === 'local_warehouse_spot_stock')?.applicable, false);
+  assert.equal(nonStockCustom.applicableCount, 3);
+  assert.equal(nonStockCustom.notApplicableCount, 1);
+  assert.equal(nonStockCustom.passedCount, 3);
+  assert.equal(nonStockCustom.scorePct, 100);
+});
+
+test('P1-4 honest 3-denominator CRM baseline separates won deals, tech-supported won deals, and business orders', () => {
+  assert.equal(CHIPSHOW_CRM_WIN_BASELINE.sourceRef, 'crm_win_baseline_20261124.json');
+  assert.equal(CHIPSHOW_CRM_WIN_BASELINE.denominators.length, 3);
+  const byId = Object.fromEntries(CHIPSHOW_CRM_WIN_BASELINE.denominators.map(d => [d.id, d]));
+  assert.equal(byId.smb_sweet_spot.summaryZh, '1,077 / 1,367 笔真实赢单 (78.79%)');
+  assert.equal(byId.cad_layout_support.summaryZh, '85 / 106 笔已填技术支持赢单 (80.19%)');
+  assert.equal(byId.local_warehouse_stock.summaryZh, '1,640 / 4,338 笔业务订单 (37.81%)');
+});
+
+test('P0-6 & P0-7 evaluateProjectBidMaterialCheck uses 3 tiers, applicability-before-evidence, real scope rules, addendum re-flagging, and NO fake total %', () => {
+  // Tier 1: no_project_context -> generic template, no fake total %
+  const noCtx = evaluateProjectBidMaterialCheck();
+  assert.equal(noCtx.rulesVersion, PROJECT_BID_RULES_VERSION);
+  assert.equal(noCtx.tier, 'no_project_context');
+  assert.equal('scorePct' in noCtx, false);
+  assert.equal('readinessPct' in noCtx, false);
+  assert.equal(noCtx.counts.ready, 0);
+  assert.equal(noCtx.counts.resolveBeforeSubmittal, 0);
+  assert.ok(noCtx.counts.ownerConfirm > 0);
+  assert.equal(noCtx.topGaps.length, 3);
+
+  // Tier 2: requirements_without_materials -> structured gap list with applicability evaluated first
+  const reqOnly = evaluateProjectBidMaterialCheck({
+    context: {
+      projectRef: 'EU-HWY-VMS-2026-04',
+      jurisdiction: 'EU',
+      scenario: 'roadway_vms',
+      mountingType: 'fixed_installation',
+      proposedSeries: ['C-Alloy'],
+      proposedModel: 'C-Alloy-P10',
+      requestedStandards: ['EN 12966:2014+A1:2018', 'CE EN 55032'],
+      submissionDeadline: '2026-12-15 17:00 CET',
+    },
+  });
+  assert.equal(reqOnly.tier, 'requirements_without_materials');
+  assert.equal(reqOnly.items.find(i => i.id === 'en_12966_roadway_vms')?.applicability, 'applicable');
+  assert.equal(reqOnly.items.find(i => i.id === 'en_12966_roadway_vms')?.evidence, 'missing');
+  assert.equal(reqOnly.items.find(i => i.id === 'ul_safety_certification')?.applicability, 'not_applicable');
+  assert.equal(reqOnly.items.find(i => i.id === 'ul_safety_certification')?.evidence, null);
+  assert.equal(reqOnly.items.find(i => i.id === 'regional_warehouse_lead_time')?.applicability, 'not_applicable');
+  assert.ok(reqOnly.counts.resolveBeforeSubmittal >= 3);
+  assert.ok(reqOnly.counts.notApplicable >= 3);
+  assert.equal(reqOnly.topGaps.length, 3);
+  for (const gap of reqOnly.topGaps) {
+    assert.ok(gap.missingDoc && gap.blockedStep && gap.askWhom && gap.deadline && gap.reason);
+  }
+
+  // Scope boundary 1: EN 12966 is NEVER applicable to indoor commercial retail even if mentioned
+  const indoorRetail = evaluateProjectBidMaterialCheck({
+    context: {
+      projectRef: 'US-RETAIL-09',
+      jurisdiction: 'US_CA',
+      scenario: 'commercial_indoor',
+      mountingType: 'fixed_installation',
+      proposedSeries: ['C-Slim'],
+      proposedModel: 'C-Slim-P2.6',
+      requestedStandards: ['EN 12966', 'UL 48', 'FCC Part 15'],
+      supplyVoltageSpec: '120/208V 60Hz',
+      serviceAccessSide: 'front',
+    },
+    materials: [
+      // UL Component Recognition (RU/E-file) MUST be flagged conflicting, NOT covered!
+      {
+        id: 'mat-ul-ru',
+        category: 'ul_safety_certification',
+        title: 'PSU UL Component Recognition E123456',
+        evidenceIdentity: 'UPSTREAM_SUPPLIER_REF',
+        coveredModels: ['C-Slim-P2.6'],
+        standardCode: 'UL 62368-1',
+        ulListingKind: 'component_recognition_ru',
+        ulJurisdictionScope: 'US_CA',
+        verifiedAt: '2026-11-20',
+      },
+      // Apparatus-only FCC Part 15 on fixed_installation -> needs_review (site EMC boundary)
+      {
+        id: 'mat-emc-app',
+        category: 'emc_compliance_scope',
+        title: 'C-Slim FCC Part 15 Class A Apparatus Report',
+        evidenceIdentity: 'FIRST_PARTY_MEASURED',
+        coveredModels: ['C-Slim-P2.6'],
+        standardCode: 'FCC Part 15',
+        emcScope: 'apparatus_only',
+        verifiedAt: '2026-11-20',
+      },
+      // EU 50Hz power sheet on US 60Hz project -> conflicting!
+      {
+        id: 'mat-pwr-eu',
+        category: 'power_structural_interface',
+        title: 'EU 230/400V 50Hz Power Sheet',
+        evidenceIdentity: 'SPEC_CATALOG_BOUND',
+        coveredModels: ['C-Slim-P2.6'],
+        includesPeakAndTypicalPower: true,
+        voltageGridScope: 'EU_50HZ',
+        separatesCabinetWeightFromPeStamp: true,
+        verifiedAt: '2026-11-20',
+      },
+    ],
+  });
+  assert.equal(indoorRetail.tier, 'requirements_with_materials');
+  assert.equal(indoorRetail.items.find(i => i.id === 'en_12966_roadway_vms')?.applicability, 'not_applicable');
+  assert.equal(indoorRetail.items.find(i => i.id === 'en_12966_roadway_vms')?.evidence, null);
+  assert.equal(indoorRetail.items.find(i => i.id === 'ntcip_1203_protocol')?.applicability, 'not_applicable');
+  assert.equal(indoorRetail.items.find(i => i.id === 'ul_safety_certification')?.evidence, 'conflicting');
+  assert.equal(indoorRetail.items.find(i => i.id === 'emc_compliance_scope')?.evidence, 'needs_review');
+  assert.equal(indoorRetail.items.find(i => i.id === 'emc_compliance_scope')?.actionBucket, 'owner_confirm');
+  assert.equal(indoorRetail.items.find(i => i.id === 'power_structural_interface')?.evidence, 'conflicting');
+
+  // Scope boundary 2: NTCIP 1203 requires version + feature subset + controller test; Addendum re-flags stale covered materials!
+  const usVmsWithAddendum = evaluateProjectBidMaterialCheck({
+    context: {
+      projectRef: 'OR-DOT-DMS-2026',
+      jurisdiction: 'US',
+      scenario: 'roadway_vms',
+      mountingType: 'fixed_installation',
+      proposedSeries: ['C-Alloy'],
+      proposedModel: 'C-Alloy-DMS20',
+      requestedStandards: ['UL 48', 'FCC Part 15', 'NTCIP 1203 v03'],
+      supplyVoltageSpec: '120/240V 60Hz',
+      serviceAccessSide: 'rear',
+      ntcipRequiredVersion: 'v03',
+      ntcipRequiredFeatures: ['DMS Message Table', 'Pixel Status Diagnostics'],
+      addendumUpdatedAt: '2026-11-22T15:00:00Z',
+      addendumAffectedCategories: ['ul_safety_certification'],
+      addendumSummary: 'Addendum #2 tightened outdoor enclosure rating for highway gantry mounts.',
+    },
+    materials: [
+      {
+        id: 'mat-ul-full',
+        category: 'ul_safety_certification',
+        title: 'C-Alloy-DMS20 UL 48 Full Display Listing',
+        evidenceIdentity: 'FIRST_PARTY_MEASURED',
+        coveredModels: ['C-Alloy-DMS20'],
+        standardCode: 'UL 48',
+        ulListingKind: 'full_display_listing',
+        ulJurisdictionScope: 'US_CA',
+        verifiedAt: '2026-11-10T10:00:00Z', // BEFORE addendumUpdatedAt -> must downgrade to needs_review!
+      },
+      {
+        id: 'mat-ntcip-ok',
+        category: 'ntcip_1203_protocol',
+        title: 'C-Alloy-DMS20 NTCIP 1203 v03 PRL & Controller Lab Log',
+        evidenceIdentity: 'FIRST_PARTY_MEASURED',
+        coveredModels: ['C-Alloy-DMS20'],
+        standardCode: 'NTCIP 1203',
+        standardEdition: 'v03',
+        ntcipSupportedFeatures: ['DMS Message Table', 'Pixel Status Diagnostics', 'Brightness Table'],
+        hasControllerTestEvidence: true,
+        verifiedAt: '2026-11-23T12:00:00Z',
+      },
+      {
+        id: 'mat-pwr-ok',
+        category: 'power_structural_interface',
+        title: 'C-Alloy-DMS20 US 120/240V 60Hz Load & Weight Separation Sheet',
+        evidenceIdentity: 'SPEC_CATALOG_BOUND',
+        coveredModels: ['C-Alloy-DMS20'],
+        includesPeakAndTypicalPower: true,
+        voltageGridScope: 'US_60HZ',
+        separatesCabinetWeightFromPeStamp: true,
+        verifiedAt: '2026-11-23T12:00:00Z',
+      },
+    ],
+  });
+  const ulItem = usVmsWithAddendum.items.find(i => i.id === 'ul_safety_certification');
+  assert.equal(ulItem?.evidence, 'needs_review');
+  assert.equal(ulItem?.addendumFlagged, true);
+  assert.equal(ulItem?.actionBucket, 'resolve_before_submittal');
+  assert.ok(usVmsWithAddendum.addendumAlertZh);
+  assert.equal(usVmsWithAddendum.items.find(i => i.id === 'ntcip_1203_protocol')?.evidence, 'covered');
+  assert.equal(usVmsWithAddendum.items.find(i => i.id === 'power_structural_interface')?.evidence, 'covered');
+
+  // NTCIP 1203 missing controller test -> needs_review (NOT covered)
+  const ntcipNoTest = evaluateProjectBidMaterialCheck({
+    context: {
+      jurisdiction: 'US',
+      scenario: 'roadway_vms',
+      proposedModel: 'C-Alloy-DMS20',
+      ntcipRequiredVersion: 'v03',
+      ntcipRequiredFeatures: ['DMS Message Table'],
+    },
+    materials: [{
+      id: 'mat-ntcip-weak',
+      category: 'ntcip_1203_protocol',
+      title: 'NTCIP 1203 Brochure Mention',
+      evidenceIdentity: 'SPEC_CATALOG_BOUND',
+      coveredModels: ['C-Alloy-DMS20'],
+      standardCode: 'NTCIP 1203',
+      standardEdition: 'v03',
+      ntcipSupportedFeatures: ['DMS Message Table'],
+      hasControllerTestEvidence: false,
+    }],
+  });
+  assert.equal(ntcipNoTest.items.find(i => i.id === 'ntcip_1203_protocol')?.evidence, 'needs_review');
+
+  // Wrong-model certificate (C-Slim-P6 certificate submitted for C-Slim-P4 project) MUST be conflicting!
+  const wrongModelCert = evaluateProjectBidMaterialCheck({
+    context: {
+      projectRef: 'CA-SIGN-02',
+      jurisdiction: 'US_CA',
+      scenario: 'outdoor_dooh',
+      proposedSeries: ['C-Slim'],
+      proposedModel: 'C-Slim-P4',
+    },
+    materials: [
+      {
+        id: 'mat-wrong-model',
+        category: 'ul_safety_certification',
+        title: 'C-Slim-P6 UL 48 Full Display Listing',
+        evidenceIdentity: 'FIRST_PARTY_MEASURED',
+        coveredModels: ['C-Slim-P6'],
+        standardCode: 'UL 48',
+        ulListingKind: 'full_display_listing',
+        ulJurisdictionScope: 'US_CA',
+      },
+    ],
+  });
+  assert.equal(wrongModelCert.items.find(i => i.id === 'ul_safety_certification')?.evidence, 'conflicting');
+
+  // US-only UL listing on US_CA project MUST be conflicting (missing Canadian cUL scope)!
+  const missingCaScope = evaluateProjectBidMaterialCheck({
+    context: {
+      projectRef: 'CA-SIGN-03',
+      jurisdiction: 'US_CA',
+      scenario: 'outdoor_dooh',
+      proposedModel: 'C-Slim-P4',
+    },
+    materials: [
+      {
+        id: 'mat-us-only',
+        category: 'ul_safety_certification',
+        title: 'C-Slim-P4 UL 48 Listing (US only)',
+        evidenceIdentity: 'FIRST_PARTY_MEASURED',
+        coveredModels: ['C-Slim-P4'],
+        standardCode: 'UL 48',
+        ulListingKind: 'full_display_listing',
+        ulJurisdictionScope: 'US',
+      },
+    ],
+  });
+  assert.equal(missingCaScope.items.find(i => i.id === 'ul_safety_certification')?.evidence, 'conflicting');
+});
+
+test('Pure-English Bid Kit export emits 0 CJK, 0 internal codenames, 0 PII, excludes BENCHMARK_ONLY, and preserves authority attributions', () => {
+  const ctx = {
+    projectRef: 'OR-METRO-SIGN-2026 市政标段 by AIHOT Unishine Hemao',
+    jurisdiction: 'US_CA' as const,
+    scenario: 'outdoor_dooh' as const,
+    mountingType: 'fixed_installation' as const,
+    proposedSeries: ['C-Slim'],
+    proposedModel: 'C-Slim-P6',
+    requestedStandards: ['UL 48', 'FCC Part 15', 'OAAA Brightness'],
+    supplyVoltageSpec: '120/208V 60Hz',
+    submissionDeadline: '2026-12-10 14:00 PST (contact sales@client.example.org / +1-503-555-0199)',
+  };
+  const check = evaluateProjectBidMaterialCheck({ context: ctx });
+  const refs = [
+    {
+      id: 'ref-oaaa',
+      identity: 'EXTERNAL_AUTHORITY_REF' as const,
+      publisher: 'OAAA',
+      sourceUrl: 'https://oaaa.org/digital-brightness-guidance',
+      attributionRequired: true,
+      attributionText: 'OAAA outdoor digital luminance guidance (scope reference only; verify local ordinance).',
+    },
+    {
+      id: 'ref-oregon',
+      identity: 'EXTERNAL_AUTHORITY_REF' as const,
+      publisher: 'Oregon Metro',
+      sourceUrl: 'https://www.oregonmetro.gov/procurement',
+      attributionRequired: true,
+      attributionText: 'Oregon Metro public procurement notice metadata (link and original summary only).',
+    },
+    {
+      id: 'ref-rival',
+      identity: 'BENCHMARK_ONLY' as const,
+      publisher: 'RivalLedCorpSecret',
+      sourceUrl: 'https://rival-led-secret.example.org/datasheet',
+      reuseMode: 'benchmark_internal_only' as const,
+      attributionText: 'RivalLedCorpSecret internal benchmark MUST NEVER LEAK.',
+    },
+  ];
+
+  const checklist = buildPreBidChecklistEn({ check, context: ctx, linkedSeries: ['C-Slim'], externalReferences: refs });
+  const rfi = buildRfiClarificationBlockEn({ check, context: ctx, linkedSeries: ['C-Slim'], externalReferences: refs });
+
+  for (const out of [checklist, rfi]) {
+    assert.doesNotMatch(out, /[\u3000-\u303f\u3400-\u9fff\uff00-\uffef]/);
+    assert.doesNotMatch(out, /\b(?:aihot|unishine|unishineled|hemao)\b/i);
+    assert.doesNotMatch(out, /sales@client\.example\.org|503-555-0199/);
+    assert.doesNotMatch(out, /RivalLedCorpSecret|rival-led-secret\.example\.org/);
+    assert.match(out, /OAAA/);
+    assert.match(out, /Oregon Metro/);
+  }
+  assert.match(checklist, /Branch Power & Voltage/);
+  assert.match(checklist, /Service Access Clearance/);
+  assert.match(checklist, /Structural Load & Local PE\/SE Stamp Boundary/);
+  assert.match(checklist, /Regional Safety & EMC Scope/);
+  assert.match(checklist, /Control Signal & Warehouse Lead-Time Boundary/);
+  assert.match(rfi, /RFI Clarification Block/i);
+  assert.match(rfi, /UL 48|UL 62368-1/);
+  assert.match(rfi, /PE\/SE|structural/i);
 });
