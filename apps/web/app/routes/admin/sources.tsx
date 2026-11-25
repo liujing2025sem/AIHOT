@@ -77,7 +77,7 @@ export default function Sources({ loaderData }: Route.ComponentProps) {
               : "bg-surface text-ink-2 ring-1 ring-line hover:bg-bg-sunk"
           }`}
         >
-          <span className="num">采集配置（{num(totals.total || 24)} 入口）</span>
+          <span className="num">采集配置（{num(totals.total)} 入口）</span>
         </Link>
         <Link
           to="/admin/sources?view=catalog"

@@ -166,6 +166,9 @@ test('E2E Oregon Convention Center #4683 business loop: catalog -> promote -> ad
     assert.equal(taskRow.request.editorial_plan.catalog_refs[0].deadline, '2026-12-08 14:00 PST');
     assert.equal(taskRow.request.editorial_plan.catalog_refs[0].timezone, 'America/Los_Angeles (PST, UTC-08:00)');
     assert.equal(taskRow.request.editorial_plan.catalog_refs[0].evidenceIdentity, 'EXTERNAL_AUTHORITY_REF');
+    assert.equal(taskRow.request.editorial_plan.catalog_refs[0].addendumVersion, 'Addendum 2');
+    assert.equal(taskRow.request.editorial_plan.catalog_refs[0].addendumPublishedAt, '2026-11-23');
+    assert.equal(taskRow.request.editorial_plan.catalog_refs[0].lastVerifiedAt, '2026-11-24');
 
     const exported = await exportStudioTask(adopted.task_id);
     assert.ok(exported);
@@ -174,7 +177,10 @@ test('E2E Oregon Convention Center #4683 business loop: catalog -> promote -> ad
     const handoffDoc = exported.files['WRITING_START_HERE.md'] ?? '';
     assert.match(handoffDoc, /NA-EX-METRO4683/);
     assert.match(handoffDoc, /EXTERNAL_AUTHORITY_REF/);
+    assert.match(handoffDoc, /Invitation to Bid/);
+    assert.match(handoffDoc, /Addendum 2 \/ 2026-11-23/);
     assert.match(handoffDoc, /2026-12-08 14:00 PST/);
+    assert.match(handoffDoc, /屏体本身供货范围本轮未确认/);
 
     // Verify HTTP export endpoint mirrors the same catalog_refs provenance
     const exportHttpRes = await app.inject({
@@ -191,15 +197,15 @@ test('E2E Oregon Convention Center #4683 business loop: catalog -> promote -> ad
     assert.equal(qAfterAdopt?.n, 0, 'Adopting Oregon #4683 must keep studio_questions at 0 rows');
     assert.equal(await countQueueJobs(), jobsBefore, 'Adopting Oregon #4683 must keep queued jobs at 0');
 
-    // 4. Create a draft tied to the adopted Oregon #4683 task and evaluate GET /api/admin/studio/seo-geo?view=preflight
+    // 4. Bind grounded material via real HTTP endpoint and receive draft through real editorial gate
     const articleId = `oregon-article-${suffix}`;
-    const draftId = `oregon-draft-${suffix}`;
+    const bodyText = 'Oregon Metro ITB #4683 LED Wall Infrastructure - Oregon Convention Center covers electrical power, low-voltage data, structural reinforcement, and architectural integration for two large indoor LED video walls.';
     await sql`
       INSERT INTO sources (id, name, kind, enabled)
       VALUES (${`oregon-src-${suffix}`}, 'Oregon Metro Procurement Ref', 'external', false)
     `;
     await sql`
-      INSERT INTO articles (id, source_id, identity_key, url, title, discovered_at, timeline_at, body_status, body_text)
+      INSERT INTO articles (id, source_id, identity_key, url, title, discovered_at, timeline_at, published_at, body_status, body_text)
       VALUES (
         ${articleId},
         ${`oregon-src-${suffix}`},
@@ -208,33 +214,63 @@ test('E2E Oregon Convention Center #4683 business loop: catalog -> promote -> ad
         ${oregon.title},
         now(),
         now(),
+        '2026-11-17T14:19:00-08:00',
         'ok',
-        'Oregon Convention Center ITB #4683 LED Wall Infrastructure covers power, low-voltage data, structural reinforcement, and architectural integration for two large indoor LED video walls.'
+        ${bodyText}
       )
     `;
-    const draftDoc = {
-      title_en: 'Oregon Convention Center Indoor LED Wall Infrastructure Submittal & Site Interface Guide (C-Slim)',
-      title_zh: '俄勒冈会展中心室内 LED 墙基础设施进场核对指南',
-      body_en: [
-        'For a 6 m x 3 m (18 sqm) indoor convention-center LED wall configuration using C-Slim cabinets, confirm branch power, low-voltage signal routing, and structural load boundaries early.',
-        'Request a cabinet layout CAD drawing separating cabinet net weight from supporting steel structure engineering and local PE/SE stamping.',
-        'US warehouse local stock check is available for C-Slim cabinets subject to live inventory confirmation.',
-      ].join('\n\n'),
-      meta_description_en: 'Indoor convention center LED wall power, CAD structural load boundary, and US UL 48 pre-bid checklist.',
-      keyword_hypothesis: 'convention center led wall infrastructure submittal checklist',
-      source: { url: oregon.sourceUrl, published_at: '2026-11-17' },
-      evidence: [
-        {
-          claim: 'ITB #4683 covers LED wall infrastructure power, data, and structural integration at Oregon Convention Center.',
-          quote: '4683 - LED Wall Infrastructure - Oregon Convention Center',
-        },
-      ],
-      figures: [],
-    };
-    await sql`
-      INSERT INTO studio_drafts (id, task_id, article_id, document, status, updated_by)
-      VALUES (${draftId}, ${adopted.task_id}, ${articleId}, ${sql.json(draftDoc)}, 'in_review', ${actor})
+
+    const bindRes = await app.inject({
+      method: 'POST',
+      url: `/api/admin/studio/tasks/${encodeURIComponent(adopted.task_id)}/materials`,
+      headers,
+      payload: { article_ids: [articleId] },
+    });
+    assert.equal(bindRes.statusCode, 200, bindRes.body);
+    const boundExport = await exportStudioTask(adopted.task_id);
+    assert.ok(boundExport);
+    assert.equal(boundExport.request.editorial_plan?.catalog_refs?.[0]?.key, 'NA-EX-METRO4683', 'catalog_refs must survive bindStudioTaskMaterials');
+    const binding = boundExport.request.articles[0]!.binding;
+
+    const receiveRes = await app.inject({
+      method: 'POST',
+      url: `/api/admin/studio/tasks/${encodeURIComponent(adopted.task_id)}/receive`,
+      headers,
+      payload: {
+        task_id: adopted.task_id,
+        run_id: `oregon-e2e-${suffix}`,
+        producer: { agent_id: 'e2e-oregon-test', model: null, input_files: ['request.json', 'WRITING_START_HERE.md'] },
+        decisions: [{ article_id: articleId, decision: 'KEEP', reason_zh: '真实北美在招基础设施项目，需输出进场接口清单。' }],
+        drafts: [{
+          source: binding,
+          title_zh: '俄勒冈会展中心室内 LED 墙基础设施进场核对指南',
+          review_zh: '基于 Oregon Metro 公开招标摘要，整理 6m x 3m (18 sqm) 室内会展 LED 墙供电与结构核对接口，屏体本身供货范围以官方补遗附件为准。',
+          title_en: 'Oregon Convention Center Indoor LED Wall Infrastructure Submittal & Site Interface Guide (C-Slim)',
+          body_en: [
+            `Source notice: [Oregon Metro ITB #4683](${oregon.sourceUrl}).`,
+            'For a 6 m x 3 m (18 sqm) indoor convention-center LED wall configuration using C-Slim cabinets, confirm branch power, low-voltage signal routing, and structural load boundaries early.',
+            'Request a cabinet layout CAD drawing separating cabinet net weight from supporting steel structure engineering and local PE/SE stamping.',
+            'US warehouse local stock check is available for C-Slim cabinets subject to live inventory confirmation.',
+          ].join('\n\n'),
+          evidence: [{
+            claim: 'Oregon Metro ITB #4683 covers LED wall infrastructure power, low-voltage data, and structural reinforcement at Oregon Convention Center.',
+            quote: 'Oregon Metro ITB #4683 LED Wall Infrastructure - Oregon Convention Center covers electrical power, low-voltage data, structural reinforcement',
+          }],
+          questions_zh: ['请通过 Bid Locker 核对 Addendum 2（2026-11-23）附件确认屏体本身是否在本次供货范围内。'],
+          keyword_hypothesis: 'convention center led wall infrastructure submittal checklist',
+          meta_description_en: 'Indoor convention center LED wall power, CAD structural load boundary, and US UL 48 pre-bid checklist.',
+        }],
+      },
+    });
+    assert.equal(receiveRes.statusCode, 200, receiveRes.body);
+    assert.equal(receiveRes.json<{ state: string; drafts: number }>().state, 'received');
+    assert.equal(receiveRes.json<{ drafts: number }>().drafts, 1);
+
+    const [createdDraft] = await sql<{ id: string }[]>`
+      SELECT id FROM studio_drafts WHERE task_id = ${adopted.task_id}
     `;
+    assert.ok(createdDraft?.id, 'receiveStudioTask must create a persisted draft');
+    const draftId = createdDraft.id;
 
     const preflightRes = await app.inject({
       method: 'GET',
@@ -299,7 +335,7 @@ test('E2E Oregon Convention Center #4683 business loop: catalog -> promote -> ad
       assert.match(gap.deadline, /2026-12-08 14:00 PST/);
     }
 
-    // 4c. Pure English buyer-ready outputs: 0 CJK, 0 internal codenames, 0 PII, Oregon Metro attribution preserved
+    // 4c. Pure English buyer-ready outputs: 0 CJK, 0 internal codenames, 0 PII, Oregon Metro attribution & Addendum 2 (2026-11-23) preserved
     const checklist = board.preBidChecklistEn ?? '';
     const rfi = board.rfiClarificationBlockEn ?? '';
     assert.ok(checklist.includes('# Pre-Bid Submittal & Site Interface Checklist (EN)'));
@@ -312,15 +348,54 @@ test('E2E Oregon Convention Center #4683 business loop: catalog -> promote -> ad
     assert.doesNotMatch(combinedEn, PHONE_RE, 'Buyer-facing EN Bid Kit & RFI must contain 0 phone PII');
 
     assert.match(checklist, /ITB #4683/);
+    assert.match(checklist, /Addendum 2 \(2026-11-23\)/);
     assert.match(checklist, /2026-12-08 14:00 PST/);
     assert.match(checklist, /America\/Los_Angeles/);
     assert.match(checklist, /Oregon Metro/);
     assert.match(checklist, /Oregon Metro public procurement reference metadata/);
     assert.match(checklist, /https:\/\/bidlocker\.us\/a\/oregonmetro\/details\/6685_4683___Led_Wall_Infrastructure___Oregon_Convention_Center/);
     assert.match(rfi, /ITB #4683/);
+    assert.match(rfi, /Addendum 2 \(2026-11-23\)/);
     assert.match(rfi, /Oregon Metro/);
     assert.match(rfi, /UL 48 \/ UL 62368-1/);
     assert.match(rfi, /Branch Power/);
+
+    // 4d. Binding structured project materials via normal HTTP bind endpoint upgrades preflight to requirements_with_materials
+    const bindProjectRes = await app.inject({
+      method: 'POST',
+      url: `/api/admin/studio/tasks/${encodeURIComponent(adopted.task_id)}/materials`,
+      headers,
+      payload: {
+        project_materials: [
+          {
+            id: 'mat-oregon-ul-ru',
+            category: 'ul_safety_certification',
+            title: 'C-Slim PSU UL RU E999999',
+            evidenceIdentity: 'UPSTREAM_SUPPLIER_REF',
+            verificationStatus: 'verified_primary',
+            coveredModels: ['C-Slim'],
+            ulListingKind: 'component_recognition_ru',
+            ulJurisdictionScope: 'US',
+            verifiedAt: '2026-11-24T08:00:00Z',
+            articleId,
+          },
+        ],
+      },
+    });
+    assert.equal(bindProjectRes.statusCode, 200, bindProjectRes.body);
+    const withMaterialsRes = await app.inject({
+      method: 'GET',
+      url: `/api/admin/studio/seo-geo?view=preflight&draftId=${encodeURIComponent(draftId)}`,
+      headers,
+    });
+    assert.equal(withMaterialsRes.statusCode, 200);
+    const withMaterials = withMaterialsRes.json<Extract<ScopedSeoGeoBoard, { view: 'preflight' }>>();
+    assert.equal(withMaterials.projectMaterialCheck?.tier, 'requirements_with_materials');
+    assert.equal(
+      withMaterials.projectMaterialCheck?.items.find((i) => i.id === 'ul_safety_certification')?.evidence,
+      'conflicting',
+      'RU-only component bound via normal HTTP endpoint must be flagged conflicting against US full-display UL requirement',
+    );
 
     // Final safety check: still 0 studio_questions & 0 queued jobs across the entire E2E flow
     const [qFinal] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM studio_questions`;

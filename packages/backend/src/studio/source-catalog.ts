@@ -264,6 +264,19 @@ function findCatalogEntry(catalog: SourceCatalogFile, kind: CatalogEntryKind, ke
   return entry ? { kind, entry } : null;
 }
 
+function extractAddendumMeta(amendmentNote: string | null | undefined): {
+  addendumVersion: string | null;
+  addendumPublishedAt: string | null;
+} {
+  if (!amendmentNote?.trim()) return { addendumVersion: null, addendumPublishedAt: null };
+  const addenda = [...amendmentNote.matchAll(/\b(Addendum\s*#?\s*\d+)\b/gi)].map((m) => m[1]!.replace(/\s+/g, ' ').trim());
+  const dates = [...amendmentNote.matchAll(/\b(\d{4}-\d{2}-\d{2})\b/g)].map((m) => m[1]!).sort();
+  return {
+    addendumVersion: addenda.length ? addenda[addenda.length - 1]! : null,
+    addendumPublishedAt: dates.length ? dates[dates.length - 1]! : null,
+  };
+}
+
 function buildRefAndCopy(found: FoundCatalogEntry, note?: string): {
   catalogRef: CatalogRef;
   title: string;
@@ -273,6 +286,7 @@ function buildRefAndCopy(found: FoundCatalogEntry, note?: string): {
   const noteSuffix = note ? `｜运营备注：${note}` : '';
   if (found.kind === 'procurement_example') {
     const ex = found.entry;
+    const { addendumVersion, addendumPublishedAt } = extractAddendumMeta(ex.amendmentNote);
     const catalogRef = catalogRefSchema.parse({
       kind: 'procurement_example',
       key: ex.key,
@@ -292,6 +306,10 @@ function buildRefAndCopy(found: FoundCatalogEntry, note?: string): {
       deadline: ex.deadline,
       timezone: ex.timezone,
       amountType: ex.amountType,
+      addendumVersion,
+      addendumPublishedAt,
+      amendmentNote: ex.amendmentNote,
+      editorialGuardrail: ex.editorialGuardrail,
       lastVerifiedAt: ex.lastVerifiedAt,
       licenseAttribution: ex.licenseAttribution,
     });

@@ -1,6 +1,6 @@
 // Worker process: queues and schedules for collection, processing, events, reports and ops, and the site's
 // modules (site/modules/server.ts).
-import { assertProductionSecrets } from "@aihot/backend/config";
+import { assertProductionSecrets, config } from "@aihot/backend/config";
 import { closeDb } from "@aihot/backend/db";
 import { getBoss, stopBoss, workModuleQueues } from "@aihot/backend/jobs/queue";
 import { installModules } from "@aihot/backend/modules";
@@ -24,7 +24,7 @@ await registerStudioJobs(boss);
 // The portable Studio only consumes explicitly requested editorial jobs.
 if (process.env.STUDIO_WORKER_ONLY !== 'true') {
 await registerContentJobs(boss);
-if (process.env.COLLECT_ENABLED === "true") await registerSourceJobs(boss);
+if (config.collectEnabled) await registerSourceJobs(boss);
 await registerEventJobs(boss);
 await registerNotifyJobs(boss);
 await registerPublicationJobs(boss);

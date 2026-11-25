@@ -11,6 +11,7 @@ export type AdminActionOutcomeStatus = "saved" | "rejected" | "unknown";
 export type AdminActionReason =
   | "ok"
   | "http_error"
+  | "gateway_error"
   | "unauthorized"
   | "html_response"
   | "truncated_json"
@@ -50,7 +51,7 @@ export interface ResponseLike {
 export type ParsedAdminResponse =
   | { outcome: "saved"; data: unknown; httpStatus: number }
   | { outcome: "rejected"; reason: "unauthorized" | "html_response" | "http_error"; httpStatus: number; message: string; authExpired?: boolean }
-  | { outcome: "unknown"; reason: "truncated_json"; httpStatus: number; message: string };
+  | { outcome: "unknown"; reason: "truncated_json" | "gateway_error"; httpStatus: number; message: string };
 
 export interface AdminActionRunnerDeps {
   getCsrf: () => string;
@@ -149,8 +150,16 @@ export function parseAdminResponse(res: ResponseLike, rawText: string): ParsedAd
   const isJsonLike = contentType.includes("application/json") || contentType.includes("+json") || trimmed.startsWith("{") || trimmed.startsWith("[");
 
   if (res.ok) {
-    if (res.status === 204 || res.status === 205 || trimmed === "") {
+    if (res.status === 204 || res.status === 205) {
       return { outcome: "saved", data: {}, httpStatus: res.status };
+    }
+    if (trimmed === "") {
+      return {
+        outcome: "unknown",
+        reason: "truncated_json",
+        httpStatus: res.status,
+        message: TRUNCATED_JSON_MESSAGE,
+      };
     }
     if (isHtml) {
       return {
@@ -188,10 +197,10 @@ export function parseAdminResponse(res: ResponseLike, rawText: string): ParsedAd
 
   if (res.status === 502 || res.status === 503 || res.status === 504) {
     return {
-      outcome: "rejected",
-      reason: "http_error",
+      outcome: "unknown",
+      reason: "gateway_error",
       httpStatus: res.status,
-      message: `服务暂时不可用（${res.status}），请稍后重试`,
+      message: `暂未确认保存结果（网关返回 ${res.status}），请先刷新或回读列表核对是否已生效，再决定是否重试`,
     };
   }
   if (res.status === 403) {
@@ -212,12 +221,14 @@ export function parseAdminResponse(res: ResponseLike, rawText: string): ParsedAd
 
 /** Stateful, React-independent runner for admin commands so every concurrency and recovery invariant is standalone-testable. */
 export function createAdminActionRunner(deps: AdminActionRunnerDeps): AdminActionRunner {
+  const MAX_RETAINED_KEYS = 64;
   const keys = new Map<string, string>();
-  const labelIdentity = new Map<string, string>();
   const inFlightLabels = new Set<string>();
   const inFlightIdentities = new Set<string>();
   let pendingOrder: string[] = [];
   let lastOutcome: AdminActionOutcome | null = null;
+  let csrfOverride: string | null = null;
+  let needsSessionRefresh = false;
 
   const notifyPending = () => {
     deps.onPendingChange?.([...pendingOrder]);
@@ -231,6 +242,21 @@ export function createAdminActionRunner(deps: AdminActionRunnerDeps): AdminActio
       ? deps.getCurrentPath()
       : (typeof window !== "undefined" ? window.location.pathname + window.location.search : "/admin");
     return `/api/auth/login?return=${encodeURIComponent(current)}`;
+  };
+  const refreshSessionCsrf = async (fetchFn: typeof fetch, signal: AbortSignal): Promise<string | null> => {
+    try {
+      const res = await fetchFn("/api/admin/me", { method: "GET", credentials: "same-origin", signal });
+      if (!res.ok) return null;
+      const parsed = JSON.parse(await res.text()) as { csrf?: unknown };
+      if (typeof parsed?.csrf === "string" && parsed.csrf.trim()) {
+        csrfOverride = parsed.csrf.trim();
+        needsSessionRefresh = false;
+        return csrfOverride;
+      }
+    } catch {
+      // Fall back to existing token if session refresh cannot complete.
+    }
+    return null;
   };
 
   const run = async <T = unknown>(
@@ -250,14 +276,16 @@ export function createAdminActionRunner(deps: AdminActionRunnerDeps): AdminActio
     inFlightLabels.add(label);
     inFlightIdentities.add(identity);
 
-    // If this label previously failed with a different payload, drop the stale key and issue a fresh one.
-    const previousIdentity = labelIdentity.get(label);
-    if (previousIdentity && previousIdentity !== identity) {
-      keys.delete(previousIdentity);
+    // Retain pending idempotency keys per canonical submission identity so A -> B -> A reuses A's key.
+    let key = keys.get(identity);
+    if (!key) {
+      if (keys.size >= MAX_RETAINED_KEYS) {
+        const oldest = keys.keys().next().value;
+        if (oldest !== undefined) keys.delete(oldest);
+      }
+      key = (deps.newKey ?? newIdempotencyKey)();
+      keys.set(identity, key);
     }
-    const key = keys.get(identity) ?? (deps.newKey ?? newIdempotencyKey)();
-    keys.set(identity, key);
-    labelIdentity.set(label, identity);
 
     pendingOrder = [...pendingOrder, label];
     notifyPending();
@@ -279,24 +307,41 @@ export function createAdminActionRunner(deps: AdminActionRunnerDeps): AdminActio
 
     try {
       const fetchFn = deps.fetchImpl ?? fetch;
-      const res = await fetchFn(path, {
-        method,
-        credentials: "same-origin",
-        // A JSON content type with no body is refused, so commands without a body send neither.
-        headers: {
-          ...(body === undefined ? {} : { "content-type": "application/json" }),
-          "x-csrf-token": deps.getCsrf(),
-          "idempotency-key": key,
-        },
-        body: body === undefined ? undefined : JSON.stringify(body),
-        signal: controller.signal,
-      });
-      const rawText = await res.text();
-      const parsed = parseAdminResponse(res, rawText);
+      const sendWithCsrf = async (csrf: string) => {
+        const res = await fetchFn(path, {
+          method,
+          credentials: "same-origin",
+          // A JSON content type with no body is refused, so commands without a body send neither.
+          headers: {
+            ...(body === undefined ? {} : { "content-type": "application/json" }),
+            "x-csrf-token": csrf,
+            "idempotency-key": key,
+          },
+          body: body === undefined ? undefined : JSON.stringify(body),
+          signal: controller.signal,
+        });
+        const rawText = await res.text();
+        return { res, parsed: parseAdminResponse(res, rawText) };
+      };
+
+      let csrf = csrfOverride ?? deps.getCsrf();
+      if (needsSessionRefresh) {
+        const refreshed = await refreshSessionCsrf(fetchFn, controller.signal);
+        if (refreshed) csrf = refreshed;
+      }
+
+      let { parsed } = await sendWithCsrf(csrf);
+      // If a new tab re-authenticated and rotated the CSRF token, refresh /api/admin/me once and retry safely with the same idempotency key.
+      if (parsed.outcome === "rejected" && parsed.httpStatus === 403) {
+        const refreshed = await refreshSessionCsrf(fetchFn, controller.signal);
+        if (refreshed && refreshed !== csrf) {
+          ({ parsed } = await sendWithCsrf(refreshed));
+        }
+      }
 
       if (parsed.outcome === "saved") {
         keys.delete(identity);
-        if (labelIdentity.get(label) === identity) labelIdentity.delete(label);
+        needsSessionRefresh = false;
         setOutcome({
           status: "saved",
           reason: "ok",
@@ -327,6 +372,10 @@ export function createAdminActionRunner(deps: AdminActionRunnerDeps): AdminActio
         return null;
       }
 
+      if (parsed.authExpired) {
+        needsSessionRefresh = true;
+        csrfOverride = null;
+      }
       const reauthUrl = parsed.authExpired ? buildReauthUrl() : undefined;
       setOutcome({
         status: "rejected",
@@ -425,6 +474,8 @@ export function useAdminAction() {
   const isPending = useCallback((label: string) => pendingSet.has(label), [pendingSet]);
   const pending = pendingLabels.length > 0 ? pendingLabels[pendingLabels.length - 1]! : null;
 
+  const getLastOutcome = useCallback(() => runnerRef.current!.getLastOutcome(), []);
+
   return {
     run,
     pending,
@@ -432,5 +483,6 @@ export function useAdminAction() {
     isPending,
     busy: pendingLabels.length > 0 || revalidator.state === "loading",
     lastOutcome,
+    getLastOutcome,
   };
 }

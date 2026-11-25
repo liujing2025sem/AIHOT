@@ -149,7 +149,24 @@ test('evaluateCommercialConversionReadiness scores 4/4 on CRM-backed clean copy 
       'Brightness guidance references OAAA and EN 12966 under EXTERNAL_AUTHORITY_REF, while cabinet ratings remain SPEC_CATALOG_BOUND.',
     ].join('\n'),
     linkedSeries: ['C-Slim', 'C-Smart'],
-    evidenceIdentities: ['SPEC_CATALOG_BOUND', 'EXTERNAL_AUTHORITY_REF'],
+    structuredEvidenceRefs: [
+      {
+        id: 'spec-1',
+        identity: 'SPEC_CATALOG_BOUND',
+        sourceUrl: 'https://www.chipshow.com/billboard-size-guide/',
+        verificationStatus: 'verified_primary',
+        claim: 'C-Slim outdoor cabinet specs',
+        quote: '6 m x 3 m (18 sqm) C-Slim cabinet net weight',
+      },
+      {
+        id: 'ext-1',
+        identity: 'EXTERNAL_AUTHORITY_REF',
+        sourceUrl: 'https://oaaa.org/digital-brightness-guidance',
+        verificationStatus: 'verified_primary',
+        claim: 'OAAA luminance scope',
+        quote: 'OAAA outdoor digital luminance guidance',
+      },
+    ],
     sourceUrl: 'https://www.chipshow.com/billboard-size-guide/',
   });
   assert.equal(strong.passedCount, 4);
@@ -220,12 +237,19 @@ test('buildLlmsTxtEntry and buildCadConversionCalloutEn output zero CJK and zero
   assert.doesNotMatch(calloutNonStock, /\b(?:aihot|unishine|unishineled|hemao)\b/i);
   assert.ok(!calloutNonStock.includes('spot-stock'));
 
-  // Generated callout itself passes SMB + CAD + stock checks when paired with C-Slim
+  // Generated callout itself passes SMB + CAD + stock checks when paired with C-Slim and verified bound evidence
   const selfCheck = evaluateCommercialConversionReadiness({
     titleEn: 'C-Slim 6x3m Outdoor Billboard Guide',
     bodyEn: calloutStock + '\nData is SPEC_CATALOG_BOUND.',
     linkedSeries: ['C-Slim'],
-    evidenceIdentities: ['SPEC_CATALOG_BOUND'],
+    structuredEvidenceRefs: [{
+      id: 'd1-c-slim',
+      identity: 'SPEC_CATALOG_BOUND',
+      sourceUrl: 'https://www.chipshow.com/products/c-slim/',
+      verificationStatus: 'verified_primary',
+      claim: 'C-Slim catalog power and cabinet net weight',
+      quote: '6 m x 3 m (18 sqm) C-Slim cabinet net weight',
+    }],
   });
   assert.equal(selfCheck.passedCount, 4);
 });
@@ -303,6 +327,8 @@ test('P0-1 regression: explicit negation, empty input, ftp URL, bare prose stand
       identity: 'SPEC_CATALOG_BOUND',
       sourceUrl: 'https://www.chipshow.com/products/c-alloy/',
       verificationStatus: 'verified_primary',
+      claim: 'C-Alloy custom outdoor cabinet specs',
+      quote: 'C-Alloy custom outdoor cabinet weight and layout specs',
     }],
   });
   assert.equal(nonStockCustom.checks.find(c => c.id === 'local_warehouse_spot_stock')?.applicable, false);
@@ -612,4 +638,175 @@ test('Pure-English Bid Kit export emits 0 CJK, 0 internal codenames, 0 PII, excl
   assert.match(rfi, /RFI Clarification Block/i);
   assert.match(rfi, /UL 48|UL 62368-1/);
   assert.match(rfi, /PE\/SE|structural/i);
+});
+
+test('Review hardening: atomic model-matched certs, 4-generator egress safety, strict negation/range/evidence, and unknown timezone preservation', () => {
+  // Critical #1: Model A (RU-only) + Model B (US full listing) MUST NOT pass Model A as covered!
+  const crossModelUl = evaluateProjectBidMaterialCheck({
+    context: {
+      projectRef: 'US-CROSS-MODEL',
+      jurisdiction: 'US',
+      scenario: 'outdoor_dooh',
+      proposedModel: 'Model-A',
+    },
+    materials: [
+      {
+        id: 'mat-a-ru',
+        category: 'ul_safety_certification',
+        title: 'Model-A PSU RU Component',
+        evidenceIdentity: 'UPSTREAM_SUPPLIER_REF',
+        verificationStatus: 'verified_primary',
+        coveredModels: ['Model-A'],
+        ulListingKind: 'component_recognition_ru',
+        ulJurisdictionScope: 'US',
+      },
+      {
+        id: 'mat-b-full',
+        category: 'ul_safety_certification',
+        title: 'Model-B Full UL 48 Listing',
+        evidenceIdentity: 'FIRST_PARTY_MEASURED',
+        verificationStatus: 'verified_primary',
+        coveredModels: ['Model-B'],
+        ulListingKind: 'full_display_listing',
+        ulJurisdictionScope: 'US_CA',
+      },
+    ],
+  });
+  assert.equal(crossModelUl.items.find(i => i.id === 'ul_safety_certification')?.evidence, 'conflicting');
+
+  // Critical #1: unverified UL full listing stays needs_review
+  const unverifiedUl = evaluateProjectBidMaterialCheck({
+    context: { jurisdiction: 'US', scenario: 'outdoor_dooh', proposedModel: 'Model-A' },
+    materials: [{
+      id: 'mat-a-unverified',
+      category: 'ul_safety_certification',
+      title: 'Model-A UL 48 Draft',
+      evidenceIdentity: 'FIRST_PARTY_MEASURED',
+      verificationStatus: 'unverified',
+      coveredModels: ['Model-A'],
+      ulListingKind: 'full_display_listing',
+      ulJurisdictionScope: 'US',
+    }],
+  });
+  assert.equal(unverifiedUl.items.find(i => i.id === 'ul_safety_certification')?.evidence, 'needs_review');
+
+  // Critical #1: EN 12966 2005 cert without Class L3 cannot pass 2014+A1:2018 Class L3 tender
+  const staleEn = evaluateProjectBidMaterialCheck({
+    context: {
+      jurisdiction: 'EU',
+      scenario: 'roadway_vms',
+      proposedModel: 'VMS-1',
+      requestedStandards: ['EN 12966:2014+A1:2018 Class L3'],
+    },
+    materials: [{
+      id: 'mat-en-old',
+      category: 'en_12966_roadway_vms',
+      title: 'VMS-1 EN 12966:2005 report',
+      evidenceIdentity: 'FIRST_PARTY_MEASURED',
+      verificationStatus: 'verified_primary',
+      coveredModels: ['VMS-1'],
+      standardCode: 'EN 12966',
+      standardEdition: '2005',
+    }],
+  });
+  assert.equal(staleEn.items.find(i => i.id === 'en_12966_roadway_vms')?.evidence, 'conflicting');
+
+  // Important #3: roadway_vms + UNKNOWN jurisdiction returns unknown (NOT not_applicable)
+  const unknownRoadway = evaluateProjectBidMaterialCheck({
+    context: { jurisdiction: 'UNKNOWN', scenario: 'roadway_vms' },
+  });
+  assert.equal(unknownRoadway.items.find(i => i.id === 'en_12966_roadway_vms')?.applicability, 'unknown');
+  assert.equal(unknownRoadway.items.find(i => i.id === 'ntcip_1203_protocol')?.applicability, 'unknown');
+
+  // Important #5: unverified EMC without FCC code & unverified addenda stay needs_review (never default covered)
+  const unverifiedEmcAndAddenda = evaluateProjectBidMaterialCheck({
+    context: {
+      jurisdiction: 'US',
+      scenario: 'outdoor_dooh',
+      mountingType: 'standalone_apparatus',
+      proposedModel: 'C-Slim-P6',
+      submissionDeadline: '2026-12-20 14:00 PST',
+    },
+    materials: [
+      {
+        id: 'mat-emc-unv',
+        category: 'emc_compliance_scope',
+        title: 'Upstream note',
+        evidenceIdentity: 'UPSTREAM_SUPPLIER_REF',
+        verificationStatus: 'unverified',
+        coveredModels: ['C-Slim-P6'],
+      },
+      {
+        id: 'mat-add-unv',
+        category: 'addenda_and_submittal_alignment',
+        title: 'Unverified note',
+        evidenceIdentity: 'EXTERNAL_AUTHORITY_REF',
+        verificationStatus: 'unverified',
+      },
+    ],
+  });
+  assert.equal(unverifiedEmcAndAddenda.items.find(i => i.id === 'emc_compliance_scope')?.evidence, 'needs_review');
+  assert.equal(unverifiedEmcAndAddenda.items.find(i => i.id === 'addenda_and_submittal_alignment')?.evidence, 'needs_review');
+
+  // Important #1 & #2: bare evidenceIdentities, unverified catalog refs, neither/nor, ftp://, 20 to 100 sqm, negated stock series
+  const trickyNeg = evaluateCommercialConversionReadiness({
+    titleEn: 'Display sizing 20 to 100 sqm',
+    bodyEn: [
+      'We offer neither CAD drawings nor project layout services.',
+      'See ftp://files.example/cad/layout for archives.',
+      'No C-Slim, but US warehouse available for other series.',
+    ].join('\n'),
+    evidenceIdentities: ['SPEC_CATALOG_BOUND'],
+    structuredEvidenceRefs: [
+      { id: 'unv-cat', identity: 'EXTERNAL_AUTHORITY_REF', sourceUrl: 'https://example.org/ref', verificationStatus: 'unverified' },
+      { id: 'arch-cat', identity: 'EXTERNAL_AUTHORITY_REF', sourceUrl: 'https://example.org/arch', verificationStatus: 'archive_only' },
+    ],
+  });
+  assert.equal(trickyNeg.checks.find(c => c.id === 'smb_sweet_spot_math')?.passed, false);
+  assert.equal(trickyNeg.checks.find(c => c.id === 'cad_layout_hook')?.passed, false);
+  assert.equal(trickyNeg.checks.find(c => c.id === 'local_warehouse_spot_stock')?.passed, false);
+  assert.equal(trickyNeg.d6ComplianceSummary.evidenceStatus, 'unassessed');
+  assert.equal(trickyNeg.d6ComplianceSummary.valid5Tier, false);
+
+  // Critical #2 & Important #6: unsafe URLs, BENCHMARK_ONLY, Japanese Kana scrubbed across all 4 outputs; unknown timezone preserved
+  const dirtyChecklist = buildPreBidChecklistEn({
+    context: {
+      projectRef: 'BENCHMARK_ONLY カタカナ ひらがな LOT-9',
+      jurisdiction: 'EU',
+      scenario: 'commercial_indoor',
+      submissionDeadline: '2025-11-24 12:00（页面原样，时区未注明）',
+    },
+    whatsappShortcode: 'BENCHMARK_ONLY',
+    externalReferences: [{
+      identity: 'EXTERNAL_AUTHORITY_REF',
+      publisher: 'OPW Ireland',
+      sourceUrl: 'https://example.org/AIHOT/中文?contact=leak@client.example',
+      attributionRequired: true,
+    }],
+  });
+  const dirtyRfi = buildRfiClarificationBlockEn({
+    context: { projectRef: 'BENCHMARK_ONLY ひらがな' },
+    externalReferences: [{
+      identity: 'EXTERNAL_AUTHORITY_REF',
+      publisher: 'OPW Ireland',
+      sourceUrl: 'https://example.org/AIHOT?email=leak@client.example',
+      attributionRequired: true,
+    }],
+  });
+  const dirtyLlms = buildLlmsTxtEntry({
+    titleEn: 'Guide BENCHMARK_ONLY カタカナ',
+    url: 'https://www.chipshow.com/aihot/中文?email=ops@client.example',
+    summaryEn: 'Summary BENCHMARK_ONLY ひらがな',
+  });
+  const dirtyCad = buildCadConversionCalloutEn({
+    titleEn: 'C-Slim BENCHMARK_ONLY',
+    whatsappShortcode: 'BENCHMARK_ONLY カタカナ',
+  });
+  for (const out of [dirtyChecklist, dirtyRfi, dirtyLlms, dirtyCad]) {
+    assert.doesNotMatch(out, /[\u3000-\u30ff\u3400-\u9fff\uff00-\uffef]/);
+    assert.doesNotMatch(out, /\b(?:aihot|unishine|hemao|benchmark_only)\b/i);
+    assert.doesNotMatch(out, /leak@client\.example|ops@client\.example/);
+  }
+  assert.match(dirtyChecklist, /2025-11-24 12:00 \(original time zone not stated in source notice; verify before submittal\)/);
+  assert.match(dirtyLlms, /https:\/\/www\.chipshow\.com\/guides\/pending-slug\//);
 });

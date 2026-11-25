@@ -16,6 +16,7 @@ export function NavigationProgress({ active }: { active: boolean }) {
       timer.current = null;
     }
     if (active) {
+      if (phaseRef.current === "finishing") setPhase("idle");
       timer.current = setTimeout(() => setPhase("loading"), MOTION_DURATION_MS.route);
     } else if (phaseRef.current === "loading") {
       if (noMotion) {
@@ -27,6 +28,8 @@ export function NavigationProgress({ active }: { active: boolean }) {
           MOTION_DURATION_MS.control + MOTION_DURATION_MS.micro,
         );
       }
+    } else if (phaseRef.current === "finishing") {
+      setPhase("idle");
     }
     return () => {
       if (timer.current) {

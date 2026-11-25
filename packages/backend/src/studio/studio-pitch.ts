@@ -7,6 +7,7 @@ import { normalizeUrl } from '../lib/url.ts';
 import { sha256 } from '../lib/ids.ts';
 import { upsertMaterial } from '../content/materials.ts';
 import { fetchDetail } from '../sources/web-list.ts';
+import { assertCollectEnabled } from '../sources/valve.ts';
 import type { SourceRow } from '../sources/types.ts';
 import { chatJson, type ChatJsonOptions, type ChatJsonResult } from '../providers/llm.ts';
 import { createStudioTask, extractStudioMaterial, generateStudioTask, studioMaterial, studioGenerationStatus } from './studio.ts';
@@ -99,11 +100,17 @@ export async function importLink(url:string,actor:string,reference=false,automat
   const existing=rows.find(row=>canonical(row.url)===canonical(url));
   if(existing&&existing.title!==new URL(url).hostname&&!automatic){
     let material=await studioMaterial(existing.id);
-    if(!material?.body_text){await extractStudioMaterial(existing.id,actor);material=await studioMaterial(existing.id);}
+    if(!material?.body_text){
+      assertCollectEnabled();
+      await extractStudioMaterial(existing.id,actor);
+      material=await studioMaterial(existing.id);
+    }
     if(!material?.body_text?.trim())throw new Error('该资料正文暂未取得，未记为可用证据。');
     return existing.id as string;
   }
   if(existing&&automatic){const material=await studioMaterial(existing.id);if(material?.body_text?.trim())return existing.id as string;}
+  // Master safety valve: cached bodies above remain readable, but any uncached external fetch or source creation is blocked when COLLECT_ENABLED=false.
+  assertCollectEnabled();
   const sourceId=existing&&automatic?existing.source_id:reference?'studio-reference-pages':'studio-operator-links';
   if(!(existing&&automatic))await sql`INSERT INTO sources(id,name,kind,config,tier,participation_mode,first_party,enabled) VALUES(${sourceId},${reference?'参考资料':'运营提供'},'web_list',${sql.json({detail:{titleSelector:'h1'}})},'T2','isolated',false,false) ON CONFLICT(id) DO UPDATE SET config=sources.config||EXCLUDED.config`;
   const [source]=await sql<SourceRow[]>`SELECT * FROM sources WHERE id=${sourceId}`;

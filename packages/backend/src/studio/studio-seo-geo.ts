@@ -17,6 +17,7 @@ import { demandCsvFields, demandCsvOptions, parseDemandCsv, piiCode } from './st
 import {
   deletePublishedGeoOutcome, listPublishedGeoOutcomes, recordAiCitationCheck, upsertPublishedGeoOutcome,
 } from './studio-geo-outcomes.ts';
+import { loadSourceCatalog } from './source-catalog.ts';
 export {
   CorruptedGeoOutcomesError, deletePublishedGeoOutcome, GEO_CITATIONS_SETTINGS_KEY, GEO_OUTCOMES_SETTINGS_KEY,
   listPublishedGeoOutcomes, recordAiCitationCheck, upsertPublishedGeoOutcome,
@@ -246,9 +247,10 @@ function asString(value: unknown): string | null {
 function collectRawCatalogRefs(taskRequest: unknown, recommendationCatalogRefs: unknown): Record<string, unknown>[] {
   const req = asRecord(taskRequest);
   const plan = asRecord(req?.editorial_plan);
+  // Authoritative recommendation card catalog_refs take precedence over task-level copies on key collision.
   const sources = [
-    ...(Array.isArray(plan?.catalog_refs) ? plan.catalog_refs : []),
     ...(Array.isArray(recommendationCatalogRefs) ? recommendationCatalogRefs : []),
+    ...(Array.isArray(plan?.catalog_refs) ? plan.catalog_refs : []),
   ];
   const out: Record<string, unknown>[] = [];
   const seen = new Set<string>();
@@ -303,11 +305,69 @@ function normalizeCatalogJurisdiction(
 }
 
 function inferScenarioFromText(text: string): ProjectContextInput['scenario'] {
-  if (/\b(?:vms|dms|highway|roadway|traffic|variable message|en\s*12966|ntcip)\b|交通|高速|情报板|诱导屏/i.test(text)) return 'roadway_vms';
-  if (/\b(?:billboard|dooh|outdoor|digital sign|signage)\b|户外|广告牌/i.test(text)) return 'outdoor_dooh';
-  if (/\b(?:indoor|retail|lobby|conference|control room|convention)\b|室内|零售|会议/i.test(text)) return 'commercial_indoor';
-  if (/\b(?:stadium|arena|rental|stage)\b|体育|舞台|租赁/i.test(text)) return 'stadium_rental';
+  // Match concrete application/venue nouns before standard codes so indoor/commercial articles discussing EN 12966 are never misclassified as roadway VMS.
+  if (/\b(?:billboard|dooh|outdoor(?:\s+digital)?\s+sign(?:age)?|exterior\s+led)\b|户外广告|广告牌/i.test(text)) return 'outdoor_dooh';
+  if (/\b(?:indoor|retail|lobby|conference|control room|convention(?:\s+center)?)\b|室内|零售|会议|会展中心/i.test(text)) return 'commercial_indoor';
+  if (/\b(?:stadium|arena|rental|stage|ballpark|courtyard)\b|体育场|体育馆|舞台|租赁/i.test(text)) return 'stadium_rental';
+  if (/\b(?:vms|dms|highway|roadway|motorway|freeway|traffic\s+(?:sign|display|gantry)|variable\s+message|dynamic\s+message)\b|高速|道路|情报板|诱导屏/i.test(text)) return 'roadway_vms';
   return undefined;
+}
+
+function hostOf(rawUrl: string): string | null {
+  const parsed = URL.parse(rawUrl);
+  return parsed ? parsed.hostname.toLowerCase().replace(/^www\./, '').replace(/\.$/, '') : null;
+}
+
+function classifySourceUrlFromCatalog(
+  safeSourceUrl: string,
+  catalogRefs: readonly Record<string, unknown>[],
+): { identity: StructuredEvidenceRef['identity']; verificationStatus: NonNullable<StructuredEvidenceRef['verificationStatus']>; reuseMode?: StructuredEvidenceRef['reuseMode'] } {
+  if (chipshowPageOwnership(safeSourceUrl) === 'own') {
+    return { identity: 'SPEC_CATALOG_BOUND', verificationStatus: 'verified_primary' };
+  }
+  const sourceHost = hostOf(safeSourceUrl);
+  for (const ref of catalogRefs) {
+    const refUrl = asString(ref.sourceUrl) ?? asString(ref.source_url) ?? asString(ref.url);
+    if (!refUrl) continue;
+    const sameUrl = refUrl.trim() === safeSourceUrl || (sourceHost && hostOf(refUrl) === sourceHost);
+    if (!sameUrl) continue;
+    const rawId = asString(ref.evidenceIdentity) ?? asString(ref.evidence_identity) ?? asString(ref.identity);
+    const parsedId = rawId ? evidenceIdentitySchema.safeParse(rawId) : null;
+    if (parsedId?.success) {
+      const rawStatus = asString(ref.verificationStatus) ?? asString(ref.verification_status);
+      const verificationStatus = (rawStatus === 'verified_primary' || rawStatus === 'verified_secondary' || rawStatus === 'archive_only' || rawStatus === 'unverified')
+        ? rawStatus
+        : 'verified_primary';
+      const reuseMode = parsedId.data === 'BENCHMARK_ONLY' ? 'benchmark_internal_only' as const : undefined;
+      return { identity: parsedId.data, verificationStatus, reuseMode };
+    }
+  }
+  if (sourceHost) {
+    try {
+      const catalog = loadSourceCatalog();
+      const matchedExample = catalog.procurementExamples.find(ex => ex.sourceUrl === safeSourceUrl || hostOf(ex.sourceUrl) === sourceHost);
+      if (matchedExample) {
+        return { identity: matchedExample.evidenceIdentity, verificationStatus: matchedExample.verificationStatus };
+      }
+      const matchedSite = catalog.websites.find(site => {
+        const urls = [site.homeUrl, site.entryUrl].filter((u): u is string => Boolean(u));
+        return urls.some(u => {
+          const h = hostOf(u);
+          return h && (sourceHost === h || sourceHost.endsWith('.' + h));
+        });
+      });
+      if (matchedSite) {
+        return {
+          identity: matchedSite.evidenceIdentity,
+          verificationStatus: matchedSite.verificationStatus,
+          reuseMode: matchedSite.evidenceIdentity === 'BENCHMARK_ONLY' ? 'benchmark_internal_only' : undefined,
+        };
+      }
+    } catch {
+      // Catalog file unavailable in synthetic unit environment; fall through cleanly.
+    }
+  }
+  return { identity: 'EXTERNAL_AUTHORITY_REF', verificationStatus: 'verified_primary' };
 }
 
 function extractStructuredEvidence(row: PreflightDraftRow): {
@@ -324,11 +384,11 @@ function extractStructuredEvidence(row: PreflightDraftRow): {
     }
   }
 
+  const catalogRefs = collectRawCatalogRefs(row.taskRequest, row.recommendationCatalogRefs);
+
   const safeSourceUrl = row.sourceUrl && httpUrl(row.sourceUrl) ? row.sourceUrl.trim() : null;
   if (safeSourceUrl && Array.isArray(row.evidence)) {
-    const derivedIdentity = chipshowPageOwnership(safeSourceUrl) === 'own'
-      ? 'SPEC_CATALOG_BOUND' as const
-      : 'EXTERNAL_AUTHORITY_REF' as const;
+    const classified = classifySourceUrlFromCatalog(safeSourceUrl, catalogRefs);
     row.evidence.forEach((entry, idx) => {
       const rec = asRecord(entry);
       const claim = asString(rec?.claim);
@@ -336,16 +396,16 @@ function extractStructuredEvidence(row: PreflightDraftRow): {
       if (!claim || !quote) return;
       structuredEvidenceRefs.push({
         id: `draft-evidence-${idx + 1}`,
-        identity: derivedIdentity,
+        identity: classified.identity,
         sourceUrl: safeSourceUrl,
-        verificationStatus: 'verified_primary',
+        verificationStatus: classified.verificationStatus,
+        ...(classified.reuseMode ? { reuseMode: classified.reuseMode } : {}),
         claim,
         quote,
       });
     });
   }
 
-  const catalogRefs = collectRawCatalogRefs(row.taskRequest, row.recommendationCatalogRefs);
   catalogRefs.forEach((rec, idx) => {
     const rawIdentity = asString(rec.evidenceIdentity) ?? asString(rec.evidence_identity) ?? asString(rec.identity);
     const parsedIdentity = rawIdentity ? evidenceIdentitySchema.safeParse(rawIdentity) : null;
@@ -354,10 +414,15 @@ function extractStructuredEvidence(row: PreflightDraftRow): {
     const refUrl = asString(rec.sourceUrl) ?? asString(rec.source_url) ?? asString(rec.url) ?? asString(licenseAttr?.sourceUrl);
     if (refUrl && !httpUrl(refUrl)) return;
     const rawReuse = asString(licenseAttr?.reuseMode) ?? asString(rec.reuse_mode) ?? asString(rec.reuseMode);
+    const rawStatus = asString(rec.verificationStatus) ?? asString(rec.verification_status);
+    const verificationStatus = (rawStatus === 'verified_primary' || rawStatus === 'verified_secondary' || rawStatus === 'archive_only' || rawStatus === 'unverified')
+      ? rawStatus
+      : undefined;
     structuredEvidenceRefs.push({
       id: asString(rec.key) ?? asString(rec.source_key) ?? asString(rec.id) ?? `catalog-ref-${idx + 1}`,
       identity: parsedIdentity.data,
       sourceUrl: refUrl,
+      ...(verificationStatus ? { verificationStatus } : {}),
       publisher: asString(rec.buyer) ?? asString(rec.publisher) ?? asString(rec.entity_or_authority) ?? asString(rec.title),
       reuseMode: normalizeCatalogReuseMode(rawReuse, parsedIdentity.data),
       attributionRequired: licenseAttr?.required === true || rec.attribution_required === true || rec.attributionRequired === true,
@@ -368,6 +433,8 @@ function extractStructuredEvidence(row: PreflightDraftRow): {
 
   return { structuredEvidenceRefs, evidenceIdentities, catalogRefs };
 }
+
+const UNKNOWN_TZ_NOTE_RE = /未注明|待核实|unknown/i;
 
 function extractProjectBidInput(
   row: PreflightDraftRow | undefined,
@@ -386,37 +453,52 @@ function extractProjectBidInput(
 
   let context: ProjectContextInput | null = rawContext ? { ...(rawContext as ProjectContextInput) } : null;
 
-  // Hydrate procurement notice metadata from bound catalog_refs (supports both T3 camelCase CatalogRef and snake_case)
+  // Hydrate procurement notice metadata ONLY from concrete procurement notices (never ordinary websites/portals).
   if (!context) {
     const noticeRef = catalogRefs.find(ref =>
-      Boolean(
-        ref.kind === 'procurement_example'
-        || ref.jurisdiction
-        || ref.scenario
-        || ref.submission_deadline
-        || ref.deadline
-        || ref.addendum_updated_at
-        || ref.project_ref
-        || ref.procedureOrLot,
+      ref.kind === 'procurement_example'
+      || (
+        ref.kind !== 'site'
+        && ref.kind !== 'business_source'
+        && Boolean(
+          ref.submission_deadline
+          || ref.deadline
+          || ref.addendum_updated_at
+          || ref.addendumPublishedAt
+          || ref.project_ref
+          || ref.notice_id
+          || ref.procedureOrLot
+          || ref.procurementStage,
+        )
       ),
     );
     if (noticeRef) {
       const deadlineRaw = asString(noticeRef.submission_deadline) ?? asString(noticeRef.deadline);
       const tzRaw = asString(noticeRef.timezone);
-      const submissionDeadline = deadlineRaw && tzRaw && !deadlineRaw.includes(tzRaw)
-        ? `${deadlineRaw} (${tzRaw})`
-        : deadlineRaw;
-      const versionRel = asString(noticeRef.noticeVersionRelation);
-      const addendumUpdatedAt = asString(noticeRef.addendum_updated_at)
-        ?? (versionRel === '补遗' || versionRel === '修订' ? asString(noticeRef.lastVerifiedAt) : null);
+      const tzUnknown = (tzRaw && UNKNOWN_TZ_NOTE_RE.test(tzRaw)) || (deadlineRaw && UNKNOWN_TZ_NOTE_RE.test(deadlineRaw));
+      let submissionDeadline: string | null = deadlineRaw;
+      if (deadlineRaw) {
+        if (tzUnknown) {
+          submissionDeadline = `${deadlineRaw.replace(/[（(][^）)]*(?:未注明|待核实)[^）)]*[）)]/g, '').trim()} (original time zone not stated in source notice; verify before submittal)`;
+        } else if (tzRaw && !deadlineRaw.includes(tzRaw)) {
+          submissionDeadline = `${deadlineRaw} (${tzRaw})`;
+        }
+      }
+      // Preserve actual addendum release date separately from catalog verification date (never conflate lastVerifiedAt with addendum date).
+      const addendumPublishedAt = asString(noticeRef.addendumPublishedAt) ?? asString(noticeRef.addendum_updated_at);
+      const addendumVersion = asString(noticeRef.addendumVersion);
+      const tenderRevision = addendumVersion && addendumPublishedAt
+        ? `${addendumVersion} (${addendumPublishedAt})`
+        : addendumVersion ?? (addendumPublishedAt ? `Addendum ${addendumPublishedAt}` : null);
       const titleCorpus = [asString(noticeRef.title), asString(noticeRef.procedureOrLot), row.titleEn].filter(Boolean).join(' ');
       context = {
         projectRef: asString(noticeRef.project_ref) ?? asString(noticeRef.notice_id) ?? asString(noticeRef.procedureOrLot) ?? asString(noticeRef.title),
         jurisdiction: normalizeCatalogJurisdiction(asString(noticeRef.jurisdiction), asString(noticeRef.region)),
         scenario: (asString(noticeRef.scenario) as ProjectContextInput['scenario']) ?? inferScenarioFromText(titleCorpus),
+        tenderRevision,
         submissionDeadline,
         clarificationDeadline: asString(noticeRef.clarification_deadline),
-        addendumUpdatedAt,
+        addendumUpdatedAt: addendumPublishedAt,
         requestedStandards: Array.isArray(noticeRef.requested_standards)
           ? noticeRef.requested_standards.filter((v): v is string => typeof v === 'string')
           : undefined,

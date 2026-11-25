@@ -191,12 +191,12 @@ export default function Studio({ loaderData: data }: Route.ComponentProps) {
     try {
       if (generate) setGenerationStep('正在保存本次素材与写作要求…');
       const result = await run<{ id: string }>('POST', '/api/admin/studio/tasks', { article_ids: selected.map(a => a.id), writing }, { revalidate: false, ...(generate ? {} : { success: '任务已保存，可下载后交给 Codex。' }) });
-      if (!result) return;
+      if (!result?.id) return;
       setSelected([]);
       switchTab('tasks');
       if (generate) {
         setGenerationStep('正在判断选题价值，并为值得写的材料生成中英稿；请保持页面打开…');
-        const written = await run<{ drafts?: number }>('POST', `/api/admin/studio/tasks/${result.id}/generate`, {}, { revalidate: false });
+        const written = await run<{ drafts?: number }>('POST', `/api/admin/studio/tasks/${result.id}/generate`, {}, { revalidate: false, timeoutMs: 310_000 });
         if (written && (written.drafts ?? 0) > 0) switchTab('drafts');
       }
     } finally {
@@ -293,7 +293,7 @@ export default function Studio({ loaderData: data }: Route.ComponentProps) {
       <div className="divide-y divide-line">{data.tasks.map(t=><article key={t.id} id={'task-'+t.id} className="flex scroll-mt-20 flex-wrap items-center gap-3 py-4 target:bg-accent-soft">
         <div className="min-w-0 flex-1"><span className="text-sm font-medium">{t.brief?`一期短讯 · ${t.materials} 条选材`:t.editorial_plan?.question??`${t.materials} 条素材`}</span><span className="ml-3 text-xs text-ink-4"><Time at={t.created_at}/></span><p className="mt-1 break-all font-mono text-[10px] text-ink-4">{t.id}</p></div>
         {!t.brief&&<Badge tone={t.state==='blocked'?'bad':t.state==='received'?'ok':'warn'}>{t.state==='blocked'?'否决项阻断':t.state==='received'?`已评估 · ${t.drafts} 份稿件`:'待成稿 / 可继续'}</Badge>}
-        {!t.brief&&t.state==='waiting'&&<Button disabled={busy||!data.generation.ready||t.materials===0||t.materials>4} onClick={async()=>{const result=await run<{drafts?:number}>('POST',`/api/admin/studio/tasks/${t.id}/generate`,{}, {success:'评估完成，请查看选题理由和稿件。',label:t.id});if(result&&(result.drafts??0)>0)switchTab('drafts');}}>评估并成稿</Button>}
+        {!t.brief&&t.state==='waiting'&&<Button disabled={busy||!data.generation.ready||t.materials===0||t.materials>4} onClick={async()=>{const result=await run<{drafts?:number}>('POST',`/api/admin/studio/tasks/${t.id}/generate`,{}, {success:'评估完成，请查看选题理由和稿件。',label:t.id,timeoutMs:310_000});if(result&&(result.drafts??0)>0)switchTab('drafts');}}>评估并成稿</Button>}
         {t.editorial_plan&&t.state==='waiting'&&<Link to={`/admin/studio?tab=materials&bind_task=${t.id}`} className="text-sm text-accent">绑定/补充证据</Link>}
         <a href={`/api/admin/studio/tasks/${t.id}/export`} className="text-sm font-medium text-accent">下载任务</a>
         <label className="cursor-pointer rounded-control border border-line px-3 py-2 text-sm">导入结果<input className="sr-only" type="file" accept=".json,application/json" disabled={busy} onChange={async e=>{const file=e.target.files?.[0];if(!file)return;try{setImportError('');const response=JSON.parse(await file.text());const done=await run('POST',`/api/admin/studio/tasks/${t.id}/receive`,response,{success:'结果已导入，请进入稿件审稿。'});if(done)switchTab('drafts');}catch{setImportError('文件不是可读取的 JSON，请使用任务要求的返回文件。')}e.target.value='';}}/></label>

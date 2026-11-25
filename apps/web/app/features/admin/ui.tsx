@@ -211,6 +211,7 @@ export function CopyActionButton({
   onError?: () => void;
 }) {
   const [copyState, setCopyState] = useState<"idle" | "copied" | "error">("idle");
+  const [copiedText, setCopiedText] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const seqRef = useRef(0);
@@ -219,8 +220,19 @@ export function CopyActionButton({
     if (timerRef.current) clearTimeout(timerRef.current);
   }, []);
 
+  useEffect(() => {
+    if (copyState === "copied" && copiedText !== text) {
+      if (timerRef.current) {
+        clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
+      setCopyState("idle");
+      setCopiedText(null);
+    }
+  }, [copyState, copiedText, text]);
+
   const isDisabled = disabled || !text;
-  const copied = copyState === "copied";
+  const copied = copyState === "copied" && copiedText === text;
   const checkColor = variant === "button" && (tone === "primary" || tone === "danger") ? "" : "text-ok-ink";
 
   async function handleClick() {
@@ -230,18 +242,24 @@ export function CopyActionButton({
       timerRef.current = null;
     }
     const seq = ++seqRef.current;
+    const snapshot = text;
     try {
-      await copyText(text);
+      await copyText(snapshot);
       if (seq !== seqRef.current) return;
+      setCopiedText(snapshot);
       setCopyState("copied");
       setTick((value) => value + 1);
       onCopied?.();
       timerRef.current = setTimeout(() => {
-        if (seq === seqRef.current) setCopyState("idle");
+        if (seq === seqRef.current) {
+          setCopyState("idle");
+          setCopiedText(null);
+        }
         timerRef.current = null;
       }, holdMs);
     } catch {
       if (seq !== seqRef.current) return;
+      setCopiedText(null);
       setCopyState("error");
       onError?.();
     }

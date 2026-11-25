@@ -153,20 +153,66 @@ async function priorConfirmations(id: string, issues: EditorialIssues, db: Db = 
   return matchingConfirmations(issues,record?.after?.confirmations);
 }
 
-async function prepareStudioTask(taskId:string,input:unknown,db:Db=sql) {
-  const body = z.object({ article_ids: z.array(z.string()).max(12), writing: packetSchema.shape.writing,planning_context:packetSchema.shape.editorial_plan,pitch:packetSchema.shape.pitch }).parse(input);
+async function prepareStudioTask(
+  taskId: string,
+  input: unknown,
+  db: Db = sql,
+  preservedPlan?: Packet['editorial_plan'],
+) {
+  const body = z.object({
+    article_ids: z.array(z.string()).max(12),
+    writing: packetSchema.shape.writing,
+    planning_context: packetSchema.shape.editorial_plan,
+    pitch: packetSchema.shape.pitch,
+    project_context: packetSchema.shape.project_context,
+    project_materials: packetSchema.shape.project_materials,
+  }).parse(input);
   const ids = [...new Set(body.article_ids)];
-  if(!ids.length&&!body.planning_context)invalid('请至少选择一条完整素材。');
-  if(body.planning_context){const [card]=await db`SELECT id FROM studio_recommendations WHERE id=${body.planning_context.card_id}`;if(!card)invalid('选题卡不存在，请重新选择。');}
-  const rows = ids.length?await db`SELECT a.*,s.name AS source_name FROM articles a JOIN sources s ON s.id=a.source_id WHERE a.id IN ${db(ids)} ORDER BY a.id`:[];
+  if (!ids.length && !body.planning_context) invalid('请至少选择一条完整素材。');
+  let lockedPlan = body.planning_context;
+  if (body.planning_context) {
+    const [card] = await db<{ id: string; question_id: string | null; document: Record<string, unknown> }[]>`
+      SELECT id, question_id, document FROM studio_recommendations WHERE id=${body.planning_context.card_id}`;
+    if (!card) invalid('选题卡不存在，请重新选择。');
+    // Server-lock catalog provenance from the stored recommendation card (or existing task snapshot on re-bind).
+    const cardOrigin = card.document?.origin === 'catalog' ? 'catalog' as const : undefined;
+    const cardRefs = Array.isArray(card.document?.catalog_refs) && card.document.catalog_refs.length
+      ? card.document.catalog_refs
+      : undefined;
+    const lockedOrigin = preservedPlan?.origin ?? cardOrigin;
+    const lockedRefs = preservedPlan?.catalog_refs?.length ? preservedPlan.catalog_refs : cardRefs;
+    const { origin: _dropOrigin, catalog_refs: _dropRefs, ...planRest } = body.planning_context;
+    lockedPlan = {
+      ...planRest,
+      question_id: card.question_id,
+      ...(lockedOrigin ? { origin: lockedOrigin } : {}),
+      ...(lockedRefs ? { catalog_refs: lockedRefs as NonNullable<Packet['editorial_plan']>['catalog_refs'] } : {}),
+    };
+  }
+  const rows = ids.length ? await db`SELECT a.*,s.name AS source_name FROM articles a JOIN sources s ON s.id=a.source_id WHERE a.id IN ${db(ids)} ORDER BY a.id` : [];
   if (rows.length !== ids.length) invalid('部分素材已不存在，请刷新后重选。');
   if (rows.some(a => a.body_status !== 'ok' || !a.body_text)) invalid('选中的素材尚无完整正文，请先补采正文。');
-  const methods = await camosMethods({query:(rows.map(a=>a.title).join(' ')||body.planning_context?.question||'LED display editorial').slice(0,500),writing:body.writing});
-  const profile=await aggregateWritingProfile(db);
-  return packetSchema.parse({ methods, schema: 'aihot-editorial-pilot/1', task_id:taskId, created_at: new Date().toISOString(),
-    ...(body.planning_context?{editorial_plan:body.planning_context}:{}),
-    ...(profile.lastImportedAt&&body.writing?.site!=='unishineled.com'?{reader_profile:{...profile,descriptions:profile.descriptions.slice(0,20)}}:{}),
-    scope: 'LOCAL_AGENT_HANDOFF_NOT_AUTOMATED_AIHOT_PIPELINE', ...(!body.writing||body.writing.site==='chipshow.com'?{editorial_policy: editorialDirection}:{}), articles: rows.map(snapshot), draft_article_ids: body.pitch?[body.pitch.primary_article_id]:ids, ...(body.pitch?{pitch:body.pitch}:{}), ...(body.writing ? { writing: body.writing } : {}) });
+  const articleRevisionById = new Map(rows.map(a => [a.id as string, Number(a.revision)]));
+  const normalizedProjectMaterials = body.project_materials?.map(mat => {
+    if (!mat.articleId) return mat;
+    const rev = articleRevisionById.get(mat.articleId);
+    if (rev === undefined) invalid(`项目材料“${mat.title}”引用的素材（${mat.articleId}）未绑定到当前任务。`);
+    return { ...mat, articleRevision: mat.articleRevision ?? rev };
+  });
+  const methods = await camosMethods({ query: (rows.map(a => a.title).join(' ') || lockedPlan?.question || 'LED display editorial').slice(0, 500), writing: body.writing });
+  const profile = await aggregateWritingProfile(db);
+  return packetSchema.parse({
+    methods, schema: 'aihot-editorial-pilot/1', task_id: taskId, created_at: new Date().toISOString(),
+    ...(lockedPlan ? { editorial_plan: lockedPlan } : {}),
+    ...(body.project_context ? { project_context: body.project_context } : {}),
+    ...(normalizedProjectMaterials?.length ? { project_materials: normalizedProjectMaterials } : {}),
+    ...(profile.lastImportedAt && body.writing?.site !== 'unishineled.com' ? { reader_profile: { ...profile, descriptions: profile.descriptions.slice(0, 20) } } : {}),
+    scope: 'LOCAL_AGENT_HANDOFF_NOT_AUTOMATED_AIHOT_PIPELINE', ...(!body.writing || body.writing.site === 'chipshow.com' ? { editorial_policy: editorialDirection } : {}),
+    articles: rows.map(snapshot),
+    draft_article_ids: body.pitch ? [body.pitch.primary_article_id] : ids,
+    ...(body.pitch ? { pitch: body.pitch } : {}),
+    ...(body.writing ? { writing: body.writing } : {}),
+  });
 }
 export async function createStudioTask(input: unknown, actor: string,db?:Db) {
   const packet=await prepareStudioTask(`studio-${randomUUID()}`,input,db);
@@ -179,19 +225,38 @@ export async function createStudioTask(input: unknown, actor: string,db?:Db) {
   return { id: packet.task_id };
 }
 export async function bindStudioTaskMaterials(id:string,input:unknown,actor:string){
-  const body=z.object({article_ids:z.array(z.string()).min(1).max(12)}).strict().parse(input);
+  const body=z.object({
+    article_ids:z.array(z.string()).max(12).optional(),
+    project_context:packetSchema.shape.project_context,
+    project_materials:packetSchema.shape.project_materials,
+  }).strict().refine(
+    v => (v.article_ids?.length ?? 0) > 0 || v.project_context !== undefined || v.project_materials !== undefined,
+    '请至少绑定一条素材或项目材料。',
+  ).parse(input);
   const task=await studioTask(id);if(!task)return null;
   const previous=packetSchema.parse(task.request);
   const held=task.state==='received'&&task.response?.drafts?.length===0&&task.response.decisions?.every((d:{decision:string})=>d.decision==='HOLD');
-  if(task.state!=='waiting'&&!held||!previous.editorial_plan)invalid('仅待补证据或零稿HOLD的选题任务可绑定素材。');
-  const packet=await prepareStudioTask(id,{...body,writing:previous.writing,planning_context:previous.editorial_plan});
+  const projectOnlyBind = body.article_ids === undefined && (body.project_context !== undefined || body.project_materials !== undefined);
+  if((!projectOnlyBind && task.state!=='waiting'&&!held)||!previous.editorial_plan)invalid('仅待补证据或零稿HOLD的选题任务可绑定素材。');
+  const nextArticleIds = body.article_ids ?? previous.articles.map(a => a.binding.article_id);
+  const packet=await prepareStudioTask(id,{
+    article_ids: nextArticleIds,
+    writing: previous.writing,
+    planning_context: previous.editorial_plan,
+    project_context: body.project_context ?? previous.project_context,
+    project_materials: body.project_materials ?? previous.project_materials,
+  }, sql, previous.editorial_plan);
   return sql.begin(async tx=>{
     const [current]=await tx`SELECT state,request,response_hash FROM studio_tasks WHERE id=${id} FOR UPDATE`;
     if(current.state!==task.state||current.response_hash!==task.response_hash||JSON.stringify(current.request)!==JSON.stringify(task.request))throw new Conflict('任务已更新，请刷新后继续。');
     await checkSources(packet,tx);
-    await tx`UPDATE studio_tasks SET request=${tx.json(packet as never)},state='waiting',response=NULL,response_hash=NULL,received_at=NULL WHERE id=${id}`;
-    await audit(actor,'studio.task.bind-materials',`studio-task:${id}`,null,{state:task.state,response:task.response},{articles:packet.draft_article_ids},{db:tx});
-    return {id,materials:packet.articles.length};
+    if (projectOnlyBind) {
+      await tx`UPDATE studio_tasks SET request=${tx.json(packet as never)} WHERE id=${id}`;
+    } else {
+      await tx`UPDATE studio_tasks SET request=${tx.json(packet as never)},state='waiting',response=NULL,response_hash=NULL,received_at=NULL WHERE id=${id}`;
+    }
+    await audit(actor,'studio.task.bind-materials',`studio-task:${id}`,null,{state:task.state,response:task.response},{articles:packet.draft_article_ids,project_materials:packet.project_materials?.length ?? 0},{db:tx});
+    return {id,materials:packet.articles.length,project_materials:packet.project_materials?.length ?? 0};
   });
 }
 export async function studioTask(id: string, db: Db = sql, lock = false) {

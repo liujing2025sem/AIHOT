@@ -168,7 +168,7 @@ function DeriveForm({ blogs, initialDraft, onCreated }: { blogs: Blog[]; initial
   const [platform, setPlatform] = useState<SocialDocument['platform']>('facebook');
   const [language, setLanguage] = useState<SocialDocument['language']>('en');
   const [blogUrl, setBlogUrl] = useState('');
-  const { run, busy } = useAdminAction();
+  const { run, busy, getLastOutcome } = useAdminAction();
   const available = blogs.some(blog => blog.id === draftId);
   return <Card title="选择已批准的 Blog" className="max-w-4xl">
     <p className="mb-4 text-sm leading-7 text-ink-3">选稿后可进入交付页下载成品包。官网发布后，填入实际网址即可从原稿段落派生社媒初稿，各语言分别审核后由运营发布。</p>
@@ -212,7 +212,7 @@ function SocialEditor({ row, parent, onDerive }: { row: Social; parent?: Blog; o
   const [note, setNote] = useState('');
   const [previewOpen, setPreviewOpen] = useState(false);
   const titleRef = useRef<HTMLInputElement>(null), bodyRef = useRef<HTMLTextAreaElement>(null);
-  const { run, busy } = useAdminAction();
+  const { run, busy, getLastOutcome } = useAdminAction();
   const revalidator = useRevalidator();
   const dirty = document.title !== saved.document.title || document.body !== saved.document.body || document.blog_url !== saved.document.blog_url;
   const changedRemotely = row.version !== saved.version;
@@ -247,7 +247,11 @@ function SocialEditor({ row, parent, onDerive }: { row: Social; parent?: Blog; o
       : await run<Social>('POST', `${path}/review`, { version: saved.version, action, note, confirmations: action === 'approve' ? confirmations : [] },
         { success: action === 'approve' ? '这条社媒稿已独立审核通过，可以导出。' : '已退回修改。' });
     if (result) { apply(result); setNote(''); }
-    else void revalidator.revalidate();
+    else {
+      const outcome = getLastOutcome();
+      // Never trigger a loader revalidate when auth expired or outcome is unknown, so unsaved edits survive re-login in another tab.
+      if (!outcome?.authExpired && outcome?.status !== 'unknown') void revalidator.revalidate();
+    }
   };
   const locate = (finding: Finding) => {
     const element = finding.field === 'title' ? titleRef.current : finding.field === 'body' ? bodyRef.current : null;

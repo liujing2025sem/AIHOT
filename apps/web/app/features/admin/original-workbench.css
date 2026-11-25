@@ -31,6 +31,7 @@ body:has(.admin-workspace) [role="dialog"] {
   --amber-soft: #fff4e5;
   --hot: #b02b35;
   --hot-soft: #fcedef;
+  --hot-contrast: #ffffff;
   --ok: #2c4fc4;
   --ok-ink: #243fa0;
   --ok-soft: #e9eefc;
@@ -61,6 +62,7 @@ body:has(.admin-workspace) [role="dialog"] {
   --color-amber-soft: var(--amber-soft);
   --color-hot: var(--hot);
   --color-hot-soft: var(--hot-soft);
+  --color-hot-contrast: var(--hot-contrast);
   --color-ok: var(--ok);
   --color-ok-ink: var(--ok-ink);
   --color-ok-soft: var(--ok-soft);
@@ -102,6 +104,7 @@ body:has(.admin-workspace) [role="dialog"] {
   --amber-soft: inherit;
   --hot: inherit;
   --hot-soft: inherit;
+  --hot-contrast: inherit;
   --ok: inherit;
   --ok-ink: inherit;
   --ok-soft: inherit;
@@ -313,17 +316,19 @@ body:has(.admin-workspace) [role="dialog"] {
 .studio-nav-trigger[aria-expanded="true"] .disclosure-chevron { transform: rotate(180deg); }
 .studio-disclosure-body {
   display: grid; grid-template-rows: 0fr; opacity: 0; visibility: hidden;
-  transition-property: grid-template-rows, opacity, visibility;
-  transition-duration: var(--dur-control), var(--dur-micro), var(--dur-control);
-  transition-timing-function: var(--ease-exit), var(--ease-exit), linear;
+  transition: opacity var(--dur-micro) var(--ease-exit), visibility var(--dur-micro) linear;
   transition-behavior: allow-discrete;
 }
 .studio-disclosure-body[data-open="true"] {
   grid-template-rows: 1fr; opacity: 1; visibility: visible;
-  transition-duration: var(--dur-control), var(--dur-control), var(--dur-control);
-  transition-timing-function: var(--ease-control), var(--ease-control), linear;
+  transition: opacity var(--dur-control) var(--ease-control), visibility var(--dur-control) linear;
 }
-.studio-disclosure-inner { min-height: 0; overflow: hidden; }
+.studio-disclosure-inner {
+  min-height: 0; overflow: hidden;
+  transform: translateY(-4px);
+  transition: transform var(--dur-control) var(--ease-control);
+}
+.studio-disclosure-body[data-open="true"] .studio-disclosure-inner { transform: translateY(0); }
 .studio-sidebar-footer { flex: none; border-top: 1px solid var(--line); padding-top: 8px; }
 .studio-user { display: flex; align-items: center; gap: 8px; margin-top: 6px; padding: 6px; border-radius: var(--radius-control); background: var(--bg-sunk); font-size: 12px; }
 .studio-user > span { display: grid; place-items: center; width: 28px; height: 28px; flex: none; border-radius: 9999px; background: var(--surface); color: var(--accent); font-weight: 700; }
@@ -442,19 +447,18 @@ body:has(.admin-workspace) [role="dialog"] {
 .planning-config { margin: 8px 0 14px; padding: 3px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-control); }
 .planning-config[open] { padding-bottom: 12px; }
 @media (prefers-reduced-motion: no-preference) {
+  /* Commit disclosure layout immediately and animate compositor-only opacity/transform (zero layout thrash). */
   .operator-disclosure::details-content {
-    interpolate-size: allow-keywords; contain: layout; overflow: clip; block-size: 0; opacity: 0;
-    transition: block-size var(--dur-control) var(--ease-control), opacity var(--dur-micro) var(--ease-control), content-visibility var(--dur-control);
+    opacity: 0; transform: translateY(-4px);
+    transition: opacity var(--dur-micro) var(--ease-control), transform var(--dur-control) var(--ease-control), content-visibility var(--dur-micro);
     transition-behavior: allow-discrete;
   }
-  .operator-disclosure[open]::details-content { block-size: auto; opacity: 1; }
-  /* Avoid layout-thrashing height transitions inside tables; reveal cleanly with opacity only. */
+  .operator-disclosure[open]::details-content { opacity: 1; transform: translateY(0); }
   table .operator-disclosure::details-content {
-    interpolate-size: numeric-only; contain: none; overflow: visible; block-size: auto; opacity: 0;
+    transform: none;
     transition: opacity var(--dur-micro) var(--ease-control), content-visibility var(--dur-micro);
     transition-behavior: allow-discrete;
   }
-  table .operator-disclosure[open]::details-content { opacity: 1; }
 }
 .seo-funnel { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); margin-bottom: 8px; border-block: 1px solid var(--line); background: var(--surface-2); }
 .seo-funnel a { position: relative; min-width: 0; padding: 10px 15px; touch-action: manipulation; transition: background-color var(--dur-micro) var(--ease-press), color var(--dur-micro) var(--ease-press), transform var(--dur-micro) var(--ease-press); }

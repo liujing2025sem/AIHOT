@@ -41,7 +41,7 @@ function draftOf(s: AdminSource): Draft {
 
 export default function SourceDetail({ loaderData }: Route.ComponentProps) {
   const { source: s, runs, items, stats, history } = loaderData;
-  const { run, pending } = useAdminAction();
+  const { run, pending, isPending } = useAdminAction();
   const [draft, setDraft] = useState<Draft>(() => draftOf(s));
   const savedConfig = JSON.stringify([s.id, draftOf(s)]);
   const [draftFor, setDraftFor] = useState(savedConfig);
@@ -102,7 +102,7 @@ export default function SourceDetail({ loaderData }: Route.ComponentProps) {
       actions={
         <>
           <Button
-            busy={pending === "preview"}
+            busy={isPending("preview")}
             onClick={async () => {
               const p = patch();
               if (!p) return;
@@ -114,7 +114,7 @@ export default function SourceDetail({ loaderData }: Route.ComponentProps) {
           >
             预览当前配置
           </Button>
-          <Button busy={pending === "fetch"} onClick={() => run("POST", `${base}/fetch`, undefined, { label: "fetch", success: "已加入采集队列" })}>
+          <Button busy={isPending("fetch")} onClick={() => run("POST", `${base}/fetch`, undefined, { label: "fetch", success: "已加入采集队列" })}>
             立即采集
           </Button>
           <Button tone={s.enabled ? "danger" : "primary"} onClick={() => setDialog("toggle")}>

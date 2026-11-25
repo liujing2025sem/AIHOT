@@ -14,6 +14,9 @@ import { collectSource, scheduleDueSources } from "@aihot/backend/sources/collec
 import { refreshSourceIcons } from "@aihot/backend/sources/icons";
 import { COLLECT_DISABLED_MESSAGE, CollectDisabledError } from "@aihot/backend/sources/valve";
 import { upsertMaterial } from "@aihot/backend/content/materials";
+import { extractArticleBody } from "@aihot/backend/content/extract";
+import { queueProcessing } from "@aihot/backend/jobs/content";
+import { importLink } from "@aihot/backend/studio/studio-pitch";
 import { registerAdmin } from "../apps/api/src/routes/admin.ts";
 import { registerAdminStudio } from "../apps/api/src/routes/admin-studio.ts";
 
@@ -171,11 +174,17 @@ test("COLLECT_ENABLED=false (and unset) blocks all manual preview/fetch/icon/ext
       (err: unknown) => err instanceof CollectDisabledError && err.statusCode === 409 && err.code === "conflict",
     );
 
-    // 7. Direct collectSource({ force: true }) & scheduleDueSources must NOT bypass master valve
+    // 7. Direct collectSource({ force: true }), scheduleDueSources, importLink, extractArticleBody & queueProcessing(extract) must NOT bypass master valve
     const forced = await collectSource(rssId, { force: true });
     assert.equal(forced.status, "skipped");
     assert.equal(forced.error, COLLECT_DISABLED_MESSAGE);
     assert.deepEqual(await scheduleDueSources(), { enqueued: 0, shards: 0 });
+    await assert.rejects(
+      importLink(`${base}/pitch-new-link`, `test:valve:${T}`),
+      (err: unknown) => err instanceof CollectDisabledError && err.statusCode === 409 && err.code === "conflict",
+    );
+    assert.equal(await extractArticleBody(articleId), "skipped");
+    assert.equal(await queueProcessing(articleId, { step: "extract" }), null);
   }
 
   assert.deepEqual(probeHits, [], "COLLECT_ENABLED=false must guarantee 0 outbound HTTP requests");

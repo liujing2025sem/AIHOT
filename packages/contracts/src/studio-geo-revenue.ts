@@ -333,7 +333,76 @@ export type BoundProjectMaterial = {
   verifiedAt?: string | null;
   conflictsWithTender?: boolean;
   conflictDetail?: string | null;
+  performanceClasses?: readonly string[];
+  articleId?: string | null;
+  articleRevision?: number | null;
 };
+
+export const PROJECT_REQUIREMENT_CATEGORIES = [
+  'en_12966_roadway_vms',
+  'ul_safety_certification',
+  'emc_compliance_scope',
+  'ntcip_1203_protocol',
+  'power_structural_interface',
+  'service_access_clearance',
+  'regional_warehouse_lead_time',
+  'addenda_and_submittal_alignment',
+  'witness_testing_and_handover',
+] as const;
+
+export const projectContextInputSchema = z.object({
+  projectRef: z.string().trim().max(260).nullable().optional(),
+  lotRef: z.string().trim().max(200).nullable().optional(),
+  jurisdiction: z.enum(PROJECT_JURISDICTIONS).nullable().optional(),
+  scenario: z.enum(PROJECT_SCENARIOS).nullable().optional(),
+  mountingType: z.enum(PROJECT_MOUNTING_TYPES).nullable().optional(),
+  proposedSeries: z.array(z.string().trim().min(1).max(80)).max(12).optional(),
+  proposedModel: z.string().trim().max(120).nullable().optional(),
+  displaySizeSqm: z.number().positive().max(100_000).nullable().optional(),
+  dimensionsLabel: z.string().trim().max(120).nullable().optional(),
+  requestedStandards: z.array(z.string().trim().min(1).max(160)).max(24).optional(),
+  supplyVoltageSpec: z.string().trim().max(120).nullable().optional(),
+  serviceAccessSide: z.enum(['front', 'rear', 'front_and_rear', 'unknown']).nullable().optional(),
+  tenderRevision: z.string().trim().max(200).nullable().optional(),
+  submissionDeadline: z.string().trim().max(200).nullable().optional(),
+  clarificationDeadline: z.string().trim().max(200).nullable().optional(),
+  addendumUpdatedAt: z.string().trim().max(64).nullable().optional(),
+  addendumAffectedCategories: z.array(z.enum(PROJECT_REQUIREMENT_CATEGORIES)).max(9).optional(),
+  addendumSummary: z.string().trim().max(400).nullable().optional(),
+  requiresLocalStock: z.boolean().nullable().optional(),
+  ntcipRequiredVersion: z.string().trim().max(80).nullable().optional(),
+  ntcipRequiredFeatures: z.array(z.string().trim().min(1).max(160)).max(24).optional(),
+}).strict();
+
+export const boundProjectMaterialSchema = z.object({
+  id: z.string().trim().min(1).max(120),
+  category: z.enum(PROJECT_REQUIREMENT_CATEGORIES),
+  title: z.string().trim().min(1).max(300),
+  evidenceIdentity: evidenceIdentitySchema,
+  verificationStatus: z.enum(['verified_primary', 'verified_secondary', 'archive_only', 'unverified']).optional(),
+  sourceUrl: z.string().trim().max(2000).nullable().optional(),
+  publisher: z.string().trim().max(240).nullable().optional(),
+  reuseMode: z.enum(['verbatim_permitted', 'link_and_summary', 'restricted_verify_license', 'benchmark_internal_only']).optional(),
+  attributionNote: z.string().trim().max(500).nullable().optional(),
+  coveredModels: z.array(z.string().trim().min(1).max(120)).max(24).optional(),
+  standardCode: z.string().trim().max(120).nullable().optional(),
+  standardEdition: z.string().trim().max(120).nullable().optional(),
+  performanceClasses: z.array(z.string().trim().min(1).max(40)).max(16).optional(),
+  ulListingKind: z.enum(['component_recognition_ru', 'full_display_listing', 'unverified']).nullable().optional(),
+  ulJurisdictionScope: z.enum(['US', 'CA', 'US_CA', 'UNKNOWN']).nullable().optional(),
+  emcScope: z.enum(['apparatus_only', 'fixed_installation_documented', 'unverified']).nullable().optional(),
+  ntcipSupportedFeatures: z.array(z.string().trim().min(1).max(160)).max(32).optional(),
+  hasControllerTestEvidence: z.boolean().optional(),
+  includesPeakAndTypicalPower: z.boolean().optional(),
+  voltageGridScope: z.enum(['US_60HZ', 'EU_50HZ', 'DUAL', 'UNKNOWN']).nullable().optional(),
+  includesClearanceDimensions: z.boolean().optional(),
+  separatesCabinetWeightFromPeStamp: z.boolean().optional(),
+  verifiedAt: z.string().trim().max(64).nullable().optional(),
+  conflictsWithTender: z.boolean().optional(),
+  conflictDetail: z.string().trim().max(400).nullable().optional(),
+  articleId: z.string().trim().min(1).max(120).nullable().optional(),
+  articleRevision: z.number().int().positive().nullable().optional(),
+}).strict();
 
 export type ProjectBidCheckInput = {
   context?: ProjectContextInput | null;
@@ -421,13 +490,13 @@ export type CommercialConversionReadiness = {
   rfiClarificationBlockEn?: string;
 };
 
-const CJK_RE = /[\u3400-\u9fff]/;
+const CJK_RE = /[\u3000-\u30ff\u3400-\u9fff\uff00-\uffef]/;
 const BRAND_LEAK_RE = /\b(?:aihot|unishine|unishineled|hemao)\b|禾茂/i;
 const HYPE_RE = /\b(?:best in the world|number one manufacturer|beats all competitors|100% guaranteed|revolutionary|game-changing|unmatched quality|world['’]?s best)\b|#1 led manufacturer/i;
 const LEGACY_IDENTITY_RE = /\b(?:UPSTREAM_COMPONENT|COMPETITOR_PEER_REF|REGULATORY_STANDARD_REF|INDUSTRY_MEDIA_REF)\b/g;
 
-const PRE_NEGATION_RE = /\b(?:not|no|cannot|can['’]t|do\s+not|don['’]t|does\s+not|doesn['’]t|will\s+not|won['’]t|is\s+not|isn['’]t|are\s+not|aren['’]t|without|never|excluded|excluding|unassessed|unavailable|unable\s+to|lack(?:s|ing)?)\b/i;
-const POST_NEGATION_RE = /\b(?:is\s+not|are\s+not|isn['’]t|aren['’]t|has\s+not|have\s+not|was\s+not|were\s+not|cannot|can['’]t|never|excluded|unassessed|unavailable|not\s+(?:available|applicable|supported|in\s+(?:local\s+)?stock|offered|included|supplied|provided|assessed|verified|confirmed))\b/i;
+const PRE_NEGATION_RE = /\b(?:not|no|no\s+longer|none|neither|nor|cannot|can['’]t|do\s+not|don['’]t|does\s+not|doesn['’]t|will\s+not|won['’]t|is\s+not|isn['’]t|are\s+not|aren['’]t|without|never|excluded|excluding|unassessed|unavailable|out\s+of\s+stock|unable\s+to|lack(?:s|ing)?)\b/i;
+const POST_NEGATION_RE = /\b(?:is\s+not|are\s+not|isn['’]t|aren['’]t|has\s+not|have\s+not|was\s+not|were\s+not|no\s+longer|cannot|can['’]t|never|excluded|unassessed|unavailable|out\s+of\s+stock|not\s+(?:available|applicable|supported|in\s+(?:local\s+)?stock|offered|included|supplied|provided|assessed|verified|confirmed))\b/i;
 
 function isSafeHttpUrl(value: string | null | undefined): boolean {
   if (!value) return false;
@@ -436,7 +505,9 @@ function isSafeHttpUrl(value: string | null | undefined): boolean {
 }
 
 function stripUrls(text: string): string {
-  return text.replace(/(\]\()\/[^)]*\)/g, '$1)').replace(/https?:\/\/[^\s<>)"']+/gi, ' ');
+  return text
+    .replace(/(\]\()\/[^)]*\)/g, '$1)')
+    .replace(/\b[a-z][a-z0-9+.-]*:\/\/[^\s<>)"']+/gi, ' ');
 }
 
 function splitIntoClauses(text: string): string[] {
@@ -456,35 +527,50 @@ function isMatchNegated(clause: string, index: number, length: number): boolean 
   return PRE_NEGATION_RE.test(pre) || POST_NEGATION_RE.test(post);
 }
 
-function hasPositivePattern(clauses: readonly string[], pattern: RegExp, predicate?: (m: RegExpExecArray) => boolean): boolean {
+function hasPositivePatternInClause(clause: string, pattern: RegExp, predicate?: (m: RegExpExecArray) => boolean): boolean {
   const flags = pattern.flags.includes('g') ? pattern.flags : `${pattern.flags}g`;
-  for (const clause of clauses) {
-    const re = new RegExp(pattern.source, flags);
-    let m: RegExpExecArray | null;
-    while ((m = re.exec(clause)) !== null) {
-      if (predicate && !predicate(m)) continue;
-      if (!isMatchNegated(clause, m.index, m[0].length)) return true;
-    }
+  const re = new RegExp(pattern.source, flags);
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(clause)) !== null) {
+    if (predicate && !predicate(m)) continue;
+    if (!isMatchNegated(clause, m.index, m[0].length)) return true;
   }
   return false;
 }
 
+function hasPositivePattern(clauses: readonly string[], pattern: RegExp, predicate?: (m: RegExpExecArray) => boolean): boolean {
+  return clauses.some(clause => hasPositivePatternInClause(clause, pattern, predicate));
+}
+
+function seriesPattern(series: ChipshowWarehouseStockSeries): RegExp {
+  const escaped = series.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
+  return new RegExp(`(?<![a-z0-9])${escaped}(?![a-z0-9])`, 'gi');
+}
+
 function detectStockSeries(text: string, linkedSeries: readonly string[] = []): ChipshowWarehouseStockSeries[] {
-  const corpus = [text, ...linkedSeries].join(' ');
+  const cleanText = stripUrls(text);
+  const clauses = splitIntoClauses(cleanText);
+  const linkedCorpus = linkedSeries.join(' ');
   return CHIPSHOW_WAREHOUSE_STOCK_SERIES.filter(series => {
-    const escaped = series.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
-    return new RegExp(`(?<![a-z0-9])${escaped}(?![a-z0-9])`, 'i').test(corpus);
+    const pattern = seriesPattern(series);
+    if (linkedCorpus && new RegExp(pattern.source, 'i').test(linkedCorpus)) return true;
+    return hasPositivePattern(clauses, pattern);
   });
 }
 
 function hasSmbSweetSpotMath(text: string): boolean {
-  const clauses = splitIntoClauses(text);
+  const clauses = splitIntoClauses(stripUrls(text));
   if (hasPositivePattern(
     clauses,
-    /\b(\d+(?:\.\d+)?)\s*(?:[-–to]+\s*(\d+(?:\.\d+)?)\s*)?(?:sqm|sq\.?\s*m|m²|m2)\b/gi,
+    /\b(\d+(?:\.\d+)?)\s*(?:(?:-|–|\bto\b)\s*(\d+(?:\.\d+)?)\s*)?(?:sqm|sq\.?\s*m|m²|m2)\b/gi,
     m => {
       const first = Number(m[1]);
-      return first > 0 && first <= 30;
+      if (!(first > 0)) return false;
+      if (m[2] !== undefined) {
+        const second = Number(m[2]);
+        return second > 0 && first <= second && second <= 30;
+      }
+      return first <= 30;
     },
   )) return true;
   if (hasPositivePattern(
@@ -499,25 +585,42 @@ function hasSmbSweetSpotMath(text: string): boolean {
 }
 
 function hasCadLayoutHook(text: string): boolean {
-  const clauses = splitIntoClauses(text);
-  const hasCadTerm = hasPositivePattern(
-    clauses,
-    /\b(?:cad|dwg|layout drawing|cabinet layout|steel[- ]load|structural load|submittal drawing|mounting drawing|power[- ]sheet|breaker sizing|branch-circuit planning)\b/gi,
+  const clauses = splitIntoClauses(stripUrls(text));
+  const cadTermRe = /\b(?:cad|dwg|layout drawing|cabinet layout|steel[- ]load|structural load|submittal drawing|mounting drawing|power[- ]sheet|breaker sizing|branch-circuit planning)\b/gi;
+  const actionableRe = /\b(?:request|send|share|confirm|size|layout|cabinet(?:\s+net)?\s+weight|steel\s+structure|project\s+dimensions|width\s*[x×]\s*height|pitch)\b/gi;
+  return clauses.some(clause =>
+    hasPositivePatternInClause(clause, cadTermRe) && hasPositivePatternInClause(clause, actionableRe),
   );
-  const hasActionable = hasPositivePattern(
-    clauses,
-    /\b(?:request|send|share|confirm|size|layout|cabinet(?:\s+net)?\s+weight|steel\s+structure|project\s+dimensions|width\s*[x×]\s*height|pitch)\b/gi,
-  );
-  return hasCadTerm && hasActionable;
 }
 
-function hasLocalWarehouseSignal(text: string): boolean {
-  const clauses = splitIntoClauses(text);
-  return hasPositivePattern(
-    clauses,
-    /\b(?:us\s+warehouse|eu\s+warehouse|netherlands\s+warehouse|us\/eu\s+(?:local\s+)?(?:warehouse|stock)|us\/nl|local\s+stock|spot[- ]stock|local\s+inventory|fast\s+dispatch)\b/gi,
-  );
+function hasLocalWarehouseSignal(text: string, matchedSeries: readonly ChipshowWarehouseStockSeries[]): boolean {
+  if (matchedSeries.length === 0) return false;
+  const clauses = splitIntoClauses(stripUrls(text));
+  const warehouseRe = /\b(?:us\s+warehouse|eu\s+warehouse|netherlands\s+warehouse|us\/eu\s+(?:local\s+)?(?:warehouse|stock)|us\/nl|local\s+stock|spot[- ]stock|local\s+inventory|fast\s+dispatch)\b/gi;
+  // Reject if prose mentions a matched series ONLY in negated context (e.g. "No C-Slim, but US warehouse available for other series").
+  const mentionedSeries = matchedSeries.filter(s => clauses.some(c => new RegExp(seriesPattern(s).source, 'i').test(c)));
+  if (mentionedSeries.length > 0) {
+    const anySeriesPositive = mentionedSeries.some(s => hasPositivePattern(clauses, seriesPattern(s)));
+    if (!anySeriesPositive) return false;
+  }
+  return clauses.some(clause => {
+    if (!hasPositivePatternInClause(clause, warehouseRe)) return false;
+    const negatedInSameClause = matchedSeries.some(s => {
+      const re = new RegExp(seriesPattern(s).source, 'gi');
+      let m: RegExpExecArray | null;
+      let sawAny = false;
+      let sawPositive = false;
+      while ((m = re.exec(clause)) !== null) {
+        sawAny = true;
+        if (!isMatchNegated(clause, m.index, m[0].length)) sawPositive = true;
+      }
+      return sawAny && !sawPositive;
+    });
+    return !negatedInSameClause;
+  });
 }
+
+const VERIFIED_REF_STATUSES = new Set<VerificationStatus>(['verified_primary', 'verified_secondary']);
 
 export function evaluateD6ComplianceSummary(input: CommercialConversionInput): D6ComplianceSummary {
   const prose = stripUrls([input.titleEn, input.bodyEn, input.metaDescriptionEn ?? ''].join('\n'));
@@ -534,12 +637,12 @@ export function evaluateD6ComplianceSummary(input: CommercialConversionInput): D
   let structuredRefCount = 0;
   let benchmarkOnlyRefCount = 0;
 
+  // Bare enum strings check schema validity & BOM guards only; they never count as verified structured evidence.
   for (const id of input.evidenceIdentities ?? []) {
     const parsed = evidenceIdentitySchema.safeParse(id);
     if (parsed.success) {
       if (!detectedIdentities.includes(parsed.data)) detectedIdentities.push(parsed.data);
       if (parsed.data === 'BENCHMARK_ONLY') benchmarkOnlyRefCount++;
-      else structuredRefCount++;
     } else {
       legacyIdentitiesFound.add(id);
     }
@@ -555,7 +658,11 @@ export function evaluateD6ComplianceSummary(input: CommercialConversionInput): D
     if (!detectedIdentities.includes(parsed.data)) detectedIdentities.push(parsed.data);
     if (parsed.data === 'BENCHMARK_ONLY' || ref.reuseMode === 'benchmark_internal_only') {
       benchmarkOnlyRefCount++;
-    } else {
+      continue;
+    }
+    const statusVerified = ref.verificationStatus !== undefined && VERIFIED_REF_STATUSES.has(ref.verificationStatus);
+    const hasCitationPayload = Boolean(ref.claim?.trim() && ref.quote?.trim()) && Boolean(ref.sourceUrl && isSafeHttpUrl(ref.sourceUrl));
+    if (statusVerified && hasCitationPayload) {
       structuredRefCount++;
     }
   }
@@ -599,7 +706,7 @@ export function evaluateCommercialConversionReadiness(input: CommercialConversio
   const smbPassed = hasSmbSweetSpotMath(combined);
   const cadPassed = hasCadLayoutHook(combined);
   const stockApplicable = detectedStockSeries.length > 0;
-  const stockPassed = stockApplicable && hasLocalWarehouseSignal(combined);
+  const stockPassed = stockApplicable && hasLocalWarehouseSignal(combined, detectedStockSeries);
   const hygienePassed =
     !d6ComplianceSummary.cjkLeak
     && !d6ComplianceSummary.brandLeak
@@ -913,10 +1020,17 @@ function resolveApplicability(
             reasonEn: 'Applicable: roadway VMS scope in EU/UK or tender citing EN 12966.',
           };
         }
+        if (isUsOrCa(jurisdiction)) {
+          return {
+            applicability: 'not_applicable',
+            reasonZh: '北美道路 VMS 未引用 EN 12966（通常适用 NTCIP 1203 / MUTCD / UL 48）。',
+            reasonEn: 'Not applicable: North American roadway VMS without EN 12966 citation.',
+          };
+        }
         return {
-          applicability: 'not_applicable',
-          reasonZh: '北美道路 VMS 未引用 EN 12966（通常适用 NTCIP 1203 / MUTCD / UL 48）。',
-          reasonEn: 'Not applicable: North American roadway VMS without EN 12966 citation.',
+          applicability: 'unknown',
+          reasonZh: '道路 VMS 场景尚未明确国家/辖区，须确认项目属于欧/英还是北美体系后再判定 EN 12966 适用性。',
+          reasonEn: 'Unknown: roadway VMS jurisdiction not specified; confirm EU/UK vs. North America scope for EN 12966.',
         };
       }
       if (scenario === 'commercial_indoor' || scenario === 'outdoor_dooh' || scenario === 'stadium_rental') {
@@ -990,10 +1104,17 @@ function resolveApplicability(
             reasonEn: 'Applicable: roadway DMS requiring NTCIP 1203 version, PRL feature subset, and controller test evidence.',
           };
         }
+        if (isEuOrUk(jurisdiction)) {
+          return {
+            applicability: 'not_applicable',
+            reasonZh: '欧/英道路 VMS 未指定 NTCIP 1203 协议。',
+            reasonEn: 'Not applicable: EU/UK roadway VMS without NTCIP 1203 requirement.',
+          };
+        }
         return {
-          applicability: 'not_applicable',
-          reasonZh: '欧/英道路 VMS 未指定 NTCIP 1203 协议。',
-          reasonEn: 'Not applicable: EU/UK roadway VMS without NTCIP 1203 requirement.',
+          applicability: 'unknown',
+          reasonZh: '道路 VMS 场景尚未明确国家/辖区，须确认是否适用北美 NTCIP 1203 协议。',
+          reasonEn: 'Unknown: roadway VMS jurisdiction not specified; confirm whether NTCIP 1203 protocol applies.',
         };
       }
       if (scenario === 'commercial_indoor' || scenario === 'outdoor_dooh' || scenario === 'stadium_rental') {
@@ -1086,6 +1207,36 @@ function resolveApplicability(
   }
 }
 
+function isTrustedBoundMaterial(m: BoundProjectMaterial): boolean {
+  return m.verificationStatus !== 'unverified' && m.verificationStatus !== 'archive_only';
+}
+
+function extractEn12966Requirements(requestedStandards: readonly string[] | undefined): {
+  requiredEditionTokens: string[];
+  requiredClasses: string[];
+} {
+  const enLines = (requestedStandards ?? []).filter(s => /\ben\s*12966\b/i.test(s));
+  const corpus = enLines.join(' ');
+  const editionMatches = corpus.match(/\b(?:19|20)\d{2}(?:\s*\+\s*A\d+:\d{4})?\b/gi) ?? [];
+  const classMatches = corpus.match(/\b(?:L[1-3]\(?T?\)?|R[1-3]|C[12]|B[1-7]|T[1-3]|D[1-4]|P[1-3]|WL[1-9]|DSL[1-4])\b/gi) ?? [];
+  return {
+    requiredEditionTokens: [...new Set(editionMatches.map(s => s.replace(/\s+/g, '').toUpperCase()))],
+    requiredClasses: [...new Set(classMatches.map(s => s.toUpperCase()))],
+  };
+}
+
+function ulScopeMatchesJurisdiction(
+  scope: BoundProjectMaterial['ulJurisdictionScope'],
+  jurisdiction: ProjectJurisdiction,
+): boolean {
+  const needsCa = jurisdiction === 'CA' || jurisdiction === 'US_CA';
+  const needsUs = jurisdiction === 'US' || jurisdiction === 'US_CA';
+  if (needsCa && needsUs) return scope === 'US_CA';
+  if (needsCa) return scope === 'CA' || scope === 'US_CA';
+  if (needsUs) return scope === 'US' || scope === 'US_CA';
+  return Boolean(scope && scope !== 'UNKNOWN');
+}
+
 function evaluateBoundEvidenceForItem(
   def: RequirementDef,
   ctx: ProjectContextInput,
@@ -1103,7 +1254,6 @@ function evaluateBoundEvidenceForItem(
   const nonBenchmark = categoryMaterials.filter(
     m => m.evidenceIdentity !== 'BENCHMARK_ONLY' && m.reuseMode !== 'benchmark_internal_only',
   );
-  const matchedMaterialIds = nonBenchmark.map(m => m.id);
 
   if (nonBenchmark.length === 0) {
     const onlyBenchmark = categoryMaterials.length > 0;
@@ -1122,13 +1272,24 @@ function evaluateBoundEvidenceForItem(
     };
   }
 
-  let evidence: RequirementEvidenceStatus = 'covered';
-  let actionBucket: RequirementActionBucket = 'ready';
-  let detailZh = `已绑定 ${nonBenchmark.length} 份结构化材料并满足当前范围校验。`;
-  let detailEn = `${nonBenchmark.length} bound document(s) verified within defined project scope.`;
+  const requiresModelMatch = Boolean(ctx.proposedModel || (ctx.proposedSeries && ctx.proposedSeries.length > 0))
+    && def.id !== 'addenda_and_submittal_alignment'
+    && def.id !== 'witness_testing_and_handover';
+  const eligible = requiresModelMatch
+    ? nonBenchmark.filter(m => modelMatchesScope(m, ctx.proposedModel, ctx.proposedSeries))
+    : nonBenchmark;
+  const trusted = eligible.filter(isTrustedBoundMaterial);
+  const matchedMaterialIds = eligible.map(m => m.id);
+
+  // Start conservatively at needs_review; every category must explicitly prove verified coverage on matching material(s).
+  let evidence: RequirementEvidenceStatus = 'needs_review';
+  let actionBucket: RequirementActionBucket = 'resolve_before_submittal';
+  let detailZh = `已绑定 ${eligible.length} 份材料，尚待按项目范围完成核验。`;
+  let detailEn = `${eligible.length} bound document(s) require verification against project requirements.`;
+  let coveringMaterials: BoundProjectMaterial[] = trusted;
 
   // Explicit conflict or model mismatch checks first
-  const explicitConflict = nonBenchmark.find(m => m.conflictsWithTender);
+  const explicitConflict = (eligible.length > 0 ? eligible : nonBenchmark).find(m => m.conflictsWithTender);
   if (explicitConflict) {
     evidence = 'conflicting';
     actionBucket = 'resolve_before_submittal';
@@ -1136,72 +1297,116 @@ function evaluateBoundEvidenceForItem(
       ? `材料与标书条款冲突：${explicitConflict.conflictDetail}`
       : `材料“${explicitConflict.title}”与当前标书条款存在冲突，须立即整改或通过 RFI 澄清。`;
     detailEn = `Bound material "${sanitizePublicEnglish(explicitConflict.title)}" conflicts with tender clause; resolve or submit RFI.`;
-  } else if (
-    (ctx.proposedModel || (ctx.proposedSeries && ctx.proposedSeries.length > 0))
-    && !nonBenchmark.some(m => modelMatchesScope(m, ctx.proposedModel, ctx.proposedSeries))
-    && def.id !== 'addenda_and_submittal_alignment'
-    && def.id !== 'witness_testing_and_handover'
-  ) {
+  } else if (requiresModelMatch && eligible.length === 0) {
     evidence = 'conflicting';
     actionBucket = 'resolve_before_submittal';
     detailZh = `已绑定材料未覆盖拟报型号/配置（${ctx.proposedModel ?? ctx.proposedSeries?.join('/') ?? '待确认'}），严禁以其他型号证书替代。`;
     detailEn = 'Bound certificate/sheet does not cover the proposed display model or configuration; model-matched evidence is required.';
   } else {
-    // Category-specific real-world engineering & jurisdiction boundaries
+    // Category-specific real-world engineering & jurisdiction boundaries evaluated atomically per model-matched certificate
     switch (def.id) {
       case 'en_12966_roadway_vms': {
-        const editionOk = nonBenchmark.some(m => Boolean(m.standardEdition?.trim()) && m.verificationStatus !== 'unverified');
-        if (!editionOk) {
+        const { requiredEditionTokens, requiredClasses } = extractEn12966Requirements(ctx.requestedStandards);
+        const matchesEdition = (m: BoundProjectMaterial): boolean => {
+          const ed = (m.standardEdition ?? '').replace(/\s+/g, '').toUpperCase();
+          if (!ed) return false;
+          if (requiredEditionTokens.length === 0) return true;
+          return requiredEditionTokens.every(tok => ed.includes(tok));
+        };
+        const matchesClasses = (m: BoundProjectMaterial): boolean => {
+          if (requiredClasses.length === 0) {
+            return (m.performanceClasses?.length ?? 0) > 0
+              || /\b(?:L[1-3]|R[1-3]|C[12]|B[1-7]|T[1-3]|D[1-4]|P[1-3]|WL[1-9])\b/i.test(`${m.standardEdition ?? ''} ${m.title}`);
+          }
+          const haystack = [
+            ...(m.performanceClasses ?? []),
+            m.standardEdition ?? '',
+            m.standardCode ?? '',
+            m.title,
+          ].join(' ').toUpperCase();
+          return requiredClasses.every(cls => new RegExp(`(?<![A-Z0-9])${cls.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Z0-9])`).test(haystack));
+        };
+        const editionConflict = requiredEditionTokens.length > 0
+          && eligible.some(m => Boolean(m.standardEdition?.trim()))
+          && !eligible.some(matchesEdition);
+        const verifiedCovering = trusted.filter(m => matchesEdition(m) && matchesClasses(m));
+        coveringMaterials = verifiedCovering;
+
+        if (editionConflict) {
+          evidence = 'conflicting';
+          actionBucket = 'resolve_before_submittal';
+          detailZh = `EN 12966 证书版本与标书要求（${requiredEditionTokens.join(' / ')}）不一致，禁止用旧版证书替代。`;
+          detailEn = `Conflict: bound EN 12966 edition does not match tender-specified edition (${requiredEditionTokens.join(' / ')}).`;
+        } else if (verifiedCovering.length > 0) {
+          evidence = 'covered';
+          actionBucket = 'ready';
+          detailZh = '已绑定对应型号且已核验的 EN 12966 指定版本及性能等级证据（支撑结构/基础另列工程接口）。';
+          detailEn = 'Model-matched, verified EN 12966 edition and performance class confirmed (support gantry/foundation separate).';
+        } else {
           evidence = 'needs_review';
           actionBucket = 'resolve_before_submittal';
-          detailZh = '缺少 EN 12966 招标指定版本与性能等级复核（且支撑龙门架/基础须另列工程接口）。';
-          detailEn = 'Missing verified EN 12966 edition and optical/environmental performance class; support structure remains separate.';
-        } else {
-          detailZh = '已绑定对应型号 EN 12966 指定版本及性能等级证据（支撑结构/基础另列工程接口）。';
-          detailEn = 'Model-matched EN 12966 edition and performance class verified (support gantry/foundation separate).';
+          detailZh = '缺少已核验的对应型号 EN 12966 指定版本与性能等级（如 L/R/C/T 等级）证明（支撑龙门架/基础另列工程接口）。';
+          detailEn = 'Missing verified model-matched EN 12966 edition and required optical/environmental performance classes; support structure remains separate.';
         }
         break;
       }
 
       case 'ul_safety_certification': {
-        const hasFullListing = nonBenchmark.some(m => m.ulListingKind === 'full_display_listing');
-        const hasRuOnly = nonBenchmark.some(m => m.ulListingKind === 'component_recognition_ru' || m.evidenceIdentity === 'UPSTREAM_SUPPLIER_REF');
-        if (!hasFullListing && hasRuOnly) {
+        const verifiedFull = trusted.filter(m => m.ulListingKind === 'full_display_listing');
+        const anyFull = eligible.filter(m => m.ulListingKind === 'full_display_listing');
+        const hasRuOnly = eligible.some(m => m.ulListingKind === 'component_recognition_ru' || m.evidenceIdentity === 'UPSTREAM_SUPPLIER_REF');
+        const verifiedScopeOk = verifiedFull.filter(m => ulScopeMatchesJurisdiction(m.ulJurisdictionScope, jurisdiction));
+        coveringMaterials = verifiedScopeOk;
+
+        if (anyFull.length === 0 && hasRuOnly) {
           evidence = 'conflicting';
           actionBucket = 'resolve_before_submittal';
-          detailZh = '仅提交了上游器件 UL Component Recognition（RU / E-file），不能等同于整屏 UL 48 / UL 62368-1 列名认证；须补整屏证书或 RFI 确认 AHJ 验收口径。';
-          detailEn = 'Conflict: only UL Component Recognition (RU/E-file) provided; cannot substitute for full-display UL 48 / UL 62368-1 listing.';
-        } else if (!hasFullListing) {
+          detailZh = '拟报型号仅提交了上游器件 UL Component Recognition（RU / E-file），不能等同于整屏 UL 48 / UL 62368-1 列名认证；须补整屏证书或 RFI 确认 AHJ 验收口径。';
+          detailEn = 'Conflict: only UL Component Recognition (RU/E-file) provided for the proposed model; cannot substitute for full-display UL 48 / UL 62368-1 listing.';
+        } else if (verifiedFull.length === 0 && anyFull.length > 0) {
           evidence = 'needs_review';
           actionBucket = 'resolve_before_submittal';
-          detailZh = 'UL 认证类型（整屏列名 vs 器件认可）尚未核实，须补充 UL 48 / UL 62368-1 范围文件。';
-          detailEn = 'Needs review: confirm UL listing type (full display UL 48 / UL 62368-1 vs. component recognition).';
+          detailZh = '拟报型号的整屏 UL 列名证书尚未完成核验（verificationStatus=unverified），暂不可视为已覆盖。';
+          detailEn = 'Needs review: full-display UL listing certificate for the proposed model is unverified.';
+        } else if (verifiedFull.length === 0) {
+          evidence = 'needs_review';
+          actionBucket = 'resolve_before_submittal';
+          detailZh = 'UL 认证类型（整屏列名 vs 器件认可）尚未核实，须补充对应型号的 UL 48 / UL 62368-1 范围文件。';
+          detailEn = 'Needs review: confirm model-matched UL listing type (full display UL 48 / UL 62368-1 vs. component recognition).';
+        } else if (verifiedScopeOk.length === 0) {
+          evidence = 'conflicting';
+          actionBucket = 'resolve_before_submittal';
+          detailZh = `对应型号的整屏 UL 证书辖区范围与本项目（${jurisdiction}）不匹配（如加拿大项目缺少 cUL 覆盖），须核实美/加认证范围。`;
+          detailEn = `Conflict: model-matched UL listing jurisdiction scope does not cover ${jurisdiction} (verify US vs. cUL Canada scope).`;
         } else {
-          const needsCa = jurisdiction === 'CA' || jurisdiction === 'US_CA';
-          const needsUs = jurisdiction === 'US' || jurisdiction === 'US_CA';
-          const scopeOk = nonBenchmark.some(m => {
-            if (m.ulListingKind !== 'full_display_listing') return false;
-            if (needsCa && needsUs) return m.ulJurisdictionScope === 'US_CA';
-            if (needsCa) return m.ulJurisdictionScope === 'CA' || m.ulJurisdictionScope === 'US_CA';
-            if (needsUs) return m.ulJurisdictionScope === 'US' || m.ulJurisdictionScope === 'US_CA';
-            return Boolean(m.ulJurisdictionScope && m.ulJurisdictionScope !== 'UNKNOWN');
-          });
-          if (!scopeOk) {
-            evidence = 'conflicting';
-            actionBucket = 'resolve_before_submittal';
-            detailZh = `整屏 UL 证书辖区范围与本项目（${jurisdiction}）不匹配（如加拿大项目缺少 cUL 覆盖），须核实美/加认证范围。`;
-            detailEn = `Conflict: UL listing jurisdiction scope does not cover ${jurisdiction} (verify US vs. cUL Canada scope).`;
-          } else {
-            detailZh = `已绑定对应型号整屏 UL 列名证书并覆盖 ${jurisdiction} 辖区。`;
-            detailEn = `Model-matched full-display UL listing verified for ${jurisdiction} scope.`;
-          }
+          evidence = 'covered';
+          actionBucket = 'ready';
+          detailZh = `已绑定对应型号且已核验的整屏 UL 列名证书并覆盖 ${jurisdiction} 辖区。`;
+          detailEn = `Model-matched, verified full-display UL listing confirmed for ${jurisdiction} scope.`;
         }
         break;
       }
 
       case 'emc_compliance_scope': {
-        const hasFcc = nonBenchmark.some(m => /\bfcc\b/i.test(m.standardCode ?? ''));
-        const hasCeEmc = nonBenchmark.some(m => /\b(?:ce|55032|55035|emc\s*directive)\b/i.test(m.standardCode ?? ''));
+        const isFcc = (m: BoundProjectMaterial) => /\bfcc\b/i.test(m.standardCode ?? '');
+        const isCeEmc = (m: BoundProjectMaterial) => /\b(?:ce|55032|55035|emc\s*directive)\b/i.test(m.standardCode ?? '');
+        const hasFcc = eligible.some(isFcc);
+        const hasCeEmc = eligible.some(isCeEmc);
+        const matchesRegionStd = (m: BoundProjectMaterial) =>
+          isUsOrCa(jurisdiction)
+            ? isFcc(m)
+            : isEuOrUk(jurisdiction)
+              ? isCeEmc(m)
+              : Boolean(m.standardCode?.trim());
+        const isFixed = ctx.mountingType === 'fixed_installation' || ctx.mountingType === 'retrofit_existing_structure' || !ctx.mountingType || ctx.mountingType === 'unknown';
+        const verifiedRegion = trusted.filter(matchesRegionStd);
+        const verifiedCovering = verifiedRegion.filter(m =>
+          isFixed
+            ? m.emcScope === 'fixed_installation_documented'
+            : (m.emcScope === 'apparatus_only' || m.emcScope === 'fixed_installation_documented'),
+        );
+        coveringMaterials = verifiedCovering;
+
         if (isUsOrCa(jurisdiction) && !hasFcc && hasCeEmc) {
           evidence = 'conflicting';
           actionBucket = 'resolve_before_submittal';
@@ -1212,21 +1417,24 @@ function evaluateBoundEvidenceForItem(
           actionBucket = 'resolve_before_submittal';
           detailZh = '欧/英项目仅绑定了 FCC 报告，缺少 CE EMC 指令（EN 55032）适用范围文件。';
           detailEn = 'Conflict: FCC report attached for an EU/UK project; CE EMC (EN 55032) documentation required.';
+        } else if (verifiedRegion.length === 0) {
+          evidence = 'needs_review';
+          actionBucket = 'resolve_before_submittal';
+          detailZh = '缺少已核验的区域设备级 EMC 标准文件（如 FCC Part 15 或 CE EN 55032），暂不可视为已覆盖。';
+          detailEn = 'Needs review: missing verified regional EMC report (FCC Part 15 or CE EN 55032) for the proposed model.';
+        } else if (verifiedCovering.length === 0) {
+          const apparatusOnly = verifiedRegion.some(m => m.emcScope === 'apparatus_only');
+          evidence = 'needs_review';
+          actionBucket = 'owner_confirm';
+          detailZh = apparatusOnly
+            ? '当前仅有设备级 EMC 报告（FCC Part 15 / CE EN 55032），固定安装项目的现场布线、接地与整机 EMC 工程责任须由业主/本地集成商书面确认。'
+            : '尚未明确设备级合规与固定安装现场 EMC 工程责任划分，须与总包/电气工程师确认。';
+          detailEn = 'Apparatus EMC report alone does not cover fixed-installation site EMC; confirm cabling, earthing, and site EMC owner.';
         } else {
-          const isFixed = ctx.mountingType === 'fixed_installation' || ctx.mountingType === 'retrofit_existing_structure' || !ctx.mountingType || ctx.mountingType === 'unknown';
-          const fixedDocumented = nonBenchmark.some(m => m.emcScope === 'fixed_installation_documented');
-          const apparatusOnly = nonBenchmark.some(m => m.emcScope === 'apparatus_only');
-          if (isFixed && !fixedDocumented) {
-            evidence = 'needs_review';
-            actionBucket = 'owner_confirm';
-            detailZh = apparatusOnly
-              ? '当前仅有设备级 EMC 报告（FCC Part 15 / CE EN 55032），固定安装项目的现场布线、接地与整机 EMC 工程责任须由业主/本地集成商书面确认。'
-              : '尚未明确设备级合规与固定安装现场 EMC 工程责任划分，须与总包/电气工程师确认。';
-            detailEn = 'Apparatus EMC report alone does not cover fixed-installation site EMC; confirm cabling, earthing, and site EMC owner.';
-          } else {
-            detailZh = '已匹配区域 EMC 规范并界定设备合规与安装现场工程责任。';
-            detailEn = 'Regional EMC standard and fixed-installation responsibility boundary documented.';
-          }
+          evidence = 'covered';
+          actionBucket = 'ready';
+          detailZh = '已匹配区域 EMC 规范并界定设备合规与安装现场工程责任。';
+          detailEn = 'Regional EMC standard and fixed-installation responsibility boundary verified.';
         }
         break;
       }
@@ -1234,47 +1442,60 @@ function evaluateBoundEvidenceForItem(
       case 'ntcip_1203_protocol': {
         const reqVer = ctx.ntcipRequiredVersion?.trim().toLowerCase();
         const reqFeatures = (ctx.ntcipRequiredFeatures ?? []).map(f => f.trim().toLowerCase()).filter(Boolean);
-        const versionMismatch = reqVer && nonBenchmark.every(
+        const versionMismatch = reqVer && eligible.every(
           m => m.standardEdition?.trim() && m.standardEdition.trim().toLowerCase() !== reqVer,
         );
-        const missingEdition = !nonBenchmark.some(m => Boolean(m.standardEdition?.trim()));
-        const missingFeatures = reqFeatures.length > 0
-          ? !nonBenchmark.some(m => {
+        const matchesNtcip = (m: BoundProjectMaterial): boolean => {
+          const ed = m.standardEdition?.trim().toLowerCase();
+          if (!ed) return false;
+          if (reqVer && ed !== reqVer) return false;
+          const supported = new Set((m.ntcipSupportedFeatures ?? []).map(f => f.trim().toLowerCase()));
+          if (reqFeatures.length > 0 ? !reqFeatures.every(req => supported.has(req)) : supported.size === 0) return false;
+          return m.hasControllerTestEvidence === true;
+        };
+        const missingReqFeatures = reqFeatures.length > 0
+          && !eligible.some(m => {
             const supported = new Set((m.ntcipSupportedFeatures ?? []).map(f => f.trim().toLowerCase()));
             return reqFeatures.every(req => supported.has(req));
-          })
-          : !nonBenchmark.some(m => (m.ntcipSupportedFeatures?.length ?? 0) > 0);
-        const hasControllerTest = nonBenchmark.some(m => m.hasControllerTestEvidence === true);
+          });
+        const verifiedCovering = trusted.filter(matchesNtcip);
+        coveringMaterials = verifiedCovering;
 
         if (versionMismatch) {
           evidence = 'conflicting';
           actionBucket = 'resolve_before_submittal';
           detailZh = `NTCIP 1203 版本与标书要求（${ctx.ntcipRequiredVersion}）不一致，须核对协议版本兼容性。`;
           detailEn = `Conflict: bound NTCIP 1203 edition does not match required ${ctx.ntcipRequiredVersion}.`;
-        } else if (missingFeatures && reqFeatures.length > 0) {
+        } else if (missingReqFeatures) {
           evidence = 'conflicting';
           actionBucket = 'resolve_before_submittal';
           detailZh = '绑定的 NTCIP 1203 功能子集（PRL）未完整覆盖项目要求的必选对象，须核实控制器支持清单。';
           detailEn = 'Conflict: bound NTCIP 1203 PRL feature subset does not cover all required project features.';
-        } else if (missingEdition || missingFeatures || !hasControllerTest) {
+        } else if (verifiedCovering.length === 0) {
           evidence = 'needs_review';
           actionBucket = 'resolve_before_submittal';
-          detailZh = '仅提及 NTCIP 1203 不算通过：须同时备齐指定版本、支持功能子集（PRL）及控制器实机测试证据。';
-          detailEn = 'Needs review: NTCIP 1203 requires explicit version, supported PRL feature subset, and controller test evidence.';
+          detailZh = '仅提及 NTCIP 1203 或未核验不算通过：须同时备齐已核验的指定版本、支持功能子集（PRL）及控制器实机测试证据。';
+          detailEn = 'Needs review: NTCIP 1203 requires verified edition, supported PRL feature subset, and controller test evidence.';
         } else {
-          detailZh = '已备齐 NTCIP 1203 指定版本、支持功能子集（PRL）与控制器实机测试证据。';
-          detailEn = 'NTCIP 1203 version, supported PRL feature subset, and controller test evidence verified.';
+          evidence = 'covered';
+          actionBucket = 'ready';
+          detailZh = '已备齐已核验的 NTCIP 1203 指定版本、支持功能子集（PRL）与控制器实机测试证据。';
+          detailEn = 'Verified NTCIP 1203 edition, supported PRL feature subset, and controller test evidence confirmed.';
         }
         break;
       }
 
       case 'power_structural_interface': {
         const expectedGrid = isUsOrCa(jurisdiction) ? 'US_60HZ' : isEuOrUk(jurisdiction) ? 'EU_50HZ' : null;
-        const gridConflict = expectedGrid != null && nonBenchmark.every(
+        const gridMatches = (m: BoundProjectMaterial) =>
+          !expectedGrid || m.voltageGridScope === expectedGrid || m.voltageGridScope === 'DUAL';
+        const gridConflict = expectedGrid != null && eligible.every(
           m => m.voltageGridScope && m.voltageGridScope !== 'UNKNOWN' && m.voltageGridScope !== 'DUAL' && m.voltageGridScope !== expectedGrid,
         );
-        const powerSplitOk = nonBenchmark.some(m => m.includesPeakAndTypicalPower === true);
-        const peBoundaryOk = nonBenchmark.some(m => m.separatesCabinetWeightFromPeStamp === true);
+        const verifiedCovering = trusted.filter(
+          m => gridMatches(m) && m.includesPeakAndTypicalPower === true && m.separatesCabinetWeightFromPeStamp === true,
+        );
+        coveringMaterials = verifiedCovering;
 
         if (gridConflict) {
           evidence = 'conflicting';
@@ -1285,12 +1506,14 @@ function evaluateBoundEvidenceForItem(
           detailEn = expectedGrid === 'US_60HZ'
             ? 'Conflict: EU 50Hz power sheet attached for a US/CA 120/208/240/277V 60Hz project.'
             : 'Conflict: US 60Hz power sheet attached for an EU/UK 230/400V 50Hz project.';
-        } else if (!powerSplitOk || !peBoundaryOk) {
+        } else if (verifiedCovering.length === 0) {
           evidence = 'needs_review';
           actionBucket = 'owner_confirm';
-          detailZh = '须同时提供峰值/典型功耗对比，并在图纸上清晰区分箱体净重与本地持牌 PE/SE 钢结构计算盖章边界。';
-          detailEn = 'Needs review: provide both peak & typical power load and explicitly separate cabinet net weight from local licensed PE/SE structural stamping.';
+          detailZh = '须同时提供已核验的区域电压制式峰值/典型功耗对比，并在图纸上清晰区分箱体净重与本地持牌 PE/SE 钢结构计算盖章边界。';
+          detailEn = 'Needs review: provide verified regional-voltage peak & typical power load and explicitly separate cabinet net weight from local licensed PE/SE structural stamping.';
         } else {
+          evidence = 'covered';
+          actionBucket = 'ready';
           detailZh = '已匹配区域电压制式、峰值/典型功耗与箱体净重/PE-SE 盖章责任边界。';
           detailEn = 'Regional voltage, peak vs. typical load, and cabinet net weight vs. local PE/SE stamp boundary verified.';
         }
@@ -1298,13 +1521,16 @@ function evaluateBoundEvidenceForItem(
       }
 
       case 'service_access_clearance': {
-        const hasDims = nonBenchmark.some(m => m.includesClearanceDimensions === true);
-        if (!hasDims || !ctx.serviceAccessSide || ctx.serviceAccessSide === 'unknown') {
+        const verifiedCovering = trusted.filter(m => m.includesClearanceDimensions === true);
+        coveringMaterials = verifiedCovering;
+        if (verifiedCovering.length === 0 || !ctx.serviceAccessSide || ctx.serviceAccessSide === 'unknown') {
           evidence = 'needs_review';
           actionBucket = 'owner_confirm';
           detailZh = '须在排布图上标明前/后维护方向及最小检修净距（mm/in），并由总包/安装商确认现场预留空间。';
           detailEn = 'Needs review: confirm front/rear service direction and minimum clearance dimensions (mm/in) with local installer.';
         } else {
+          evidence = 'covered';
+          actionBucket = 'ready';
           detailZh = '已确认前/后维护方向及最小检修净距图纸。';
           detailEn = 'Front/rear service access orientation and clearance dimensions verified.';
         }
@@ -1313,31 +1539,74 @@ function evaluateBoundEvidenceForItem(
 
       case 'regional_warehouse_lead_time': {
         const stockMatch = detectStockSeries(ctx.proposedModel ?? '', ctx.proposedSeries);
+        const verifiedCovering = trusted.filter(m => Boolean(m.verifiedAt?.trim()) || m.evidenceIdentity === 'FIRST_PARTY_MEASURED' || m.evidenceIdentity === 'SPEC_CATALOG_BOUND');
+        coveringMaterials = verifiedCovering;
         if (ctx.requiresLocalStock === true && stockMatch.length === 0) {
           evidence = 'conflicting';
           actionBucket = 'resolve_before_submittal';
           detailZh = '项目要求美/荷本地仓现货，但拟报系列不在常规现货目录内，须立即确认替代现货系列或交期方案。';
           detailEn = 'Conflict: local warehouse stock requested, but proposed series is outside US/EU stocked catalog.';
+        } else if (verifiedCovering.length === 0) {
+          evidence = 'needs_review';
+          actionBucket = 'resolve_before_submittal';
+          detailZh = '美/荷本地仓实时库存或排产交期记录尚未核验，请向供应链核实并补充核验日期。';
+          detailEn = 'Needs review: US/EU warehouse allocation or factory lead-time record is unverified.';
         } else {
+          evidence = 'covered';
+          actionBucket = 'ready';
           detailZh = '已绑定美/荷本地仓实时库存或交期核对记录。';
           detailEn = 'US/EU local warehouse allocation or build-to-order lead time documented.';
         }
         break;
       }
 
-      default:
+      case 'addenda_and_submittal_alignment': {
+        const verifiedCovering = trusted.filter(
+          m => Boolean(m.verifiedAt?.trim()) && Boolean(m.standardEdition?.trim() || m.standardCode?.trim()),
+        );
+        coveringMaterials = verifiedCovering;
+        if (verifiedCovering.length === 0) {
+          evidence = 'needs_review';
+          actionBucket = 'resolve_before_submittal';
+          detailZh = '尚未核验补遗编号/标书版本与核验日期，请登记最新确认补遗（Addenda）与原始时区截标时间。';
+          detailEn = 'Needs review: verify acknowledged addendum revision number, verification timestamp, and original time-zone cutoff.';
+        } else {
+          evidence = 'covered';
+          actionBucket = 'ready';
+          detailZh = '已核验最新补遗版本与原始时区截标对齐记录。';
+          detailEn = 'Acknowledged addendum revision and original time-zone submission cutoff verified.';
+        }
         break;
+      }
+
+      case 'witness_testing_and_handover': {
+        const verifiedCovering = trusted.filter(m => Boolean(m.verifiedAt?.trim()));
+        coveringMaterials = verifiedCovering;
+        if (verifiedCovering.length === 0) {
+          evidence = 'needs_review';
+          actionBucket = 'owner_confirm';
+          detailZh = '出厂/现场见证测试与竣工备件约定尚未核验，请与业主/集成商确认技术协议。';
+          detailEn = 'Needs review: FAT/SAT witness testing and spare-parts handover schedule not yet verified.';
+        } else {
+          evidence = 'covered';
+          actionBucket = 'ready';
+          detailZh = '已核验出厂/现场验收见证与竣工备件约定。';
+          detailEn = 'FAT/SAT witness testing and handover documentation requirements verified.';
+        }
+        break;
+      }
     }
   }
 
-  // Addendum re-flagging: if addendumUpdatedAt is newer than bound material verifiedAt, downgrade covered -> needs_review!
+  // Addendum re-flagging: if addendumUpdatedAt is newer than covering material verifiedAt, downgrade covered -> needs_review!
   let addendumFlagged = false;
   const addendumMs = parseTimestampMs(ctx.addendumUpdatedAt);
   if (addendumMs !== null) {
     const affectedList = ctx.addendumAffectedCategories;
     const isAffected = !affectedList || affectedList.length === 0 || affectedList.includes(def.id);
     if (isAffected) {
-      const hasFreshMaterial = nonBenchmark.some(m => {
+      const checkPool = coveringMaterials.length > 0 ? coveringMaterials : trusted;
+      const hasFreshMaterial = checkPool.some(m => {
         const verifiedMs = parseTimestampMs(m.verifiedAt);
         return verifiedMs !== null && verifiedMs >= addendumMs;
       });
@@ -1453,7 +1722,7 @@ export function evaluateProjectBidMaterialCheck(input: ProjectBidCheckInput = {}
   const items: ProjectRequirementEvaluation[] = REQUIREMENT_DEFS.map(def => {
     const app = resolveApplicability(def, rawCtx, jurisdiction, scenario);
     const deadlineZh = deadlineText ? `截止前（${deadlineText}）` : def.defaultDeadline;
-    const deadlineEn = deadlineText ? `Before ${sanitizePublicEnglish(deadlineText)}` : def.defaultDeadlineEn;
+    const deadlineEn = deadlineText ? `Before ${formatPublicEnglishDeadline(deadlineText)}` : def.defaultDeadlineEn;
 
     if (app.applicability === 'not_applicable') {
       return {
@@ -1594,16 +1863,79 @@ export function evaluateProjectBidMaterialCheck(input: ProjectBidCheckInput = {}
 
 const EMAIL_PII_RE = /[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/gi;
 const PHONE_PII_RE = /(?:\+?\d{1,3}[\s.-]?)?(?:\(\d{2,4}\)|\d{2,4})[\s.-]\d{3,4}[\s.-]\d{3,4}\b/g;
+const INTERNAL_TOKEN_RE = /\b(?:aihot|unishine|unishineled|hemao|benchmark_only)\b/gi;
+const UNKNOWN_TZ_CUE_RE = /时区未注明|原文未注明时区|时区待核实|timezone\s*(?:unknown|unverified|not\s+stated)|time\s*zone\s*(?:unknown|unverified|not\s+stated)/i;
+
+function safeDecodeUri(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+/** Public English URL safety check: valid HTTP(S), no credentials, no CJK/Kana, no PII, no internal codenames/BENCHMARK_ONLY (raw or percent-encoded). */
+export function isSafePublicEnglishUrl(value: string | null | undefined): boolean {
+  if (!isSafeHttpUrl(value)) return false;
+  const raw = value!.trim();
+  const decoded = safeDecodeUri(raw);
+  for (const sample of [raw, decoded]) {
+    if (CJK_RE.test(sample)) return false;
+    if (EMAIL_PII_RE.test(sample)) { EMAIL_PII_RE.lastIndex = 0; return false; }
+    EMAIL_PII_RE.lastIndex = 0;
+    if (PHONE_PII_RE.test(sample)) { PHONE_PII_RE.lastIndex = 0; return false; }
+    PHONE_PII_RE.lastIndex = 0;
+    if (INTERNAL_TOKEN_RE.test(sample)) { INTERNAL_TOKEN_RE.lastIndex = 0; return false; }
+    INTERNAL_TOKEN_RE.lastIndex = 0;
+  }
+  return true;
+}
 
 function sanitizePublicEnglish(value: string): string {
   return value
     .replace(EMAIL_PII_RE, '')
     .replace(PHONE_PII_RE, '')
-    .replace(/[\u3000-\u303f\u3400-\u9fff\uff00-\uffef]+/g, ' ')
-    .replace(/\b(?:aihot|unishine|unishineled|hemao)\b/gi, '')
+    .replace(/[\u3000-\u30ff\u3400-\u9fff\uff00-\uffef]+/g, ' ')
+    .replace(INTERNAL_TOKEN_RE, '')
     .replace(/\(\s*(?:contact|tel|phone|email)?[\s/:,-]*\)/gi, '')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+function formatPublicEnglishDeadline(raw: string | null | undefined): string {
+  if (!raw?.trim()) return '';
+  const tzUnknown = UNKNOWN_TZ_CUE_RE.test(raw);
+  const cleaned = sanitizePublicEnglish(raw);
+  if (!cleaned) return '';
+  if (tzUnknown && !/time\s*zone\s+not\s+stated/i.test(cleaned)) {
+    return `${cleaned} (original time zone not stated in source notice; verify before submittal)`;
+  }
+  return cleaned;
+}
+
+/** Shared final egress guard across all 4 public English outputs (preserves safe HTTP URLs; scrubs any residual unsafe URLs, PII, CJK/Kana, internal codenames, BENCHMARK_ONLY). */
+function finalizePublicEnglishOutput(output: string): string {
+  return output
+    .split('\n')
+    .map(line => {
+      const preserved: string[] = [];
+      const tokenized = line.replace(/\bhttps?:\/\/[^\s<>)"'\]]+/gi, url => {
+        if (!isSafePublicEnglishUrl(url)) return '';
+        const token = `__SAFEURL_${preserved.length}__`;
+        preserved.push(url);
+        return token;
+      });
+      const scrubbed = tokenized
+        .replace(EMAIL_PII_RE, '')
+        .replace(PHONE_PII_RE, '')
+        .replace(/[\u3000-\u30ff\u3400-\u9fff\uff00-\uffef]+/g, ' ')
+        .replace(INTERNAL_TOKEN_RE, '')
+        .replace(/\[\s*\]/g, '')
+        .replace(/[ \t]{2,}/g, ' ')
+        .trimEnd();
+      return scrubbed.replace(/__SAFEURL_(\d+)__/g, (_, i) => preserved[Number(i)] ?? '');
+    })
+    .join('\n');
 }
 
 export type BidKitExternalReference = {
@@ -1649,7 +1981,7 @@ function collectSafeAttributionLines(input: BidKitExportInput): string[] {
     const customNote = CJK_RE.test(rawNote)
       ? (knownAuth?.note ?? '')
       : sanitizePublicEnglish(rawNote);
-    const safeUrl = ref.sourceUrl && isSafeHttpUrl(ref.sourceUrl) ? ref.sourceUrl.trim() : '';
+    const safeUrl = ref.sourceUrl && isSafePublicEnglishUrl(ref.sourceUrl) ? ref.sourceUrl.trim() : '';
     const key = (publisher || customNote || safeUrl).toLowerCase();
     if (!key || seen.has(key)) continue;
     seen.add(key);
@@ -1684,15 +2016,15 @@ function collectSafeAttributionLines(input: BidKitExportInput): string[] {
 
 /**
  * Pure-English buyer-facing Pre-Bid Submittal & Site Interface Checklist (EN).
- * Guaranteed 0 CJK, 0 internal codenames, 0 PII, 0 BENCHMARK_ONLY leakage.
+ * Guaranteed 0 CJK/Kana, 0 internal codenames, 0 PII, 0 BENCHMARK_ONLY leakage.
  */
 export function buildPreBidChecklistEn(input: BidKitExportInput = {}): string {
   const check = input.check ?? evaluateProjectBidMaterialCheck({ context: input.context ?? null });
   const ctx = input.context ?? null;
   const projectRef = sanitizePublicEnglish(ctx?.projectRef ?? check.projectRef ?? '') || '[Project / Lot reference to confirm]';
   const revision = sanitizePublicEnglish(ctx?.tenderRevision ?? (ctx?.addendumUpdatedAt ? `Addendum updated ${ctx.addendumUpdatedAt}` : '')) || '[Latest revision / acknowledged addenda to confirm]';
-  const submissionDeadline = sanitizePublicEnglish(ctx?.submissionDeadline ?? '') || '[Submission deadline + original time zone to confirm]';
-  const clarificationDeadline = sanitizePublicEnglish(ctx?.clarificationDeadline ?? '') || '[Clarification cutoff to confirm]';
+  const submissionDeadline = formatPublicEnglishDeadline(ctx?.submissionDeadline) || '[Submission deadline + original time zone to confirm]';
+  const clarificationDeadline = formatPublicEnglishDeadline(ctx?.clarificationDeadline) || '[Clarification cutoff to confirm]';
   const modelParts = [
     sanitizePublicEnglish(ctx?.proposedModel ?? ''),
     ...(ctx?.proposedSeries ?? input.linkedSeries ?? []).map(sanitizePublicEnglish),
@@ -1771,7 +2103,7 @@ export function buildPreBidChecklistEn(input: BidKitExportInput = {}): string {
     `Next step: Share the project reference, tender clauses, acknowledged addenda, and site interface details through the Chipshow project enquiry channel${shortcode ? ` (Reference: ${shortcode})` : ''} to prepare a configuration-matched drawing and submittal pack.`,
   );
 
-  return lines.join('\n');
+  return finalizePublicEnglishOutput(lines.join('\n'));
 }
 
 /**
@@ -1842,7 +2174,7 @@ export function buildRfiClarificationBlockEn(input: BidKitExportInput = {}): str
     );
   }
 
-  return lines.join('\n');
+  return finalizePublicEnglishOutput(lines.join('\n'));
 }
 
 export type LlmsTxtEntryInput = {
@@ -1853,12 +2185,12 @@ export type LlmsTxtEntryInput = {
   geoTopicId?: string | null;
 };
 
-/** Pure deterministic 1-line llms.txt generator (strictly 0 CJK, 0 AIHOT/Unishine/Hemao). */
+/** Pure deterministic 1-line llms.txt generator (strictly 0 CJK/Kana, 0 AIHOT/Unishine/Hemao, 0 PII, 0 BENCHMARK_ONLY). */
 export function buildLlmsTxtEntry(input: LlmsTxtEntryInput): string {
   const title = sanitizePublicEnglish(input.titleEn) || 'Chipshow Commercial LED Engineering Guide';
   const summary = sanitizePublicEnglish(input.summaryEn).slice(0, 220)
     || 'Engineering sizing, compliance, and submittal checklist for commercial LED displays.';
-  const targetUrl = input.url && isOwnedChipshowUrl(input.url)
+  const targetUrl = input.url && isOwnedChipshowUrl(input.url) && isSafePublicEnglishUrl(input.url)
     ? input.url.trim()
     : 'https://www.chipshow.com/guides/pending-slug/';
   const series = (input.linkedSeries ?? []).map(sanitizePublicEnglish).filter(Boolean);
@@ -1867,7 +2199,7 @@ export function buildLlmsTxtEntry(input: LlmsTxtEntryInput): string {
     ...(input.geoTopicId && d5GeoTopicIdSchema.safeParse(input.geoTopicId).success ? [`Topic: ${input.geoTopicId}`] : []),
   ];
   const suffix = metaParts.length ? ` (${metaParts.join('; ')})` : '';
-  return `- [${title}](${targetUrl}): ${summary}${suffix}`;
+  return finalizePublicEnglishOutput(`- [${title}](${targetUrl}): ${summary}${suffix}`);
 }
 
 export type CadConversionCalloutInput = {
@@ -1878,7 +2210,7 @@ export type CadConversionCalloutInput = {
   includeWarehouseNote?: boolean;
 };
 
-/** Pure deterministic English CAD & Steel-Load Conversion Callout (strictly 0 CJK, 0 AIHOT/Unishine/Hemao). */
+/** Pure deterministic English CAD & Steel-Load Conversion Callout (strictly 0 CJK/Kana, 0 AIHOT/Unishine/Hemao, 0 PII, 0 BENCHMARK_ONLY). */
 export function buildCadConversionCalloutEn(input: CadConversionCalloutInput = {}): string {
   const matchedStock = detectStockSeries(input.titleEn ?? '', input.linkedSeries);
   const exampleSize = sanitizePublicEnglish(input.exampleSizeSqm ?? '') || '6 m x 3 m (18 sqm) or 4 m x 2.5 m (10 sqm)';
@@ -1896,7 +2228,7 @@ export function buildCadConversionCalloutEn(input: CadConversionCalloutInput = {
   if (shortcode) {
     lines.push(`- Fast engineering desk reference code: ${shortcode}`);
   }
-  return lines.join('\n');
+  return finalizePublicEnglishOutput(lines.join('\n'));
 }
 
 export function summarizeGeoOutcomes(

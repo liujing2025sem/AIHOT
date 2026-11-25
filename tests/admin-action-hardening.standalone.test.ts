@@ -326,7 +326,8 @@ test("response parser safely handles HTML 502/503, login 200 HTML, truncated 200
     mockResponse({ status: 502, contentType: "text/html; charset=utf-8" }),
     "<html><body><h1>502 Bad Gateway</h1></body></html>",
   );
-  assert.equal(html502.outcome, "rejected");
+  assert.equal(html502.outcome, "unknown");
+  assert.equal(html502.reason, "gateway_error");
   assert.equal(html502.httpStatus, 502);
   assert.match(html502.message, /502/);
 
@@ -334,8 +335,23 @@ test("response parser safely handles HTML 502/503, login 200 HTML, truncated 200
     mockResponse({ status: 503, contentType: "text/html" }),
     "<!doctype html><html><body>Service Unavailable</body></html>",
   );
-  assert.equal(html503.outcome, "rejected");
+  assert.equal(html503.outcome, "unknown");
+  assert.equal(html503.reason, "gateway_error");
   assert.match(html503.message, /503/);
+
+  const empty200Json = actionMod.parseAdminResponse(
+    mockResponse({ status: 200, contentType: "application/json" }),
+    "",
+  );
+  assert.equal(empty200Json.outcome, "unknown");
+  assert.equal(empty200Json.reason, "truncated_json");
+
+  const empty200Html = actionMod.parseAdminResponse(
+    mockResponse({ status: 200, contentType: "text/html" }),
+    "",
+  );
+  assert.equal(empty200Html.outcome, "unknown");
+  assert.equal(empty200Html.reason, "truncated_json");
 
   const login200Html = actionMod.parseAdminResponse(
     mockResponse({ status: 200, contentType: "text/html; charset=utf-8", redirected: true, url: "http://localhost:3000/admin/login" }),
@@ -399,9 +415,47 @@ test("runner preserves idempotency key on truncated 200 JSON and omits content-t
   const second = await runner.run("POST", "/api/admin/sources/s1/fetch", undefined, { label: "fetch-s1" });
   assert.equal(second, null);
   assert.equal(sentHeaders[1]!["idempotency-key"], sentHeaders[0]!["idempotency-key"], "truncated 200 JSON must preserve key on retry");
-  assert.equal(runner.getLastOutcome()?.status, "rejected");
+  assert.equal(runner.getLastOutcome()?.status, "unknown");
+  assert.equal(runner.getLastOutcome()?.reason, "gateway_error");
   assert.equal(runner.getLastOutcome()?.httpStatus, 502);
   assert.match(toasts.at(-1)!.text, /502/);
+});
+
+test("A -> B -> A unknown sequence retains A's original idempotency key and 401/re-login refreshes CSRF without reload", async () => {
+  const sent: Array<{ path: string; method: string; key?: string; csrf?: string }> = [];
+  let seq = 0;
+  let step = 0;
+  const runner = actionMod.createAdminActionRunner({
+    getCsrf: () => "stale-csrf-1",
+    revalidate: () => {},
+    toast: () => {},
+    newKey: () => `k-${++seq}`,
+    fetchImpl: (async (input, init) => {
+      const url = String(input);
+      const headers = (init?.headers ?? {}) as Record<string, string>;
+      sent.push({ path: url, method: init?.method ?? "GET", key: headers["idempotency-key"], csrf: headers["x-csrf-token"] });
+      if (url === "/api/admin/me") {
+        return mockResponse({ status: 200, contentType: "application/json", body: JSON.stringify({ name: "Op", csrf: "fresh-csrf-2", dev: false }) });
+      }
+      step += 1;
+      if (step <= 2) return mockResponse({ status: 502, contentType: "text/html", body: "<html>502</html>" });
+      if (step === 3) return mockResponse({ status: 401, contentType: "application/problem+json", body: JSON.stringify({ detail: "expired" }) });
+      return mockResponse({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true }) });
+    }) as typeof fetch,
+  });
+
+  await runner.run("POST", "/api/admin/items", { title: "A" }, { label: "save" });
+  await runner.run("POST", "/api/admin/items", { title: "B" }, { label: "save" });
+  await runner.run("POST", "/api/admin/items", { title: "A" }, { label: "save" });
+  const saved = await runner.run<{ ok: boolean }>("POST", "/api/admin/items", { title: "A" }, { label: "save" });
+
+  assert.deepEqual(saved, { ok: true });
+  const posts = sent.filter((r) => r.method === "POST");
+  assert.equal(posts[0]!.key, "k-1");
+  assert.equal(posts[1]!.key, "k-2");
+  assert.equal(posts[2]!.key, "k-1", "retrying A after B must keep A's original idempotency key");
+  assert.equal(posts[3]!.key, "k-1");
+  assert.equal(posts[3]!.csrf, "fresh-csrf-2", "retry after 401 must refresh CSRF from /api/admin/me");
 });
 
 test("HTTP 401 preserves unsaved form state by default with clear re-auth toast and only redirects when redirectOn401 is true", async () => {

@@ -16,6 +16,7 @@ const MAX_TOASTS = 3;
 let listeners: Array<(items: Item[]) => void> = [];
 let items: Item[] = [];
 let seq = 0;
+const evictedIds = new Set<number>();
 
 function emit() {
   for (const l of listeners) l(items);
@@ -24,9 +25,16 @@ function emit() {
 export function toast(text: string, tone: Tone = "info") {
   if (items.some(item => item.text === text && item.tone === tone)) return;
   const id = ++seq;
-  items = [...items, { id, text, tone }].slice(-MAX_TOASTS);
+  const next = [...items, { id, text, tone }];
+  if (next.length > MAX_TOASTS) {
+    for (const dropped of next.slice(0, next.length - MAX_TOASTS)) {
+      evictedIds.add(dropped.id);
+    }
+  }
+  items = next.slice(-MAX_TOASTS);
   emit();
   setTimeout(() => {
+    evictedIds.delete(id);
     items = items.filter((i) => i.id !== id);
     emit();
   }, tone === "error" ? 6500 : 3200);
@@ -60,7 +68,7 @@ export function Toaster() {
               layout={!noMotion}
               initial={noMotion ? false : { opacity: 0, y: 10, scale: 0.98 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={noMotion ? undefined : { opacity: 0, y: 6, scale: 0.985, transition: { duration: MOTION_DURATION_MS.micro / 1000, ease: MOTION_EASE.exit } }}
+              exit={noMotion || evictedIds.has(t.id) ? { opacity: 0, transition: { duration: 0 } } : { opacity: 0, y: 6, scale: 0.985, transition: { duration: MOTION_DURATION_MS.micro / 1000, ease: MOTION_EASE.exit } }}
               transition={noMotion ? { duration: 0 } : { duration: MOTION_DURATION_MS.control / 1000, ease: MOTION_EASE.control }}
               className={`pointer-events-auto flex max-w-md items-start gap-2 rounded-card px-3.5 py-2.5 text-[13.5px] leading-snug shadow-[var(--shadow-pop)] ring-1 ${surface}`}
             >

@@ -11,7 +11,7 @@ export const buttonVariants = cva(
         default: "bg-accent text-accent-contrast hover:bg-accent-ink",
         secondary: "border border-line-strong bg-surface text-ink hover:bg-bg-sunk",
         outline: "border border-line-strong bg-transparent text-ink hover:bg-bg-sunk",
-        destructive: "bg-hot text-white hover:opacity-90",
+        destructive: "bg-hot text-hot-contrast hover:opacity-90",
         ghost: "text-ink-2 hover:bg-bg-sunk hover:text-ink",
       },
       size: {

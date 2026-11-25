@@ -290,6 +290,13 @@ export async function recordAiCitationCheck(
     const existingById = requestedId
       ? citations.findIndex(c => c.id === requestedId && c.outcomeId === outcomeId)
       : -1;
+    // Exact Idempotency-Key replay (without an explicit observation id revision): return current view with zero side effects or inquiry regression.
+    if (existingById >= 0 && !parsed.id?.trim() && opts.idempotencyKey?.trim()) {
+      const [draft] = await tx<DraftMeta[]>`
+        SELECT id, version, status, document->>'title_en' AS "titleEn", document->>'title_zh' AS "titleZh"
+        FROM studio_drafts WHERE id = ${current.draftId}`;
+      return toOutcomeView(current, citations.filter(c => c.outcomeId === outcomeId), draft);
+    }
     const existingIndex = existingById >= 0
       ? existingById
       : citations.findIndex(

@@ -493,6 +493,10 @@ export const catalogRefSchema = z
     deadline: z.string().trim().max(200).nullable(),
     timezone: z.string().trim().max(120).nullable(),
     amountType: amountTypeSchema.nullable().optional(),
+    addendumVersion: z.string().trim().max(120).nullable().optional(),
+    addendumPublishedAt: z.iso.date().nullable().optional(),
+    amendmentNote: z.string().trim().max(400).nullable().optional(),
+    editorialGuardrail: z.string().trim().max(400).nullable().optional(),
     lastVerifiedAt: z.iso.date(),
     licenseAttribution: licenseAttributionSchema,
   })

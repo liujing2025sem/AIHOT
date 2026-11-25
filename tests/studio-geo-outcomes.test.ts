@@ -535,6 +535,36 @@ test('upsert validates draftVersion and site-host alignment, and citation checks
     panel = await listPublishedGeoOutcomes(sql);
     viewA = panel.outcomes.find(o => o.id === outcomeA.id)!;
     assert.equal(viewA.citations.length, 3, 'concurrent HTTP retries with same Idempotency-Key must store only one snapshot');
+
+    // 4. Replaying an older Idempotency-Key must NOT regress a newer qualifiedInquiriesCount or add duplicate audit rows.
+    const replayKey = `adm-replay-inq-${tag()}`;
+    await recordAiCitationCheck(sql, outcomeA.id, {
+      platform: 'chatgpt',
+      query: 'oregon convention center led wall power sheet',
+      status: 'mentioned',
+      checkedAt: '2026-11-24',
+      qualifiedInquiriesCount: 1,
+    }, actor, { idempotencyKey: replayKey });
+    await recordAiCitationCheck(sql, outcomeA.id, {
+      platform: 'perplexity',
+      query: 'oregon convention center led wall power sheet',
+      status: 'cited',
+      checkedAt: '2026-11-24',
+      qualifiedInquiriesCount: 4,
+    }, actor, { idempotencyKey: `adm-newer-inq-${tag()}` });
+    const [{ n: auditBeforeReplay }] = await sql<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM audit_log WHERE actor = ${actor} AND action = 'studio.seo_geo.record_citation'`;
+    const replayed = await recordAiCitationCheck(sql, outcomeA.id, {
+      platform: 'chatgpt',
+      query: 'oregon convention center led wall power sheet',
+      status: 'mentioned',
+      checkedAt: '2026-11-24',
+      qualifiedInquiriesCount: 1,
+    }, actor, { idempotencyKey: replayKey });
+    const [{ n: auditAfterReplay }] = await sql<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM audit_log WHERE actor = ${actor} AND action = 'studio.seo_geo.record_citation'`;
+    assert.equal(replayed?.qualifiedInquiriesCount, 4, 'replaying older Idempotency-Key must not regress newer inquiry count');
+    assert.equal(auditAfterReplay, auditBeforeReplay, 'replaying already-processed Idempotency-Key must not append duplicate audit log');
   } finally {
     await cleanupFixture([idA, idB]);
   }
