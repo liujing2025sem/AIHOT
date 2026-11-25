@@ -9,7 +9,8 @@ import { recommendationOverview, setRecommendationCapacity, refreshRecommendatio
 import { studioSearchSignals, importSearchSignals, searchTemplates } from '@aihot/backend/admin/studio-search-signals';
 import { listStudioSocial, deriveStudioSocial, saveStudioSocial, reviewStudioSocial, exportStudioSocial } from '@aihot/backend/admin/studio-social';
 import { adminHandler } from './admin-auth.ts';
-import { body, param, orNotFound } from './admin.ts';
+import { body, param, q, orNotFound } from './admin.ts';
+import { querySourceCatalog, promoteCatalogCandidate } from '@aihot/backend/studio/source-catalog';
 import { previewPitch,createPitch,listPitches,getPitch,revisePitch,savePitchChoices,confirmPitch,queuePitchDraft } from '@aihot/backend/studio/studio-pitch';
 import {upgradePitch,supplementPitchEvidence,choosePitchScope,queueFragmentRetry,savePitchFacts} from '@aihot/backend/studio/studio-pitch-v2';
 
@@ -63,5 +64,7 @@ export function registerAdminStudioPlanning(app: FastifyInstance) {
   app.get('/api/admin/studio/questions',adminHandler(async()=>studioQuestions()));
   app.post('/api/admin/studio/questions',adminHandler(async(req,_reply,admin)=>saveStudioQuestion(body(req),actorOf(admin))));
   app.post('/api/admin/studio/questions/import',adminHandler(async(req,_reply,admin)=>importStudioQuestions(body(req),actorOf(admin))));
+  app.get('/api/admin/sources/catalog',adminHandler(async(req)=>querySourceCatalog(q(req))));
+  app.post('/api/admin/sources/catalog/promote',adminHandler(async(req,reply,admin)=>orNotFound(req,reply,await promoteCatalogCandidate(body(req),actorOf(admin)))));
   app.get('/api/admin/studio/questions/example',adminHandler(async(_req,reply)=>reply.header('Content-Disposition','attachment; filename="question-map.example.json"').type('application/json').send(readFileSync(new URL('../../../../industry/question-map.example.json',import.meta.url),'utf8'))));
 }
