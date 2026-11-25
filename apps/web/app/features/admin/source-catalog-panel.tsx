@@ -13,18 +13,17 @@ import {
   PROCUREMENT_STAGES,
   VERIFICATION_STATUSES,
 } from "@aihot/contracts/source-catalog";
-import { copyText } from "../../lib/clipboard";
 import { useAdminAction } from "./action";
 import { num } from "./format";
 import { toast } from "./toast";
-import { Badge, Button, ButtonLink, Card, DataTable, Empty, Input, Select, Stat } from "./ui";
+import { Badge, Button, ButtonLink, Card, CopyActionButton, DataTable, Empty, Input, Select, Stat } from "./ui";
 
 const IDENTITY_LABEL: Record<string, { label: string; tone: "ok" | "warn" | "bad" | "muted" | "accent" | "info" }> = {
   BENCHMARK_ONLY: { label: "BENCHMARK_ONLY · 竞品对标", tone: "warn" },
   UPSTREAM_SUPPLIER_REF: { label: "UPSTREAM_SUPPLIER_REF · 上游参考", tone: "info" },
   EXTERNAL_AUTHORITY_REF: { label: "EXTERNAL_AUTHORITY_REF · 外部权威", tone: "accent" },
   SPEC_CATALOG_BOUND: { label: "SPEC_CATALOG_BOUND · 自有基线", tone: "ok" },
-  FIRST_PARTY_MEASURED: { label: "FIRST_PARTY_MEASURED", tone: "ok" },
+  FIRST_PARTY_MEASURED: { label: "FIRST_PARTY_MEASURED · 一手实测", tone: "ok" },
 };
 
 const VERIFICATION_LABEL: Record<string, { label: string; tone: "ok" | "warn" | "bad" | "muted" | "accent" | "info" }> = {
@@ -102,14 +101,8 @@ export function SourceCatalogPanel({ catalog }: { catalog: SourceCatalogResponse
     }
   };
 
-  const handleCopyLink = async (url: string, label: string) => {
-    try {
-      await copyText(url);
-      toast(`已复制链接：${label}`, "ok");
-    } catch {
-      toast("复制失败，请手动打开或复制原链接", "error");
-    }
-  };
+  const notifyCopiedLink = (label: string) => toast(`已复制链接：${label}`, "ok");
+  const notifyCopyFailed = () => toast("复制失败，请手动打开或复制原链接", "error");
 
   const hasActiveFilters = Boolean(
     catalog.filters.q ||
@@ -144,8 +137,8 @@ export function SourceCatalogPanel({ catalog }: { catalog: SourceCatalogResponse
         />
         <Stat
           label="运行与安全边界"
-          value="安全阀全关 · 仅只读线索"
-          hint="0 次外联请求 · 24 条采集配置不受影响"
+          value="仅本地只读 · 零外联"
+          hint="安全阀保持关闭 · 不影响现有 24 条采集配置"
           tone="ok"
         />
       </div>
@@ -175,11 +168,12 @@ export function SourceCatalogPanel({ catalog }: { catalog: SourceCatalogResponse
               )}
             </Form>
 
-            <div className="flex flex-wrap items-center gap-1.5 rounded-control bg-bg-sunk p-1 ring-1 ring-line">
+            <div className="flex flex-wrap items-center gap-1.5 rounded-control bg-bg-sunk p-1 ring-1 ring-line" role="group" aria-label="信源库子视图切换">
               <button
                 type="button"
+                aria-pressed={activeSubTab === "tenders"}
                 onClick={() => updateParam("tab", "tenders")}
-                className={`rounded-mark px-3 py-1.5 text-[12.5px] font-medium transition-colors ${
+                className={`num touch-manipulation rounded-mark px-3 py-1.5 text-[12.5px] font-medium transition-[color,background-color,box-shadow,transform] duration-[var(--dur-micro)] ease-[var(--ease-press)] active:scale-[0.985] motion-reduce:active:scale-100 ${
                   activeSubTab === "tenders"
                     ? "bg-surface text-ink shadow-xs ring-1 ring-line"
                     : "text-ink-3 hover:text-ink"
@@ -189,8 +183,9 @@ export function SourceCatalogPanel({ catalog }: { catalog: SourceCatalogResponse
               </button>
               <button
                 type="button"
+                aria-pressed={activeSubTab === "sites"}
                 onClick={() => updateParam("tab", "sites")}
-                className={`rounded-mark px-3 py-1.5 text-[12.5px] font-medium transition-colors ${
+                className={`num touch-manipulation rounded-mark px-3 py-1.5 text-[12.5px] font-medium transition-[color,background-color,box-shadow,transform] duration-[var(--dur-micro)] ease-[var(--ease-press)] active:scale-[0.985] motion-reduce:active:scale-100 ${
                   activeSubTab === "sites"
                     ? "bg-surface text-ink shadow-xs ring-1 ring-line"
                     : "text-ink-3 hover:text-ink"
@@ -207,8 +202,9 @@ export function SourceCatalogPanel({ catalog }: { catalog: SourceCatalogResponse
               <span className="text-[12px] text-ink-3">客户栏目：</span>
               <button
                 type="button"
+                aria-pressed={currentColumn === ""}
                 onClick={() => updateParam("customerColumn", "")}
-                className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-[12px] transition-colors ${
+                className={`inline-flex touch-manipulation items-center gap-1 rounded-full px-3 py-1 text-[12px] transition-[color,background-color,transform] duration-[var(--dur-micro)] ease-[var(--ease-press)] active:scale-[0.985] motion-reduce:active:scale-100 ${
                   currentColumn === ""
                     ? "bg-ink text-bg"
                     : "bg-surface text-ink-2 ring-1 ring-line hover:bg-bg-sunk"
@@ -222,8 +218,9 @@ export function SourceCatalogPanel({ catalog }: { catalog: SourceCatalogResponse
                   <button
                     key={col}
                     type="button"
+                    aria-pressed={active}
                     onClick={() => updateParam("customerColumn", active ? "" : col)}
-                    className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[12px] transition-colors ${
+                    className={`inline-flex touch-manipulation items-center gap-1.5 rounded-full px-3 py-1 text-[12px] transition-[color,background-color,transform] duration-[var(--dur-micro)] ease-[var(--ease-press)] active:scale-[0.985] motion-reduce:active:scale-100 ${
                       active
                         ? "bg-ink text-bg"
                         : "bg-surface text-ink-2 ring-1 ring-line hover:bg-bg-sunk"
@@ -248,8 +245,9 @@ export function SourceCatalogPanel({ catalog }: { catalog: SourceCatalogResponse
                   <button
                     key={opt.value || "all"}
                     type="button"
+                    aria-pressed={active}
                     onClick={() => updateParam("region", opt.value)}
-                    className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[12px] transition-colors ${
+                    className={`inline-flex touch-manipulation items-center gap-1.5 rounded-full px-3 py-1 text-[12px] transition-[color,background-color,transform] duration-[var(--dur-micro)] ease-[var(--ease-press)] active:scale-[0.985] motion-reduce:active:scale-100 ${
                       active
                         ? "bg-ink text-bg"
                         : "bg-surface text-ink-2 ring-1 ring-line hover:bg-bg-sunk"
@@ -316,7 +314,7 @@ export function SourceCatalogPanel({ catalog }: { catalog: SourceCatalogResponse
       <Card
         title="欧美真实招标样例（助客投标线索）"
         right={
-          <span>
+          <span className="num">
             匹配 {catalog.procurementExamples.length} / {catalog.summary.totalProcurementExamples} 条 · 保留原始时区与公告阶段语义
           </span>
         }
@@ -333,7 +331,8 @@ export function SourceCatalogPanel({ catalog }: { catalog: SourceCatalogResponse
                 pending={isPending(`promote:procurement_example:${ex.key}`)}
                 planningLink={planningLink}
                 onPromote={() => void handlePromote("procurement_example", ex.key, ex.key)}
-                onCopy={() => void handleCopyLink(ex.sourceUrl, ex.title)}
+                onCopied={() => notifyCopiedLink(ex.title)}
+                onCopyError={notifyCopyFailed}
               />
             ))}
           </div>
@@ -341,16 +340,17 @@ export function SourceCatalogPanel({ catalog }: { catalog: SourceCatalogResponse
       </Card>
 
       {/* Conditional Main Table/Cards Section */}
-      {activeSubTab === "tenders" ? (
-        <Card
-          title="欧美招投标门户与商业情报信源（29 条）"
-          right={
-            <span>
-              当前显示 {catalog.businessSources.length} / {catalog.summary.totalBusinessSources} 条 · 全部锁为 EXTERNAL_AUTHORITY_REF
-            </span>
-          }
-          pad={false}
-        >
+      <div key={activeSubTab} className="studio-view-enter">
+        {activeSubTab === "tenders" ? (
+          <Card
+            title="欧美招投标门户与商业情报信源（29 条）"
+            right={
+              <span className="num">
+                当前显示 {catalog.businessSources.length} / {catalog.summary.totalBusinessSources} 条 · 均标为外部权威出处（EXTERNAL_AUTHORITY_REF）
+              </span>
+            }
+            pad={false}
+          >
           <DataTable
             rows={catalog.businessSources}
             rowKey={(b) => b.key}
@@ -453,13 +453,13 @@ export function SourceCatalogPanel({ catalog }: { catalog: SourceCatalogResponse
                         >
                           原入口 ↗
                         </a>
-                        <button
-                          type="button"
-                          onClick={() => void handleCopyLink(b.entryUrl, b.name)}
-                          className="text-ink-3 hover:text-ink"
-                        >
-                          复制链接
-                        </button>
+                        <CopyActionButton
+                          variant="inline"
+                          text={b.entryUrl}
+                          label="复制链接"
+                          onCopied={() => notifyCopiedLink(b.name)}
+                          onError={notifyCopyFailed}
+                        />
                       </div>
                     </div>
                   );
@@ -472,8 +472,8 @@ export function SourceCatalogPanel({ catalog }: { catalog: SourceCatalogResponse
         <Card
           title="全量行业信源网站目录（92 站点）"
           right={
-            <span>
-              当前显示 {catalog.websites.length} / {catalog.summary.totalWebsites} 站点 · 竞品锁 BENCHMARK_ONLY · 上游带 BOM Guard
+            <span className="num">
+              当前显示 {catalog.websites.length} / {catalog.summary.totalWebsites} 站点 · 竞品仅作对标参考（BENCHMARK_ONLY）· 上游物料禁越权声明（BOM Guard）
             </span>
           }
           pad={false}
@@ -499,13 +499,13 @@ export function SourceCatalogPanel({ catalog }: { catalog: SourceCatalogResponse
                       >
                         打开原入口 ↗
                       </a>
-                      <button
-                        type="button"
-                        onClick={() => void handleCopyLink(w.entryUrl ?? w.homeUrl, w.name)}
-                        className="text-ink-3 hover:text-ink"
-                      >
-                        复制链接
-                      </button>
+                      <CopyActionButton
+                        variant="inline"
+                        text={w.entryUrl ?? w.homeUrl}
+                        label="复制链接"
+                        onCopied={() => notifyCopiedLink(w.name)}
+                        onError={notifyCopyFailed}
+                      />
                       {w.crawlLinked && <Badge tone="muted">已在 24 入口中配置</Badge>}
                     </div>
                   </div>
@@ -541,7 +541,7 @@ export function SourceCatalogPanel({ catalog }: { catalog: SourceCatalogResponse
                       </div>
                       {w.bomGuard && (
                         <div className="font-mono text-[11px] text-amber">
-                          BOM Guard: {w.bomGuard}
+                          物料边界（BOM Guard）：{w.bomGuard}
                         </div>
                       )}
                       <p className="text-[11.5px] text-ink-4">
@@ -592,6 +592,7 @@ export function SourceCatalogPanel({ catalog }: { catalog: SourceCatalogResponse
           />
         </Card>
       )}
+      </div>
     </div>
   );
 }
@@ -602,14 +603,16 @@ function ProcurementExampleCard({
   pending,
   planningLink,
   onPromote,
-  onCopy,
+  onCopied,
+  onCopyError,
 }: {
   example: ProcurementExample;
   promoted?: PromoteCatalogResponse;
   pending: boolean;
   planningLink: (id: string) => string;
   onPromote: () => void;
-  onCopy: () => void;
+  onCopied: () => void;
+  onCopyError: () => void;
 }) {
   const ver = VERIFICATION_LABEL[example.verificationStatus] ?? { label: example.verificationStatus, tone: "muted" as const };
   return (
@@ -708,19 +711,20 @@ function ProcurementExampleCard({
               附件入口 ↗
             </a>
           )}
-          <button
-            type="button"
-            onClick={onCopy}
-            className="text-ink-3 hover:text-ink"
-          >
-            复制原链接
-          </button>
+          <CopyActionButton
+            variant="inline"
+            text={example.sourceUrl}
+            label="复制原链接"
+            onCopied={onCopied}
+            onError={onCopyError}
+            className="text-[12.5px]"
+          />
         </div>
 
         <div>
           {promoted ? (
             <ButtonLink to={planningLink(promoted.id)} size="sm" tone="primary">
-              已建本地候选（question_id=null）→
+              已建本地候选 · 查看 →
             </ButtonLink>
           ) : (
             <Button

@@ -201,7 +201,7 @@ test('both review actions preserve the legacy payload and send a selected timing
   } finally { await browser?.close(); await web.stop(); }
 });
 
-test('the saved manuscript has readable ink on white when the OS uses dark colors', async () => {
+test('the saved manuscript keeps high contrast in OS dark mode and switches to dark ink on white in Light theme', async () => {
   const web = await startWebServer(reviewFixture().api); let browser;
   try {
     browser = await chromium.launch();
@@ -209,19 +209,34 @@ test('the saved manuscript has readable ink on white when the OS uses dark color
     await visit(page, web.origin + '/admin/studio/drafts/review-fixture');
     const manuscript = page.locator('.draft-manuscript-body');
     await expect(manuscript).toBeVisible();
-    const colors = await manuscript.evaluate(node => {
+    const readColors = () => manuscript.evaluate(node => {
       for (let surface: Element | null = node; surface; surface = surface.parentElement) {
         const paper = getComputedStyle(surface).backgroundColor;
         if (paper !== 'rgba(0, 0, 0, 0)') return { ink: getComputedStyle(node).color, paper };
       }
       throw Error('The manuscript has no painted background');
     });
-    assert.deepEqual(colors, { ink: 'rgb(31, 41, 55)', paper: 'rgb(255, 255, 255)' });
-    const luminance = (rgb: string) => rgb.match(/\d+/g)!.reduce((sum, channel, index) => {
+    const luminance = (rgb: string) => rgb.match(/\d+/g)!.slice(0, 3).reduce((sum, channel, index) => {
       const s = Number(channel) / 255;
       return sum + [0.2126, 0.7152, 0.0722][index]! * (s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4);
     }, 0);
-    assert.ok((luminance(colors.paper) + 0.05) / (luminance(colors.ink) + 0.05) >= 10);
+    const contrast = (a: string, b: string) => {
+      const la = luminance(a), lb = luminance(b);
+      return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+    };
+
+    // 1. OS dark mode follows global dark parity: dark surface + light ink with >= 10:1 contrast
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    const darkColors = await readColors();
+    assert.ok(luminance(darkColors.ink) > luminance(darkColors.paper), `expected light ink on dark surface, got ${JSON.stringify(darkColors)}`);
+    assert.ok(contrast(darkColors.ink, darkColors.paper) >= 10, `dark manuscript contrast too low: ${contrast(darkColors.ink, darkColors.paper)}`);
+
+    // 2. Explicitly selecting Light theme yields crisp white paper + dark ink with >= 10:1 contrast
+    await page.locator('.studio-header-tools').getByRole('radio', { name: '浅色' }).click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+    const lightColors = await readColors();
+    assert.deepEqual(lightColors, { ink: 'rgb(31, 41, 55)', paper: 'rgb(255, 255, 255)' });
+    assert.ok(contrast(lightColors.ink, lightColors.paper) >= 10, `light manuscript contrast too low: ${contrast(lightColors.ink, lightColors.paper)}`);
   } finally { await browser?.close(); await web.stop(); }
 });
 

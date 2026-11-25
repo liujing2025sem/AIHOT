@@ -2,10 +2,11 @@
 // reason dialog (manual changes always carry a reason for the audit log).
 import { cloneElement, createContext, isValidElement, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
-import { LoaderCircle } from "lucide-react";
+import { Check, Copy, LoaderCircle } from "lucide-react";
 import { Button as LibraryButton } from "../../components/ui/primitives/button";
 import { Input as LibraryInput, Textarea as LibraryTextarea, fieldClasses } from "../../components/ui/primitives/input";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from "../../components/ui/primitives/dialog";
+import { copyText } from "../../lib/clipboard";
 import { ago, bj } from "./format";
 
 export function AdminPage({ title, subtitle, actions, children }: { title: ReactNode; subtitle?: ReactNode; actions?: ReactNode; children: ReactNode }) {
@@ -48,7 +49,7 @@ export function Stat({ label, value, hint, tone }: { label: ReactNode; value: Re
     <div className="rounded-panel bg-surface px-4 py-3.5 ring-1 ring-line">
       <div className="text-[12.5px] text-ink-3">{label}</div>
       <div className={`num mt-1 text-[22px] font-semibold tracking-tight ${color}`}>{value}</div>
-      {hint && <div className="mt-0.5 text-[12px] text-ink-4">{hint}</div>}
+      {hint && <div className="num mt-0.5 text-[12px] text-ink-4">{hint}</div>}
     </div>
   );
 }
@@ -163,13 +164,138 @@ export function Button({
       {...rest}
       disabled={rest.disabled || busy}
       aria-busy={busy || undefined}
+      data-busy={busy ? "true" : undefined}
       variant={buttonVariant[tone]}
       size={size === "sm" ? "sm" : "default"}
+      className={`relative ${className}`.trim()}
+    >
+      <span className={`inline-flex items-center justify-center gap-2 transition-opacity duration-[var(--dur-micro)] ease-[var(--ease-press)] ${busy ? "opacity-0" : "opacity-100"}`}>
+        {children}
+      </span>
+      {busy && (
+        <span className="anim-fade-in pointer-events-none absolute inset-0 inline-flex items-center justify-center" aria-hidden="true">
+          <LoaderCircle className="size-4 animate-spin" />
+        </span>
+      )}
+    </LibraryButton>
+  );
+}
+
+/**
+ * Reusable clipboard copy action with crisp Copy -> Check ✓ icon/label morph (1500ms hold,
+ * cleanly interruptible on rapid re-click, zero horizontal layout shift).
+ */
+export function CopyActionButton({
+  text,
+  label,
+  copiedLabel = "已复制 ✓",
+  tone = "secondary",
+  size = "sm",
+  variant = "button",
+  holdMs = 1500,
+  disabled,
+  className = "",
+  onCopied,
+  onError,
+}: {
+  text: string;
+  label: string;
+  copiedLabel?: string;
+  tone?: ButtonTone;
+  size?: "sm" | "md";
+  variant?: "button" | "inline";
+  holdMs?: number;
+  disabled?: boolean;
+  className?: string;
+  onCopied?: () => void;
+  onError?: () => void;
+}) {
+  const [copyState, setCopyState] = useState<"idle" | "copied" | "error">("idle");
+  const [tick, setTick] = useState(0);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const seqRef = useRef(0);
+
+  useEffect(() => () => {
+    if (timerRef.current) clearTimeout(timerRef.current);
+  }, []);
+
+  const isDisabled = disabled || !text;
+  const copied = copyState === "copied";
+  const checkColor = variant === "button" && (tone === "primary" || tone === "danger") ? "" : "text-ok-ink";
+
+  async function handleClick() {
+    if (isDisabled) return;
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    const seq = ++seqRef.current;
+    try {
+      await copyText(text);
+      if (seq !== seqRef.current) return;
+      setCopyState("copied");
+      setTick((value) => value + 1);
+      onCopied?.();
+      timerRef.current = setTimeout(() => {
+        if (seq === seqRef.current) setCopyState("idle");
+        timerRef.current = null;
+      }, holdMs);
+    } catch {
+      if (seq !== seqRef.current) return;
+      setCopyState("error");
+      onError?.();
+    }
+  }
+
+  const content = (
+    <span className={`inline-grid items-center ${variant === "inline" ? "min-w-[5.25em] justify-items-start" : ""}`}>
+      <span
+        className={`col-start-1 row-start-1 inline-flex items-center gap-1.5 ${variant === "button" ? "justify-center" : ""} ${copied ? "invisible" : ""}`}
+        aria-hidden={copied || undefined}
+      >
+        <Copy className="size-3.5 shrink-0" aria-hidden="true" />
+        <span>{label}</span>
+      </span>
+      {copied && (
+        <span
+          key={tick}
+          className={`anim-swap-in col-start-1 row-start-1 inline-flex items-center gap-1.5 ${variant === "button" ? "justify-center" : ""} ${checkColor}`}
+        >
+          <Check className="size-3.5 shrink-0" aria-hidden="true" />
+          <span>{copiedLabel}</span>
+        </span>
+      )}
+    </span>
+  );
+
+  if (variant === "inline") {
+    return (
+      <button
+        type="button"
+        disabled={isDisabled}
+        aria-label={label}
+        data-copy-state={copyState}
+        onClick={() => void handleClick()}
+        className={`inline-flex touch-manipulation items-center rounded-mark text-[12px] transition-[color,transform] duration-[var(--dur-micro)] ease-[var(--ease-press)] active:scale-[0.985] disabled:cursor-not-allowed disabled:opacity-50 motion-reduce:active:scale-100 ${copied ? "text-ok-ink" : "text-ink-3 hover:text-ink"} ${className}`.trim()}
+      >
+        {content}
+      </button>
+    );
+  }
+
+  return (
+    <Button
+      type="button"
+      tone={tone}
+      size={size}
+      disabled={isDisabled}
+      aria-label={label}
+      data-copy-state={copyState}
+      onClick={() => void handleClick()}
       className={className}
     >
-      {busy && <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />}
-      {children}
-    </LibraryButton>
+      {content}
+    </Button>
   );
 }
 
@@ -231,7 +357,7 @@ export function FilterChips({ param, options }: { param: string; options: Array<
             key={o.value || "all"}
             to={`?${next}`}
             preventScrollReset
-            className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[12.5px] transition-colors ${active ? "bg-ink text-bg" : "bg-surface text-ink-2 ring-1 ring-line hover:bg-bg-sunk"}`}
+            className={`inline-flex touch-manipulation items-center gap-1.5 rounded-full px-3 py-1 text-[12.5px] transition-[color,background-color,transform] duration-[var(--dur-micro)] ease-[var(--ease-press)] active:scale-[0.985] motion-reduce:active:scale-100 ${active ? "bg-ink text-bg" : "bg-surface text-ink-2 ring-1 ring-line hover:bg-bg-sunk"}`}
           >
             {o.label}
             {o.count !== undefined && <span className={`num text-[11.5px] ${active ? "text-bg/70" : "text-ink-4"}`}>{o.count}</span>}

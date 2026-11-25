@@ -5,10 +5,9 @@ import {
   type KnowledgeCard, type KnowledgeEvidence, type KnowledgeLink, type PersonaJudgment, type GeoPersona, type SeoGeoBoardResponse,
 } from '@aihot/contracts/studio-seo-geo';
 import { useOperatorMode } from './operator-mode';
-import { copyText } from '../../lib/clipboard';
 import type { useAdminAction } from './action';
 import { bj } from './format';
-import { Badge, Button, Card, Input, Select, Textarea } from './ui';
+import { Badge, Button, Card, CopyActionButton, Input, Select, Textarea } from './ui';
 
 type Props = { board: Pick<SeoGeoBoardResponse, 'geoPersonas' | 'geoPersonasCustomized' | 'draftOptions' | 'selectedDraftPersonaInput' | 'personaJudgments'>; command: ReturnType<typeof useAdminAction> };
 type Draft = NonNullable<SeoGeoBoardResponse['selectedDraftPersonaInput']>;
@@ -54,10 +53,6 @@ function ManualKnowledgeCard({ card }: { card: KnowledgeCard }) {
   const [body, setBody] = useState(card.body);
   const [feedback, setFeedback] = useState('');
   const replacement = card.kind === 'replacement';
-  async function copy() {
-    try { await copyText(body); setFeedback('已复制当前正文'); }
-    catch { setFeedback('复制失败，请选中正文手动复制。'); }
-  }
   return <section aria-label={card.title} className="space-y-3 border-t border-line pt-3">
     <h3 className="text-sm font-semibold">{card.title}</h3><p>{card.topic} · {card.id}</p>
     {replacement && <dl className="space-y-1">
@@ -67,11 +62,18 @@ function ManualKnowledgeCard({ card }: { card: KnowledgeCard }) {
       <dt className="font-medium">原句</dt><dd className="whitespace-pre-wrap">{card.originalText || '未提供'}</dd>
       <dt className="font-medium">替换原因</dt><dd>{card.reason || '未注明'}</dd>
     </dl>}
-    {card.copyIssue ? <p role="status" className="text-amber-ink">{card.copyIssue}</p> : <>
+    {card.copyIssue ? <p role="status" className="studio-status-enter text-amber-ink">{card.copyIssue}</p> : <>
       <label className="block">{replacement ? '英文替换段落（人工采用）' : '首次询盘回复正文'}
         <Textarea rows={6} value={body} onChange={e => { setBody(e.target.value); setFeedback(''); }}/></label>
-      <div className="flex flex-wrap items-center gap-2"><Button type="button" size="sm" disabled={!body.trim()} onClick={copy}>
-        {replacement ? '复制替换段落' : '复制回复正文'}</Button><span role="status">{feedback}</span></div>
+      <div className="flex flex-wrap items-center gap-2">
+        <CopyActionButton
+          text={body.trim() ? body : ''}
+          label={replacement ? '复制替换段落' : '复制回复正文'}
+          onCopied={() => setFeedback('已复制当前正文')}
+          onError={() => setFeedback('复制失败，请选中正文手动复制。')}
+        />
+        <span role="status" className={feedback ? 'studio-status-enter text-xs text-ok-ink' : 'text-xs'}>{feedback}</span>
+      </div>
     </>}
     <details className={detailsClass}><summary className="cursor-pointer">查看原依据（{card.references.length}{card.references.length < card.referenceCount && ' / ' + card.referenceCount}）</summary>
       <ul className="mt-2 space-y-2">{card.references.map(ref => <li key={JSON.stringify([ref.id, ref.evidence?.id])}>
@@ -126,7 +128,7 @@ function CommercialKnowledgeSearch() {
       <Button type="submit" size="sm">查询</Button>
     </form>
     {result === undefined ? <p role="status">正在读取本机资料包…</p> :
-      result === 'error' ? <p role="alert">读取失败，请检查后台登录后重新查询。</p> :
+      result === 'error' ? <p role="alert" className="studio-alert-enter text-hot">读取失败，请检查后台登录后重新查询。</p> :
       result.state !== 'ready' ? <p role="status">{result.state === 'missing'
         ? '本机尚未安装商业知识库资料包。' : '本机资料包不完整或格式有误，请核对后重新查询。'}</p> : <>
         <p>企业资料 {result.release} · 快照日期 {result.asOf}</p>
@@ -189,10 +191,6 @@ function DraftEvaluation({ persona, draft, judgment, command }: {
 }) {
   const [copyStatus, setCopyStatus] = useState('');
   const result = useMemo(() => evaluateBuyerPersonaPreflight({ persona, titleEn: draft.titleEn, bodyEn: draft.bodyEn }), [persona, draft]);
-  async function copy() {
-    try { await copyText(result.elicitationPrompt); setCopyStatus('已复制离线预审提示词'); }
-    catch { setCopyStatus('复制失败，请展开提示词手动复制。'); }
-  }
   async function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = new FormData(e.currentTarget);
@@ -204,14 +202,23 @@ function DraftEvaluation({ persona, draft, judgment, command }: {
   return <div className="persona-evaluation">
     <div className="min-w-0 break-words">
       <h3 className="mb-2 font-semibold">必答工况提及检查</h3>
-      <p>已提及 {result.coveredConditions.length} / {persona.mandatoryConditions.length} 项</p>
+      <p className="num">已提及 {result.coveredConditions.length} / {persona.mandatoryConditions.length} 项</p>
       <ul className="mt-2 space-y-2">{result.coveredConditions.map(c => <li key={c.id}><Badge tone="ok">已提及</Badge> {c.label}
         <blockquote className="text-ink-2" lang="en">{c.excerpt}</blockquote></li>)}
         {result.missingConditions.map(c => <li key={c.id}><Badge tone="warn">未提及</Badge> {c.label}</li>)}</ul>
       <Link className="my-3 inline-block text-accent-ink underline" to={'/admin/studio/drafts/' + encodeURIComponent(draft.draftId)}>打开审稿台补齐工况 →</Link>
     </div>
     <div className="min-w-0 break-words">
-      <Button onClick={copy}>复制离线预审提示词</Button> <span role="status">{copyStatus}</span>
+      <div className="flex flex-wrap items-center gap-2">
+        <CopyActionButton
+          size="md"
+          text={result.elicitationPrompt}
+          label="复制离线预审提示词"
+          onCopied={() => setCopyStatus('已复制离线预审提示词')}
+          onError={() => setCopyStatus('复制失败，请展开提示词手动复制。')}
+        />
+        <span role="status" className={copyStatus ? 'studio-status-enter text-xs text-ok-ink' : 'text-xs'}>{copyStatus}</span>
+      </div>
       {copyStatus.startsWith('复制失败') && <details><summary>查看提示词</summary><pre className="whitespace-pre-wrap">{result.elicitationPrompt}</pre></details>}
       {judgment && <div className="my-3 rounded-control bg-bg-sunk p-3">
         <h3 className="font-semibold">最近人工结论 · {judgment.rating} {ratings[judgment.rating - 1]}</h3>
@@ -236,7 +243,7 @@ export function BuyerPersonaPreflightCard({ board, command }: Props) {
   const draft = board.selectedDraftPersonaInput;
   return <Card title="买家画像预审" className="min-w-0 text-sm leading-6 [&>div:first-child]:flex-wrap">
     <div className="flex flex-wrap gap-2">{board.geoPersonas.map(p => <button key={p.id} type="button" aria-pressed={p.id === persona.id}
-      className={'rounded-full px-3 py-2 ' + (p.id === persona.id ? 'bg-ink text-bg' : 'bg-bg-sunk text-ink-2')} onClick={() => setPersonaId(p.id)}>{p.nameZh}</button>)}</div>
+      className={'touch-manipulation rounded-full px-3 py-2 transition-[color,background-color,transform] duration-[var(--dur-micro)] ease-[var(--ease-press)] active:scale-[0.985] motion-reduce:active:scale-100 ' + (p.id === persona.id ? 'bg-ink text-bg' : 'bg-bg-sunk text-ink-2 hover:bg-bg-muted')} onClick={() => setPersonaId(p.id)}>{p.nameZh}</button>)}</div>
     {board.draftOptions.length > 0 && <label className="my-3 block font-medium">预审英文稿<Select value={draft?.draftId ?? ''}
       onChange={e => navigate('?' + new URLSearchParams({view: 'preflight', draftId: e.target.value}), {preventScrollReset: true})}>
       {!draft && <option value="">请选择稿件</option>}

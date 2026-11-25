@@ -71,35 +71,36 @@ export default function Sources({ loaderData }: Route.ComponentProps) {
           role="tab"
           aria-selected={!isCatalog}
           preventScrollReset
-          className={`inline-flex items-center gap-2 rounded-control px-4 py-2 text-[13.5px] font-medium transition-colors ${
+          className={`inline-flex touch-manipulation items-center gap-2 rounded-control px-4 py-2 text-[13.5px] font-medium transition-[color,background-color,transform] duration-[var(--dur-micro)] ease-[var(--ease-press)] active:scale-[0.985] motion-reduce:active:scale-100 ${
             !isCatalog
               ? "bg-ink text-bg"
               : "bg-surface text-ink-2 ring-1 ring-line hover:bg-bg-sunk"
           }`}
         >
-          <span>采集配置（{num(totals.total || 24)} 入口）</span>
+          <span className="num">采集配置（{num(totals.total || 24)} 入口）</span>
         </Link>
         <Link
           to="/admin/sources?view=catalog"
           role="tab"
           aria-selected={isCatalog}
           preventScrollReset
-          className={`inline-flex items-center gap-2 rounded-control px-4 py-2 text-[13.5px] font-medium transition-colors ${
+          className={`inline-flex touch-manipulation items-center gap-2 rounded-control px-4 py-2 text-[13.5px] font-medium transition-[color,background-color,transform] duration-[var(--dur-micro)] ease-[var(--ease-press)] active:scale-[0.985] motion-reduce:active:scale-100 ${
             isCatalog
               ? "bg-ink text-bg"
               : "bg-surface text-ink-2 ring-1 ring-line hover:bg-bg-sunk"
           }`}
         >
-          <span>行业信源库与欧美招投标（{num(catalog.summary.totalWebsites)} 站点）</span>
+          <span className="num">行业信源库与欧美招投标（{num(catalog.summary.totalWebsites)} 站点）</span>
           <span className={`num rounded-full px-2 py-0.5 text-[11px] ${isCatalog ? "bg-bg/15 text-bg" : "bg-bg-sunk text-ink-3"}`}>
             {catalog.summary.totalProcurementExamples} 真招标
           </span>
         </Link>
       </div>
 
-      {isCatalog ? (
-        <SourceCatalogPanel catalog={catalog} />
-      ) : (
+      <div key={view} className="studio-view-enter">
+        {isCatalog ? (
+          <SourceCatalogPanel catalog={catalog} />
+        ) : (
         <>
           <div className="mb-5 grid grid-cols-2 gap-3 md:grid-cols-4">
             <Stat label="全部" value={num(totals.total)} />
@@ -184,7 +185,8 @@ export default function Sources({ loaderData }: Route.ComponentProps) {
           </Card>
           <Pager page={page} hasMore={rows.length === 100} />
         </>
-      )}
+        )}
+      </div>
     </AdminPage>
   );
 }

@@ -226,7 +226,7 @@ export function GeoOutcomesPanel({ panel, draftOptions, command }: Props) {
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat label="已登记官网文章" value={`${summary.registeredCount} 篇`} hint="chipshow.com / .eu / ledusa" />
+        <Stat label="已登记官网文章" value={`${summary.registeredCount} 篇`} hint="覆盖主站、欧站与美站" />
         <Stat
           label="稿件升版待同步"
           value={`${summary.versionDriftCount} 篇`}
@@ -245,8 +245,8 @@ export function GeoOutcomesPanel({ panel, draftOptions, command }: Props) {
         />
       </div>
 
-      <section aria-label="CRM 赢单对照参考" className="rounded-panel border border-line bg-surface-2 px-4 py-3 text-xs leading-6 text-ink-2">
-        <strong className="text-ink">营收转化对照基准（{crmBaseline.evidenceIdentity} · 截至 {crmBaseline.asOf}）：</strong>
+      <section aria-label="CRM 赢单对照参考" className="num rounded-panel border border-line bg-surface-2 px-4 py-3 text-xs leading-6 text-ink-2">
+        <strong className="text-ink">历史赢单对照参考（{crmBaseline.evidenceIdentity} · 截至 {crmBaseline.asOf}）：</strong>
         {crmBaseline.wonDealsTotal.toLocaleString()} 赢单中 {crmBaseline.smbSweetSpotSharePct}% 为 &le;{crmBaseline.smbSweetSpotMaxSqm}㎡ 中小工程，
         {crmBaseline.cadAndSizingShareOfSupportedWonPct}% 经由 CAD 排布/选型支持促成，{crmBaseline.localStockSharePct}% 调拨美/荷本地仓现货。
       </section>
@@ -264,7 +264,7 @@ export function GeoOutcomesPanel({ panel, draftOptions, command }: Props) {
             </Select>
           </Field>
           <div className="grid grid-cols-2 gap-3">
-            <Field label="发布正文版本 (vN)">
+            <Field label="已发布正文版本号">
               <Input
                 aria-label="发布正文版本"
                 type="number"
@@ -304,7 +304,7 @@ export function GeoOutcomesPanel({ panel, draftOptions, command }: Props) {
               ))}
             </Select>
           </Field>
-          <Field label="40 位 WhatsApp / CAD 追踪短码（选填）">
+          <Field label="WhatsApp / CAD 追踪短码（选填）">
             <Input
               aria-label="WhatsApp / CAD 追踪短码"
               maxLength={64}
@@ -320,7 +320,7 @@ export function GeoOutcomesPanel({ panel, draftOptions, command }: Props) {
               checked={cadHookEnabled}
               onChange={e => setCadHookEnabled(e.target.checked)}
             />
-            页面已植入英文 CAD 排布与钢构荷载转化钩子
+            页面已放好英文 CAD 排布与荷载咨询入口
           </label>
           <details open={expert} className="operator-disclosure rounded-control bg-bg-sunk px-3 py-2 text-xs sm:col-span-2">
             <summary className="cursor-pointer font-medium">关联现货系列与 GEO 主题编号（选填）</summary>
@@ -358,10 +358,10 @@ export function GeoOutcomesPanel({ panel, draftOptions, command }: Props) {
         </form>
       </Card>
 
-      <Card title={`已登记发布页与 AI 引用回流（${outcomes.length}）`}>
+      <Card title={<span className="num">已登记发布页与 AI 引用回流（{outcomes.length}）</span>}>
         {!outcomes.length ? (
           <p className="py-4 text-sm leading-6 text-ink-3">
-            尚未登记已发布官网文章。官网上线后在上方粘贴 Chipshow 站点链接与正文版本号，系统会自动监测版本升版漂移，并支持逐平台记录真实 AI 引用与有效询盘（未回流一律如实显示，绝不伪造）。
+            还没有已登记的官网上线文章。文章发布到官网后，在上方粘贴页面链接与对应正文版本，系统会自动提醒后续升版同步，并记录各 AI 平台引用与真实询盘（未回流如实标注，绝不虚构）。
           </p>
         ) : (
           <div className="space-y-4">
@@ -373,13 +373,13 @@ export function GeoOutcomesPanel({ panel, draftOptions, command }: Props) {
                       <h3 className="break-words text-sm font-semibold text-ink">
                         {item.draftTitleZh || item.draftTitleEn || item.draftId}
                       </h3>
-                      <Badge tone="info">已发布 v{item.draftVersion}</Badge>
+                      <Badge tone="info"><span className="num">已发布 v{item.draftVersion}</span></Badge>
                       {item.needsRepublishSync && (
                         <Badge tone="warn">
                           <AlertTriangle className="size-3.5" aria-hidden="true" />稿件已升版待同步
                         </Badge>
                       )}
-                      {item.cadHookEnabled && <Badge tone="ok">CAD 钩子已开</Badge>}
+                      {item.cadHookEnabled && <Badge tone="ok">已含 CAD 转化入口</Badge>}
                     </div>
                     <a
                       href={item.publishedUrl}
@@ -389,7 +389,7 @@ export function GeoOutcomesPanel({ panel, draftOptions, command }: Props) {
                     >
                       {item.publishedUrl}<ExternalLink className="size-3 shrink-0" aria-hidden="true" />
                     </a>
-                    <p className="mt-1 text-xs text-ink-3">
+                    <p className="num mt-1 text-xs text-ink-3">
                       {SITE_LABELS[item.site]} · 发布日期 {item.publishedAt}
                       {item.whatsappShortcode ? ` · 短码 ${item.whatsappShortcode}` : ''}
                       {item.targetGeoTopicId ? ` · ${item.targetGeoTopicId}` : ''}
@@ -397,13 +397,13 @@ export function GeoOutcomesPanel({ panel, draftOptions, command }: Props) {
                   </div>
                   <div className="text-right">
                     <Badge tone={item.qualifiedInquiriesCount === null ? 'muted' : 'ok'}>
-                      有效询盘：{item.qualifiedInquiriesCount === null ? '未回流' : `${item.qualifiedInquiriesCount} 条`}
+                      <span className="num">有效询盘：{item.qualifiedInquiriesCount === null ? '未回流' : `${item.qualifiedInquiriesCount} 条`}</span>
                     </Badge>
                   </div>
                 </div>
 
                 {item.needsRepublishSync && (
-                  <p role="status" className="mt-3 rounded-control border border-amber/30 bg-amber-soft px-3 py-2 text-xs leading-6 text-amber-ink">
+                  <p role="status" className="studio-status-enter num mt-3 rounded-control border border-amber/30 bg-amber-soft px-3 py-2 text-xs leading-6 text-amber-ink">
                     当前官网版本（v{item.draftVersion}）落后于最新已批准正文（v{item.latestApprovedDraftVersion}），请下载新版交付包同步更新官网页面。
                     <Link
                       to={`/admin/studio/drafts/${encodeURIComponent(item.draftId)}?stage=delivery`}

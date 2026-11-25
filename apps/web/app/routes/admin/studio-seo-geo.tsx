@@ -14,9 +14,8 @@ import { GeoConversionKitCard } from '../../features/admin/geo-conversion-kit-ca
 import { GeoOutcomesPanel } from '../../features/admin/geo-outcomes-panel';
 import type { Route } from './+types/studio-seo-geo';
 import { adminGet } from '../../lib/admin.server';
-import { copyText } from '../../lib/clipboard';
 import { useAdminAction } from '../../features/admin/action';
-import { AdminPage, Badge, Button, ButtonLink, Card, DataTable, Time } from '../../features/admin/ui';
+import { AdminPage, Badge, Button, ButtonLink, Card, CopyActionButton, DataTable, Time } from '../../features/admin/ui';
 
 const endpoint = '/api/admin/studio/seo-geo', imports = '/api/admin/studio/search-signals';
 const planning = '/admin/studio/planning';
@@ -106,7 +105,7 @@ function Connectors({data, command}: {data: Extract<PageData, {view: 'ops'}>; co
       <p className="mb-1 text-sm">{c.label}</p><Badge tone={c.state === 'pending_auth' ? 'warn' : 'info'}><span className="text-ink">{c.badgeText}</span></Badge>
       {(c.id === 'gsc_api' || c.id === 'semrush_csv') && <p className="mt-1 text-xs text-ink-3">CSV 已导入 {c.importedBatches} 批 · {c.importedRows} 条</p>}
     </div>)}</div>
-    {counts && <p role="status" className="mt-3 text-sm text-ok-ink">基线载入完成 · 新增询盘 {counts.inquiry}、GSC {counts.gsc}、Semrush {counts.semrush}、问题 {counts.questions}、选题卡 {counts.recommendations} · 复用 {counts.reused} 条</p>}
+    {counts && <p role="status" className="studio-status-enter num mt-3 text-sm text-ok-ink">基线载入完成 · 新增询盘 {counts.inquiry}、GSC {counts.gsc}、Semrush {counts.semrush}、问题 {counts.questions}、选题卡 {counts.recommendations} · 复用 {counts.reused} 条</p>}
   </section>;
 }
 
@@ -166,14 +165,14 @@ function PageCell({row, gap}: {row: SignalRow; gap?: boolean}) {
   return <><p>{label}</p><a href={row.page} rel="noreferrer" target="_blank" className={'mt-1 block break-all text-xs '+linkStyle}>{row.page}</a></>;
 }
 function Filter({active, children, onClick}: {active: boolean; children: ReactNode; onClick: () => void}) {
-  return <button type="button" aria-pressed={active} onClick={onClick} className={'rounded-full px-3 py-1.5 text-xs font-medium '+(active ? 'bg-ink text-bg' : 'bg-bg-sunk text-ink-2')}>{children}</button>;
+  return <button type="button" aria-pressed={active} onClick={onClick} className={'touch-manipulation rounded-full px-3 py-1.5 text-xs font-medium transition-transform duration-[var(--dur-micro)] ease-[var(--ease-press)] active:scale-[0.985] motion-reduce:active:scale-100 '+(active ? 'bg-ink text-bg' : 'bg-bg-sunk text-ink-2 hover:bg-bg-muted')}>{children}</button>;
 }
 const opportunityLabels = {striking_distance:'冲刺进前3机会', low_ctr:'高展示低点击', defend_top3:'守住前3', deep_rank:'跟踪排名'};
 function GscPanel({panel, command, laneNames}: {panel: SeoGeoBoardResponse['gscPanel']; command: Command; laneNames: Record<string,string>}) {
   const [filter, setFilter] = useState('全部');
   const rows = panel.rows.filter(r => filter === '全部' || (filter === '高展示低点击' ? r.lowCtrHighImpression : r.opportunityKind === 'striking_distance'));
   return <Card title="GSC 实测冲刺词" right={<Badge tone="ok"><span className="text-ok-ink">GSC 实测查询 · 独立口径</span></Badge>}>
-    <p className="text-sm leading-6">实测词条 {panel.totalRows} · 冲刺前3机会 (#4–#20) {panel.strikingDistanceCount} · 高展示低点击 {panel.lowCtrHighImpressionCount} · 最新数据期 {panel.latestPeriod ?? 'UNKNOWN'}</p>
+    <p className="num text-sm leading-6">实测词条 {panel.totalRows} · 冲刺前3机会 (#4–#20) {panel.strikingDistanceCount} · 高展示低点击 {panel.lowCtrHighImpressionCount} · 最新数据期 {panel.latestPeriod ?? 'UNKNOWN'}</p>
     <div className="my-3 flex flex-wrap gap-2">{['全部','冲刺前3 (#4–#20)','高展示低点击'].map(f =>
       <Filter key={f} active={f === filter} onClick={() => setFilter(f)}>{f}</Filter>)}</div>
     <DataTable<GscRow> mobileStack rows={rows} rowKey={r => r.id} empty={panel.totalRows === 0
@@ -195,11 +194,11 @@ function SemrushPanel({panel, command, laneNames}: {panel: SeoGeoBoardResponse['
   return <Card title="Semrush 四赛道竞争缺口" right={<Badge tone="warn"><span className="whitespace-normal text-amber-ink">Semrush 地区快照 · 估算</span></Badge>}>
     <div className="mb-3 flex flex-wrap items-center gap-3 text-sm">
       <Filter active={lane === null} onClick={() => setLane(null)}>全部赛道</Filter>
-      <p>快照词条 {panel.totalRows} · 竞争缺口 {panel.competitorGapCount} · 最新数据期 {panel.latestPeriod ?? 'UNKNOWN'}</p>
+      <p className="num">快照词条 {panel.totalRows} · 竞争缺口 {panel.competitorGapCount} · 最新数据期 {panel.latestPeriod ?? 'UNKNOWN'}</p>
     </div>
     <div className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{panel.lanes.map(l =>
       <button key={l.key} type="button" aria-pressed={lane === l.key} onClick={() => setLane(l.key === lane ? null : l.key)}
-        className={'flex flex-col gap-2 rounded-card border p-3 text-left '+(lane === l.key ? 'border-ink bg-ink text-bg' : 'border-line bg-surface text-ink')}>
+        className={'studio-interactive-card flex flex-col gap-2 rounded-card border p-3 text-left '+(lane === l.key ? 'border-ink bg-ink text-bg' : 'border-line bg-surface text-ink')}>
         <strong className="text-sm">{l.label}</strong>
         <span className="num text-xs">自有估算词 {l.ownSignalCount} · 竞品占优缺口 {l.competitorGapCount}<br/>问题地图 {l.totalQuestionCount} 题（空白缺口 {l.blankGapQuestionCount}）</span>
         <span className={'text-xs leading-5 '+(lane === l.key ? 'text-bg' : 'text-ink-3')}>{l.strategy}</span>
@@ -215,19 +214,33 @@ function SemrushPanel({panel, command, laneNames}: {panel: SeoGeoBoardResponse['
 }
 
 function Diagnostics({d}: {d: DraftAudit}) {
-  const [feedback, setFeedback] = useState('');
+  const [feedback, setFeedback] = useState<{ text: string; tone: 'ok' | 'error'; tick: number } | null>(null);
   const expert = useOperatorMode() === 'expert';
+  const jsonLdText = d.schemaCopyable ? JSON.stringify(d.jsonLd, null, 2) : '';
   return <div className="min-w-36 max-sm:min-w-0">
-    <p>{d.actionItems[0] ?? '五项预检均满分。'}</p>
-    <Button size="sm" disabled={!d.schemaCopyable} onClick={async () => {
-      try { await copyText(JSON.stringify(d.jsonLd, null, 2)); setFeedback('已复制本稿 JSON-LD ✓'); }
-      catch { setFeedback('复制失败，可展开并手动复制。'); }
-    }}>复制本稿 JSON-LD</Button> <span role="status" className="text-xs">{feedback}</span>
+    <p>{d.actionItems[0] ?? '五项结构检查均已通过。'}</p>
+    <div className="mt-1.5 flex flex-wrap items-center gap-2">
+      <CopyActionButton
+        text={jsonLdText}
+        label="复制本稿 JSON-LD"
+        onCopied={() => setFeedback(prev => ({ text: '已复制本稿 JSON-LD ✓', tone: 'ok', tick: (prev?.tick ?? 0) + 1 }))}
+        onError={() => setFeedback(prev => ({ text: '复制失败，可展开并手动复制。', tone: 'error', tick: (prev?.tick ?? 0) + 1 }))}
+      />
+      {feedback && (
+        <span
+          key={feedback.tick}
+          role={feedback.tone === 'error' ? 'alert' : 'status'}
+          className={`${feedback.tone === 'error' ? 'studio-alert-enter text-hot' : 'studio-status-enter text-ok-ink'} text-xs`}
+        >
+          {feedback.text}
+        </span>
+      )}
+    </div>
     <details open={expert} className={disclosure}><summary className="cursor-pointer">展开 JSON-LD 与逐项诊断</summary>
-      <p>首段 {d.leadWordCount} 个英文词</p>
+      <p className="num">首段 {d.leadWordCount} 个英文词</p>
       <ul className="list-inside list-disc">{d.actionItems.map(item => <li key={item}>{item}</li>)}</ul>
-      {d.schemaCopyable ? <pre className="mt-2 max-w-prose whitespace-pre-wrap break-all">{JSON.stringify(d.jsonLd, null, 2)}</pre>
-        : <p className="text-hot">修复英文护栏后可复制 JSON-LD。</p>}
+      {d.schemaCopyable ? <pre className="mt-2 max-w-prose whitespace-pre-wrap break-all">{jsonLdText}</pre>
+        : <p role="alert" className="studio-alert-enter text-hot">清理中文字符或跨品牌字样后即可复制 JSON-LD。</p>}
     </details>
   </div>;
 }
@@ -235,14 +248,14 @@ function AuditTable({rows, rubric}: {rows: DraftAudit[]; rubric: typeof SEO_GEO_
   return <Card title="结构就绪度（0–100）" className="seo-audits">
     <DataTable mobileStack rows={rows} rowKey={d => d.draftId} empty="暂无待预检的英文稿。" columns={[
       {key:'draft',label:'英文稿与版本',render:d => <><strong lang="en">{d.titleEn}</strong><p>{d.titleZh}</p>
-        <Badge>{{draft:'待编辑',in_review:'待审稿',approved:'已批准'}[d.status]}</Badge> v{d.version} · <Time at={d.updatedAt}/>
+        <Badge>{{draft:'待编辑',in_review:'待审稿',approved:'已批准'}[d.status]}</Badge> <span className="num">v{d.version}</span> · <Time at={d.updatedAt}/>
         <Link className={'block '+linkStyle} to={'/admin/studio/drafts/'+encodeURIComponent(d.draftId)}>打开审稿台修复 →</Link></>},
-      {key:'score',label:'总分',render:d => <Badge tone={d.total >= 80 ? 'ok' : d.total >= 60 ? 'warn' : 'bad'}><span className="text-ink">{d.total}/100</span></Badge>},
-      {key:'breakdown',label:'分项得分',render:d => <div className="flex flex-wrap gap-1">{rubric.map(r => <Badge key={r.key}>{r.shortLabel} {d[r.key]}/{r.max}</Badge>)}</div>},
+      {key:'score',label:'总分',render:d => <Badge tone={d.total >= 80 ? 'ok' : d.total >= 60 ? 'warn' : 'bad'}><span className="num text-ink">{d.total}/100</span></Badge>},
+      {key:'breakdown',label:'分项得分',render:d => <div className="flex flex-wrap gap-1">{rubric.map(r => <Badge key={r.key}><span className="num">{r.shortLabel} {d[r.key]}/{r.max}</span></Badge>)}</div>},
       {key:'fix',label:'修复与导出',render:d => <Diagnostics key={d.draftId+'-'+d.version} d={d}/>},
     ]}/>
-    <details className={disclosure}><summary className="cursor-pointer">查看 100 分制确定性评分细则（25+25+20+20+10）</summary>
-      <dl className="mt-2 space-y-2">{rubric.map(r => <div key={r.key}><dt className="font-semibold">{r.label} · {r.max} 分</dt><dd>{r.rule}</dd></div>)}</dl>
+    <details className={disclosure}><summary className="cursor-pointer">查看 100 分制结构评分细则（25+25+20+20+10）</summary>
+      <dl className="mt-2 space-y-2">{rubric.map(r => <div key={r.key}><dt className="num font-semibold">{r.label} · {r.max} 分</dt><dd>{r.rule}</dd></div>)}</dl>
     </details>
   </Card>;
 }
@@ -264,10 +277,10 @@ function ReceiptLedger({ledger, window}: {ledger: SeoGeoBoardResponse['receiptLe
   return <Card title="全站费用与孤儿回执台账">
     <nav aria-label="回执时间范围" className="operator-tabs">{([['7d','7天'], ['30d','30天'], ['all','全部']] as const).map(([value,label]) =>
       <Link key={value} to={'?view=ops&window='+value} preventScrollReset aria-current={window === value ? 'page' : undefined}>{label}</Link>)}</nav>
-    {allStudio.status === 'none' && <p className="mb-3 text-sm font-semibold text-amber-ink">所选时段内无计费调用 · 离线 Agent 费用未入本账本（待核实）</p>}
+    {allStudio.status === 'none' && <p className="studio-status-enter mb-3 text-sm font-semibold text-amber-ink">所选时段内无计费调用 · 离线 Agent 费用未入本账本（待核实）</p>}
     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{summaries.map(([name,b]) =>
       <div key={name} className="min-w-0 rounded-card border border-line p-3"><h3 className="mb-2 text-sm font-semibold">{name}</h3><CostLines bucket={b}/>
-        {b === orphanStudio && <ul className="mt-2 text-xs text-ink-3">{Object.entries(categories).map(([k,label]) =>
+        {b === orphanStudio && <ul className="num mt-2 text-xs text-ink-3">{Object.entries(categories).map(([k,label]) =>
           <li key={k}>{label} · {orphanStudio.byCategory[k as OrphanReceiptCategory].attemptCount}</li>)}</ul>}
       </div>)}</div>
     <details className={disclosure} open={expert}><summary className="cursor-pointer">展开孤儿回执明细（零稿件任务 / 拦截任务 / 未建任务选题备料）</summary>
@@ -296,7 +309,7 @@ export default function SeoGeoBoard({loaderData: data}: Route.ComponentProps) {
       <Funnel board={data.funnel}/>
       <nav className="operator-tabs" aria-label="SEO 与 GEO 视图">{views.map(([view, label]) =>
         <Link key={view} to={'?view='+view} aria-current={view === data.view ? 'page' : undefined} preventScrollReset>{label}</Link>)}</nav>
-      <div className="grid min-w-0 grid-cols-1 gap-4">
+      <div key={data.view} className="studio-view-enter grid min-w-0 grid-cols-1 gap-4">
         {data.view === 'discover' && <>
           <CommercialKnowledgePanel/>
           <GscPanel panel={data.gscPanel} command={command} laneNames={data.laneNames}/>

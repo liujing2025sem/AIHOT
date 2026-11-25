@@ -378,7 +378,7 @@ for (const viewport of [{width:1440,height:900},{width:390,height:844}]) test('o
     await page.getByRole('button',{name:'复制 JSON-LD'}).click();
     await expect(page.getByText('已复制 JSON-LD ✓',{exact:true})).toBeVisible();
     assert.equal(JSON.parse(await page.evaluate(() => navigator.clipboard.readText()))['@type'],'TechArticle');
-    await expect(page.getByRole('heading',{name:'成交转化钩子体检（基于 1,367 赢单铁证）+ 一键发布素材'})).toBeVisible();
+    await expect(page.getByRole('heading',{name:'基于 CRM 历史结构的转化内容建议与项目投标材料核对'})).toBeVisible();
     await page.getByRole('button',{name:'复制 llms.txt 词条'}).click();
     await expect(page.getByText('已复制 llms.txt 词条 ✓',{exact:true})).toBeVisible();
     const llmsCopied = await page.evaluate(() => navigator.clipboard.readText());

@@ -272,11 +272,14 @@
     color: var(--ink-4);
     background: var(--bg-sunk);
     border: 1px solid var(--line-soft);
+    touch-action: manipulation;
     transition: color var(--dur-micro) var(--ease-press), background-color var(--dur-micro) var(--ease-press), border-color var(--dur-micro) var(--ease-press);
   }
-  a.chip:hover {
-    color: var(--accent);
-    border-color: var(--line-strong);
+  @media (hover: hover) and (pointer: fine) {
+    a.chip:hover {
+      color: var(--accent);
+      border-color: var(--line-strong);
+    }
   }
   .skeleton {
     background: var(--bg-muted);
@@ -341,10 +344,12 @@
 }
 @utility card-hover {
   transition: box-shadow var(--dur-control) var(--ease-control), border-color var(--dur-control) var(--ease-control), transform var(--dur-control) var(--ease-control);
-  &:hover {
-    box-shadow: var(--shadow-card-hover);
-    border-color: var(--line-strong);
-    transform: translateY(-1px);
+  @media (hover: hover) and (pointer: fine) {
+    &:hover {
+      box-shadow: var(--shadow-card-hover);
+      border-color: var(--line-strong);
+      transform: translateY(-1px);
+    }
   }
 }
 
@@ -398,6 +403,26 @@
 .anim-pop-in { animation: aihot-pop-in 460ms var(--ease-out-quart) both; }
 .anim-reveal { animation: aihot-reveal 900ms var(--ease-out-quart) both; }
 
+/* Restrained Apple-grade view swap and inline status/error feedback (GPU compositor only). */
+@keyframes studio-view-enter {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes studio-alert-enter {
+  0% { opacity: 0; transform: translateX(-3px); }
+  65% { opacity: 1; transform: translateX(1.5px); }
+  100% { opacity: 1; transform: translateX(0); }
+}
+.studio-view-enter {
+  animation: studio-view-enter var(--dur-route) var(--ease-control) both;
+}
+.studio-status-enter {
+  animation: aihot-notice-in var(--dur-control) var(--ease-control) both;
+}
+.studio-alert-enter {
+  animation: studio-alert-enter var(--dur-control) var(--ease-control) both;
+}
+
 /* The theme switch cross-fades the whole document. */
 ::view-transition-old(root),
 ::view-transition-new(root) {
@@ -447,6 +472,14 @@
     transition-duration: 0.01ms !important;
     transition-delay: 0ms !important;
     scroll-behavior: auto !important;
+  }
+  ::backdrop {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+  .studio-alert-enter {
+    animation: none !important;
+    transform: none !important;
   }
   ::view-transition-group(*),
   ::view-transition-old(*),
@@ -538,8 +571,10 @@
 .prose .code-block { margin-top: 1.2em; border: 1px solid var(--line); border-radius: var(--radius-tile); overflow: hidden; background: var(--code-bg); }
 .prose .code-block pre { margin: 0; border: 0; border-radius: 0; }
 .prose .code-block-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 8px 6px 14px; border-bottom: 1px solid var(--line-soft); font-size: 12px; line-height: 1.4; color: var(--ink-4); letter-spacing: 0; }
-.prose .code-block-copy { display: inline-flex; align-items: center; height: 26px; padding: 0 10px; border: 1px solid var(--line); border-radius: var(--radius-mark); background: var(--surface); color: var(--ink-3); font-size: 12px; transition: color 120ms, border-color 120ms; }
-.prose .code-block-copy:hover { color: var(--ink); border-color: var(--line-strong); }
+.prose .code-block-copy { display: inline-flex; align-items: center; height: 26px; padding: 0 10px; border: 1px solid var(--line); border-radius: var(--radius-mark); background: var(--surface); color: var(--ink-3); font-size: 12px; touch-action: manipulation; transition: color var(--dur-micro) var(--ease-press), border-color var(--dur-micro) var(--ease-press), transform var(--dur-micro) var(--ease-press); }
+@media (hover: hover) and (pointer: fine) {
+  .prose .code-block-copy:hover { color: var(--ink); border-color: var(--line-strong); }
+}
 .prose .code-block-copy[data-status="copied"] { color: var(--ok-ink); }
 .prose .hljs-comment, .prose .hljs-quote { color: var(--ink-4); font-style: italic; }
 .prose .hljs-keyword, .prose .hljs-selector-tag, .prose .hljs-doctag, .prose .hljs-name { color: var(--code-keyword); }

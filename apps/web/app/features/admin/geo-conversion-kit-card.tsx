@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { AlertTriangle, CheckCircle2, CircleAlert, Copy, FileCheck2, MinusCircle } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, CircleAlert, FileCheck2, MinusCircle } from 'lucide-react';
 import {
   buildCadConversionCalloutEn,
   buildLlmsTxtEntry,
@@ -17,9 +17,8 @@ import {
   type RequirementApplicability,
   type RequirementEvidenceStatus,
 } from '@aihot/contracts/studio-seo-geo';
-import { copyText } from '../../lib/clipboard';
 import { useOperatorMode } from './operator-mode';
-import { Badge, Button, Card } from './ui';
+import { Badge, Card, CopyActionButton } from './ui';
 
 type Props = {
   selectedDraft: (DraftOption & { bodyEn: string }) | null;
@@ -36,10 +35,10 @@ type Props = {
 const disclosure = 'operator-disclosure mt-3 rounded-control bg-bg-sunk px-3 py-2 text-xs leading-6';
 
 const EVIDENCE_STATUS_LABELS: Record<D6EvidenceStatus, { label: string; tone: 'ok' | 'warn' | 'bad' | 'muted' }> = {
-  verified_refs: { label: '已绑定服务端结构化出处', tone: 'ok' },
+  verified_refs: { label: '已绑定结构化出处', tone: 'ok' },
   benchmark_only: { label: '仅竞品对标参考（不构成我方实证）', tone: 'warn' },
-  unassessed: { label: '未绑定结构化出处（待评估）', tone: 'muted' },
-  invalid: { label: '存在旧枚举或 BOM 越权风险', tone: 'bad' },
+  unassessed: { label: '未绑定结构化出处（待核验）', tone: 'muted' },
+  invalid: { label: '存在旧出处标识或物料越权声明风险', tone: 'bad' },
 };
 
 const TIER_LABELS: Record<BidEvaluationTier, { label: string; tone: 'info' | 'warn' | 'ok' }> = {
@@ -73,7 +72,11 @@ export function GeoConversionKitCard({
   rfiClarificationBlockEn,
 }: Props) {
   const expert = useOperatorMode() === 'expert';
-  const [feedback, setFeedback] = useState('');
+  const [feedback, setFeedback] = useState<{ text: string; tone: 'ok' | 'error'; tick: number } | null>(null);
+
+  function reportFeedback(text: string, tone: 'ok' | 'error' = 'ok') {
+    setFeedback((prev) => ({ text, tone, tick: (prev?.tick ?? 0) + 1 }));
+  }
 
   // Strictly consume server-evaluated readiness; never run degraded client-side recalculation.
   const readiness = conversionReadiness ?? null;
@@ -108,15 +111,6 @@ export function GeoConversionKitCard({
     () => rfiClarificationBlockEn ?? readiness?.rfiClarificationBlockEn ?? buildRfiClarificationBlockEn({ check: bidCheck }),
     [rfiClarificationBlockEn, readiness?.rfiClarificationBlockEn, bidCheck],
   );
-
-  async function handleCopy(text: string, okText: string) {
-    try {
-      await copyText(text);
-      setFeedback(okText);
-    } catch {
-      setFeedback('复制失败，请展开下方预览手动复制。');
-    }
-  }
 
   const crm = CHIPSHOW_CRM_WIN_BASELINE;
   const jsonLdText = selectedAudit?.schemaCopyable ? JSON.stringify(selectedAudit.jsonLd, null, 2) : '';
@@ -154,22 +148,22 @@ export function GeoConversionKitCard({
       <div className="mt-4 space-y-4">
         {!selectedDraft ? (
           <div className="rounded-control border border-line bg-surface-2 px-3 py-2.5 text-xs leading-5 text-ink-3">
-            未选定稿件 / 待服务端评估：请先在下方选择一篇英文稿进行服务端内容线索与结构化出处评估；下方的通用英文投标核对清单与 RFI 模板仍可独立复制。
+            未选定稿件：请先在下方选择一篇英文稿进行内容线索与出处核验；下方的通用英文投标核对清单与 RFI 模板仍可直接复制。
           </div>
         ) : !readiness ? (
           <div className="rounded-control border border-line bg-surface-2 px-3 py-2.5 text-xs leading-5 text-ink-2">
             <p className="font-medium text-ink">
-              当前稿件：<span lang="en">{selectedDraft.titleEn}</span> · v{selectedDraft.version}
+              当前稿件：<span lang="en">{selectedDraft.titleEn}</span> · <span className="num">v{selectedDraft.version}</span>
             </p>
             <p className="mt-1 text-ink-3">
-              待服务端评估：服务端尚未返回结构化证据校验结果，前端已禁用降级重算以避免假通过；下方纯英文模板仍可独立复制。
+              等待后端完成结构化出处核验：结果返回前不显示通过状态，避免误判；下方纯英文模板仍可直接复制使用。
             </p>
           </div>
         ) : (
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-control border border-line bg-surface-2 px-3 py-2 text-xs">
               <span className="min-w-0 break-words font-medium text-ink">
-                当前服务端评估稿件：<span lang="en">{selectedDraft.titleEn}</span> · v{selectedDraft.version}
+                当前已核验稿件：<span lang="en">{selectedDraft.titleEn}</span> · <span className="num">v{selectedDraft.version}</span>
               </span>
               {readiness.detectedStockSeries.length > 0 && (
                 <Badge tone="accent">匹配现货系列：{readiness.detectedStockSeries.join(' / ')}</Badge>
@@ -225,7 +219,7 @@ export function GeoConversionKitCard({
           {bidCheck.addendumAlertZh && (
             <div
               role="alert"
-              className="flex items-start gap-2 rounded-control border border-line bg-surface px-3 py-2 text-xs leading-5 text-hot"
+              className="studio-alert-enter flex items-start gap-2 rounded-control border border-line bg-surface px-3 py-2 text-xs leading-5 text-hot"
             >
               <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
               <span>{bidCheck.addendumAlertZh}</span>
@@ -257,7 +251,7 @@ export function GeoConversionKitCard({
 
           {bidCheck.topGaps.length > 0 && (
             <div className="space-y-2">
-              <p className="text-xs font-semibold text-ink">Top {bidCheck.topGaps.length} 关键缺口（缺失资料 → 阻塞步骤 → 找谁确认 → 截止时间）</p>
+              <p className="num text-xs font-semibold text-ink">最优先补齐的 {bidCheck.topGaps.length} 项材料缺口（缺什么 → 卡哪步 → 找谁确认 → 截止时间）</p>
               <ol className="space-y-2">
                 {bidCheck.topGaps.map((gap, index) => (
                   <li key={gap.id} className="rounded-control border border-line bg-surface p-2.5 text-xs leading-5">
@@ -306,49 +300,52 @@ export function GeoConversionKitCard({
 
         <div className="space-y-2 border-t border-line pt-3">
           <p className="text-xs font-semibold text-ink">
-            一键复制纯英文买家工具与发布素材（0 汉字 · 0 内部代号 · 0 竞品参数 · 经由剪贴板安全复制）
+            一键复制纯英文买家工具与发布素材（纯英文无汉字 · 无内部代号 · 无竞品参数）
           </p>
           <div className="flex flex-wrap items-center gap-2">
-            <Button
-              size="sm"
+            <CopyActionButton
               tone="primary"
-              disabled={!preBidChecklist}
-              onClick={() => void handleCopy(preBidChecklist, '已复制英文投标与进场核对清单 ✓')}
-            >
-              <Copy className="size-3.5" aria-hidden="true" />复制英文投标与进场核对清单
-            </Button>
-            <Button
-              size="sm"
-              disabled={!rfiBlock}
-              onClick={() => void handleCopy(rfiBlock, '已复制英文 RFI 澄清块 ✓')}
-            >
-              <Copy className="size-3.5" aria-hidden="true" />复制英文 RFI 澄清块
-            </Button>
-            <Button
-              size="sm"
-              disabled={!llmsLine}
-              onClick={() => void handleCopy(llmsLine, '已复制 llms.txt 词条 ✓')}
-            >
-              <Copy className="size-3.5" aria-hidden="true" />复制 llms.txt 词条
-            </Button>
-            <Button
-              size="sm"
-              disabled={!cadCallout}
-              onClick={() => void handleCopy(cadCallout, '已复制英文 CAD 转化钩子块 ✓')}
-            >
-              <Copy className="size-3.5" aria-hidden="true" />复制英文 CAD 转化钩子块
-            </Button>
-            <Button
-              size="sm"
-              disabled={!jsonLdText}
-              onClick={() => void handleCopy(jsonLdText, '已复制 JSON-LD ✓')}
-            >
-              <Copy className="size-3.5" aria-hidden="true" />复制 JSON-LD
-            </Button>
-            {feedback && <span role="status" className="text-xs font-medium text-ok-ink">{feedback}</span>}
+              text={preBidChecklist}
+              label="复制英文投标与进场核对清单"
+              onCopied={() => reportFeedback('已复制英文投标与进场核对清单 ✓')}
+              onError={() => reportFeedback('复制失败，请展开下方预览手动复制。', 'error')}
+            />
+            <CopyActionButton
+              text={rfiBlock}
+              label="复制英文 RFI 澄清块"
+              onCopied={() => reportFeedback('已复制英文 RFI 澄清块 ✓')}
+              onError={() => reportFeedback('复制失败，请展开下方预览手动复制。', 'error')}
+            />
+            <CopyActionButton
+              text={llmsLine}
+              label="复制 llms.txt 词条"
+              onCopied={() => reportFeedback('已复制 llms.txt 词条 ✓')}
+              onError={() => reportFeedback('复制失败，请展开下方预览手动复制。', 'error')}
+            />
+            <CopyActionButton
+              text={cadCallout}
+              label="复制英文 CAD 转化钩子块"
+              onCopied={() => reportFeedback('已复制英文 CAD 转化钩子块 ✓')}
+              onError={() => reportFeedback('复制失败，请展开下方预览手动复制。', 'error')}
+            />
+            <CopyActionButton
+              text={jsonLdText}
+              label="复制 JSON-LD"
+              onCopied={() => reportFeedback('已复制 JSON-LD ✓')}
+              onError={() => reportFeedback('复制失败，请展开下方预览手动复制。', 'error')}
+            />
+            {feedback && (
+              <span
+                key={feedback.tick}
+                role={feedback.tone === 'error' ? 'alert' : 'status'}
+                className={`${feedback.tone === 'error' ? 'studio-alert-enter text-hot' : 'studio-status-enter text-ok-ink'} text-xs font-medium`}
+              >
+                {feedback.text}
+              </span>
+            )}
           </div>
           {selectedAudit && !selectedAudit.schemaCopyable && (
-            <p className="text-xs text-hot">当前稿件触发英文护栏（汉字或跨品牌字样），修复后解锁 JSON-LD 复制。</p>
+            <p role="alert" className="studio-alert-enter text-xs text-hot">当前英文稿检测到中文字符或跨品牌字样，在审稿台清理后即可复制 JSON-LD。</p>
           )}
         </div>
 
@@ -391,11 +388,11 @@ export function GeoConversionKitCard({
                     {EVIDENCE_STATUS_LABELS[compliance.evidenceStatus].label}
                   </Badge>
                 </div>
-                <p className="mt-1">
-                  枚举格式校验：{compliance.enumFormatValid ? '通过' : '存在旧枚举或 BOM 越权风险'} ·
+                <p className="num mt-1">
+                  出处标识格式核验：{compliance.enumFormatValid ? '通过' : '存在旧出处标识或物料越权声明风险'} ·
                   结构化有效出处：{compliance.structuredRefCount} 项
                   {compliance.benchmarkOnlyRefCount > 0 ? `（另含 ${compliance.benchmarkOnlyRefCount} 项仅对标参考）` : ''} ·
-                  已识别身份：{compliance.detectedIdentities.length ? compliance.detectedIdentities.join(', ') : '未绑定（待评估）'}
+                  已识别身份：{compliance.detectedIdentities.length ? compliance.detectedIdentities.join(', ') : '未绑定（待核验）'}
                 </p>
                 {compliance.validHttpSourceUrl === false && (
                   <p className="mt-1 text-hot">来源链接非合法 HTTP(S) 地址，服务端已拒绝将其计入权威证据。</p>

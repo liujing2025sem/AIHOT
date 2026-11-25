@@ -61,8 +61,12 @@ function EditorialLinks({ active, compact, ...props }: Counts & { active: boolea
       className="studio-nav-trigger" title={compact ? '更多采编动作' : undefined} onClick={() => setOpen(!open)}>
       {compact ? <Layers3/> : <>更多采编动作<ChevronDown className="disclosure-chevron"/></>}
     </button>
-    <div id="editorial-links" hidden={!open}>{editorialNavigation.map(entry =>
-      <NavItem key={entry.to} entry={entry} collapsed={compact} {...props}/>)}</div>
+    <div id="editorial-links" className="studio-disclosure-body" data-open={open ? 'true' : 'false'} aria-hidden={!open} inert={!open || undefined}>
+      <div className="studio-disclosure-inner">
+        {editorialNavigation.map(entry =>
+          <NavItem key={entry.to} entry={entry} collapsed={compact} {...props}/>)}
+      </div>
+    </div>
   </div>;
 }
 

@@ -72,13 +72,13 @@ export default function Workbench({ loaderData: data }: Route.ComponentProps) {
       <div className="workbench-tool-grid mt-4">
         <Link to="/admin/studio?tab=materials"><Rss aria-hidden="true" /><span><strong>新闻材料</strong><span>选用原文、批量成稿或合成短讯</span></span></Link>
         <Link to="/admin/studio/planning"><BookOpenText aria-hidden="true" /><span><strong>选题与旧页升级</strong><span>需求线索、买家问题与已有页面机会</span></span></Link>
-        <Link to="/admin/studio/seo-geo"><Sparkles aria-hidden="true" /><span><strong>SEO 与 GEO 增长作战台</strong><span>GSC 实测冲刺词、赛道缺口与 GEO 就绪预检</span></span></Link>
+        <Link to="/admin/studio/seo-geo"><Sparkles aria-hidden="true" /><span><strong>SEO 与 GEO 增长作战台</strong><span>看搜索冲刺词、竞品缺口与上线前检查</span></span></Link>
         <Link to="/admin/studio?tab=tasks"><Layers3 aria-hidden="true" /><span><strong>处理进度</strong><span>{activeTasks.length ? `${activeTasks.length} 项任务可查看进度` : '查进度、取回结果、继续任务'}</span></span></Link>
         <Link to="/admin/studio/social"><Files aria-hidden="true" /><span><strong>改写社媒稿</strong><span>使用已有文章准备社媒内容</span></span></Link>
       </div>
       <div className="workbench-secondary-links"><Link to="/admin/studio?tab=sources">信源与采集</Link><Link to="/admin/studio?tab=review">审稿设置</Link><Link to="/admin/content">内容诊断</Link><Link to="/admin/studio/published">上线后抽查</Link><Link to="/admin/channels">模型连接</Link><Link to="/admin/runs">运行记录</Link></div>
     </details>
-    {!data.generation.ready && <div role="status" className="mt-5 rounded-control border border-amber/30 bg-amber-soft px-4 py-3 text-sm leading-6 text-amber-ink">
+    {!data.generation.ready && <div role="status" className="studio-status-enter mt-5 rounded-control border border-amber/30 bg-amber-soft px-4 py-3 text-sm leading-6 text-amber-ink">
       <p>{OPERATOR_STATUS_COPY.safetySwitchPaused} <Link to="/admin/channels" className="ml-2 font-medium text-accent-ink underline underline-offset-2">查看模型连接 →</Link></p>
       {expert && data.generation.reason && <p className="mt-1 text-xs text-ink-3">技术说明：{data.generation.reason}</p>}
     </div>}
