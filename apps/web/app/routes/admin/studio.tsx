@@ -161,19 +161,21 @@ export default function Studio({ loaderData: data }: Route.ComponentProps) {
     setStopping(false);
     setBatchTotal(batch.length);
     setResults([]);
+    let hadUnknownOrAuthError = false;
     try {
       for (const a of batch) {
         if (stopRef.current) break;
         const result = await run<Extraction>('POST', `/api/admin/studio/materials/${a.id}/extract`, {}, { revalidate: false });
         setResults(items => [...items, { id: a.id, title: a.title, result }]);
         if (result?.material) setSelected(items => items.map(item => item.id === a.id ? { ...item, ...result.material, body_length: result.material.body_length ?? result.material.body_text?.length ?? item.body_length } : item));
-        if (getLastOutcome()?.authExpired) break;
+        const stepOutcome = getLastOutcome();
+        if (stepOutcome?.authExpired || stepOutcome?.status === 'unknown') hadUnknownOrAuthError = true;
+        if (stepOutcome?.authExpired) break;
       }
     } finally {
       extractingRef.current = false;
       setExtracting(false);
-      const outcome = getLastOutcome();
-      if (!outcome?.authExpired && outcome?.status !== 'unknown') void revalidator.revalidate();
+      if (!hadUnknownOrAuthError) void revalidator.revalidate();
     }
   };
   const switchTab = (value: string) => { const next = new URLSearchParams(sp); next.set('tab', value); setSp(next); };

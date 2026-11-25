@@ -496,9 +496,26 @@ export async function promoteCatalogCandidate(
         question_id: null;
         status: string;
         task_id: string | null;
-        document: { title?: string; catalog_refs?: CatalogRef[] };
+        document: Record<string, unknown> & { title?: string; catalog_refs?: CatalogRef[] };
       }[]
     >`SELECT id, input_key, question_id, status, task_id, document FROM studio_recommendations WHERE input_key = ${inputKey}`;
+
+    let resolvedRefs: CatalogRef[] = card.document.catalog_refs ?? [catalogRef];
+    // Refresh stale catalog_refs on existing cards from older builds (e.g. legacy PAVCO page modification date previously parsed as addendumPublishedAt).
+    if (inserted.length === 0) {
+      const staleNonAddendum = resolvedRefs.some(
+        (ref) =>
+          ref.key === catalogRef.key
+          && ref.noticeVersionRelation !== '补遗'
+          && Boolean(ref.addendumPublishedAt)
+          && !catalogRef.addendumPublishedAt,
+      );
+      if (staleNonAddendum) {
+        resolvedRefs = resolvedRefs.map((ref) => (ref.key === catalogRef.key ? catalogRef : ref));
+        const nextDoc = { ...card.document, catalog_refs: resolvedRefs };
+        await tx`UPDATE studio_recommendations SET document = ${tx.json(nextDoc as never)}, updated_by = ${actor} WHERE id = ${card.id}`;
+      }
+    }
 
     return {
       id: card.id,
@@ -509,7 +526,7 @@ export async function promoteCatalogCandidate(
       created: inserted.length > 0,
       origin: 'catalog',
       title: card.document.title ?? document.title,
-      catalog_refs: card.document.catalog_refs ?? [catalogRef],
+      catalog_refs: resolvedRefs,
     };
   };
 

@@ -859,9 +859,37 @@ test('Review hardening: atomic model-matched certs, 4-generator egress safety, s
   assert.equal(otherSeriesStock.checks.find(c => c.id === 'local_warehouse_spot_stock')?.passed, false);
 
   const e164AndUnderscore = buildPreBidChecklistEn({
-    context: { projectRef: 'lot_BENCHMARK_ONLY_4', jurisdiction: 'US', scenario: 'commercial_indoor' },
-    whatsappShortcode: '+12025550123',
-    externalReferences: [{ identity: 'EXTERNAL_AUTHORITY_REF', publisher: 'Oregon Metro', sourceUrl: 'https://example.org/p?tel=+12025550123', attributionRequired: true }],
+    context: { projectRef: 'lot_BENCHMARK_ONLY_4 contact_+12025550123_desk', jurisdiction: 'US', scenario: 'commercial_indoor' },
+    whatsappShortcode: 'contact_+12025550123_desk',
+    externalReferences: [
+      { identity: 'EXTERNAL_AUTHORITY_REF', publisher: 'Oregon Metro', sourceUrl: 'https://example.org/p?tel=contact_+12025550123_desk', attributionRequired: true },
+      { identity: 'EXTERNAL_AUTHORITY_REF', publisher: 'Oregon Metro', sourceUrl: 'https://example.org/p?tel=contact_%2B12025550123_desk', attributionRequired: true },
+    ],
   });
-  assert.doesNotMatch(e164AndUnderscore, /BENCHMARK_ONLY|\+12025550123/i);
+  assert.doesNotMatch(e164AndUnderscore, /BENCHMARK_ONLY|\+12025550123|%2B12025550123/i);
+
+  // Re-check Round 2 closures: split EN 12966 edition, Addendum 1 and Addendum 2 + pending-review title, comma other-series-only stock
+  const splitEnEdition = evaluateProjectBidMaterialCheck({
+    context: { jurisdiction: 'EU', scenario: 'roadway_vms', proposedModel: 'V1', requestedStandards: ['EN 12966', '2014+A1:2018', 'Class L3'] },
+    materials: [{
+      id: 'm-2007', category: 'en_12966_roadway_vms', title: 'V1 EN 12966:2007 L3', evidenceIdentity: 'FIRST_PARTY_MEASURED',
+      verificationStatus: 'verified_primary', coveredModels: ['V1'], standardCode: 'EN 12966', standardEdition: '2007', performanceClasses: ['L3'],
+    }],
+  });
+  assert.equal(splitEnEdition.items.find(i => i.id === 'en_12966_roadway_vms')?.evidence, 'conflicting');
+
+  const multiAddendum = evaluateProjectBidMaterialCheck({
+    context: { jurisdiction: 'US', scenario: 'commercial_indoor', tenderRevision: 'Addendum 1 and Addendum 2' },
+    materials: [{
+      id: 'm-add1-title2', category: 'addenda_and_submittal_alignment', title: 'Addendum 2 pending review', evidenceIdentity: 'EXTERNAL_AUTHORITY_REF',
+      verificationStatus: 'verified_primary', standardEdition: 'Addendum 1', verifiedAt: '2026-11-24T12:00:00Z',
+    }],
+  });
+  assert.equal(multiAddendum.items.find(i => i.id === 'addenda_and_submittal_alignment')?.evidence, 'conflicting');
+
+  const commaOtherSeries = evaluateCommercialConversionReadiness({
+    titleEn: 'C-Slim specification',
+    bodyEn: 'C-Slim is made to order, and the US warehouse has stock for another series only.',
+  });
+  assert.equal(commaOtherSeries.checks.find(c => c.id === 'local_warehouse_spot_stock')?.passed, false);
 });

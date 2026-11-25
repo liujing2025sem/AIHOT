@@ -379,6 +379,16 @@ test('E2E Oregon Convention Center #4683 business loop: catalog -> promote -> ad
     });
     assert.equal(badRevRes.statusCode, 400);
 
+    const bindContextStep1 = await app.inject({
+      method: 'POST',
+      url: `/api/admin/studio/tasks/${encodeURIComponent(adopted.task_id)}/materials`,
+      headers,
+      payload: {
+        project_context: { requestedStandards: ['UL 48', 'FCC Part 15'] },
+      },
+    });
+    assert.equal(bindContextStep1.statusCode, 200, bindContextStep1.body);
+
     const bindProjectRes = await app.inject({
       method: 'POST',
       url: `/api/admin/studio/tasks/${encodeURIComponent(adopted.task_id)}/materials`,
@@ -402,6 +412,9 @@ test('E2E Oregon Convention Center #4683 business loop: catalog -> promote -> ad
       },
     });
     assert.equal(bindProjectRes.statusCode, 200, bindProjectRes.body);
+    const [taskAfterSeqBind] = await sql<{ request: Record<string, any> }[]>`SELECT request FROM studio_tasks WHERE id = ${adopted.task_id}`;
+    assert.deepEqual(taskAfterSeqBind?.request?.project_context?.requestedStandards, ['UL 48', 'FCC Part 15'], 'sequential partial project_context bind must preserve prior requestedStandards');
+    assert.equal(taskAfterSeqBind?.request?.project_context?.proposedModel, 'C-Slim-P2.6');
     const withMaterialsRes = await app.inject({
       method: 'GET',
       url: `/api/admin/studio/seo-geo?view=preflight&draftId=${encodeURIComponent(draftId)}`,

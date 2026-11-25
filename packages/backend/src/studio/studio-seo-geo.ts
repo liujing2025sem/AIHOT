@@ -247,11 +247,10 @@ function asString(value: unknown): string | null {
 function collectRawCatalogRefs(taskRequest: unknown, recommendationCatalogRefs: unknown): Record<string, unknown>[] {
   const req = asRecord(taskRequest);
   const plan = asRecord(req?.editorial_plan);
-  // When the authoritative DB recommendation card has catalog_refs, use ONLY those so stale/tampered task copies cannot inject extra keys.
-  const cardRefs = Array.isArray(recommendationCatalogRefs) && recommendationCatalogRefs.length > 0
+  // When the authoritative DB recommendation card explicitly stores catalog_refs (even []), use ONLY those so cleared/stale task copies cannot leak back.
+  const sources = Array.isArray(recommendationCatalogRefs)
     ? recommendationCatalogRefs
-    : null;
-  const sources = cardRefs ?? (Array.isArray(plan?.catalog_refs) ? plan.catalog_refs : []);
+    : (Array.isArray(plan?.catalog_refs) ? plan.catalog_refs : []);
   const out: Record<string, unknown>[] = [];
   const seen = new Set<string>();
   for (const item of sources) {
@@ -318,6 +317,14 @@ function hostOf(rawUrl: string): string | null {
   return parsed ? parsed.hostname.toLowerCase().replace(/^www\./, '').replace(/\.$/, '') : null;
 }
 
+function normalizeCompareUrl(rawUrl: string): string | null {
+  const parsed = URL.parse(rawUrl.trim());
+  if (!parsed) return null;
+  parsed.hash = '';
+  const pathClean = parsed.pathname.replace(/\/+$/, '') || '/';
+  return `${parsed.protocol}//${parsed.hostname.toLowerCase().replace(/^www\./, '')}${parsed.port ? ':' + parsed.port : ''}${pathClean}${parsed.search}`;
+}
+
 function classifySourceUrlFromCatalog(
   safeSourceUrl: string,
   catalogRefs: readonly Record<string, unknown>[],
@@ -325,19 +332,21 @@ function classifySourceUrlFromCatalog(
   if (chipshowPageOwnership(safeSourceUrl) === 'own') {
     return { identity: 'SPEC_CATALOG_BOUND', verificationStatus: 'verified_primary' };
   }
+  const normalizedSource = normalizeCompareUrl(safeSourceUrl);
   const sourceHost = hostOf(safeSourceUrl);
   for (const ref of catalogRefs) {
     const refUrl = asString(ref.sourceUrl) ?? asString(ref.source_url) ?? asString(ref.url);
     if (!refUrl) continue;
-    const sameUrl = refUrl.trim() === safeSourceUrl || (sourceHost && hostOf(refUrl) === sourceHost);
+    const sameUrl = refUrl.trim() === safeSourceUrl || (normalizedSource !== null && normalizeCompareUrl(refUrl) === normalizedSource);
     if (!sameUrl) continue;
     const rawId = asString(ref.evidenceIdentity) ?? asString(ref.evidence_identity) ?? asString(ref.identity);
     const parsedId = rawId ? evidenceIdentitySchema.safeParse(rawId) : null;
     if (parsedId?.success) {
       const rawStatus = asString(ref.verificationStatus) ?? asString(ref.verification_status);
+      // Missing verificationStatus on a card ref stays unverified rather than implicitly promoted to verified_primary.
       const verificationStatus = (rawStatus === 'verified_primary' || rawStatus === 'verified_secondary' || rawStatus === 'archive_only' || rawStatus === 'unverified')
         ? rawStatus
-        : 'verified_primary';
+        : 'unverified';
       const reuseMode = parsedId.data === 'BENCHMARK_ONLY' ? 'benchmark_internal_only' as const : undefined;
       return { identity: parsedId.data, verificationStatus, reuseMode };
     }
@@ -345,7 +354,10 @@ function classifySourceUrlFromCatalog(
   if (sourceHost) {
     try {
       const catalog = loadSourceCatalog();
-      const matchedExample = catalog.procurementExamples.find(ex => ex.sourceUrl === safeSourceUrl || hostOf(ex.sourceUrl) === sourceHost);
+      // Match procurement examples by exact normalized URL only so an unrelated notice hosted on the same portal (e.g. bidlocker.us) cannot inherit another notice's verification status.
+      const matchedExample = catalog.procurementExamples.find(
+        ex => ex.sourceUrl === safeSourceUrl || (normalizedSource !== null && normalizeCompareUrl(ex.sourceUrl) === normalizedSource),
+      );
       if (matchedExample) {
         return { identity: matchedExample.evidenceIdentity, verificationStatus: matchedExample.verificationStatus };
       }
@@ -486,8 +498,13 @@ function extractProjectBidInput(
         submissionDeadline = `${deadlineRaw} (${tzRaw})`;
       }
     }
-    const addendumPublishedAt = asString(noticeRef.addendumPublishedAt) ?? asString(noticeRef.addendum_updated_at);
+    const noticeRelation = asString(noticeRef.noticeVersionRelation);
     const addendumVersion = asString(noticeRef.addendumVersion);
+    const rawAddendumDate = asString(noticeRef.addendumPublishedAt) ?? asString(noticeRef.addendum_updated_at);
+    // Ignore stale/legacy dates attached to non-addendum notices (e.g. PAVCO replacement NOI page-modified date).
+    const addendumPublishedAt = noticeRelation && noticeRelation !== '补遗' && !addendumVersion
+      ? null
+      : rawAddendumDate;
     const tenderRevision = addendumVersion && addendumPublishedAt
       ? `${addendumVersion} (${addendumPublishedAt})`
       : addendumVersion ?? (addendumPublishedAt ? `Addendum ${addendumPublishedAt}` : null);
@@ -553,7 +570,7 @@ async function preflightPanel(tx: Tx, outcomes: readonly PublishedGeoOutcomeView
       coalesce(nullif(d.document->'evidence','null'),'[]') AS evidence,
       coalesce(nullif(d.document->'evidence_identities','null'),'[]') AS "evidenceIdentitiesRaw",
       coalesce(t.request, '{}'::jsonb) AS "taskRequest",
-      coalesce(nullif(r.document->'catalog_refs','null'),'[]') AS "recommendationCatalogRefs"
+      CASE WHEN jsonb_typeof(r.document->'catalog_refs') = 'array' THEN r.document->'catalog_refs' ELSE NULL END AS "recommendationCatalogRefs"
     FROM studio_drafts d
     LEFT JOIN studio_tasks t ON t.id = d.task_id
     LEFT JOIN studio_recommendations r ON r.id = nullif(t.request#>>'{editorial_plan,card_id}', '')

@@ -240,8 +240,11 @@ test('POST /api/admin/sources/catalog/promote -> question_id=null -> readback ->
     });
     assert.equal(pavcoRes.statusCode, 200);
     const pavcoCard = (await recommendationOverview()).rows.find((row) => row.id === pavcoRes.json<{ id: string }>().id);
-    assert.equal(pavcoCard?.document.catalog_refs?.[0]?.addendumVersion ?? null, null);
-    assert.equal(pavcoCard?.document.catalog_refs?.[0]?.addendumPublishedAt ?? null, null);
+    assert.ok(pavcoCard, 'Promoted PAVCO card must be found in recommendationOverview()');
+    assert.equal(pavcoCard.document.catalog_refs?.length, 1);
+    assert.equal(pavcoCard.document.catalog_refs[0]?.key, 'NA-EX-PAVCO');
+    assert.equal(pavcoCard.document.catalog_refs[0]?.addendumVersion ?? null, null);
+    assert.equal(pavcoCard.document.catalog_refs[0]?.addendumPublishedAt ?? null, null);
 
     // Automated metrics denominator remains unpolluted (trigger === 'M' goes to manual_total)
     assert.equal(overview.metrics.total, 0);

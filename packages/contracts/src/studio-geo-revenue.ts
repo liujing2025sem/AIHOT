@@ -606,8 +606,8 @@ function hasLocalWarehouseSignal(text: string, matchedSeries: readonly ChipshowW
   }
   return clauses.some(clause => {
     if (!hasPositivePatternInClause(clause, warehouseRe)) return false;
-    const positiveSeriesInClause = matchedSeries.some(s => hasPositivePatternInClause(clause, seriesPattern(s)));
-    if (otherSeriesOnlyRe.test(clause) && !positiveSeriesInClause) return false;
+    // Any clause stating local warehouse stock is exclusively for other/another series cannot pass for the matched series.
+    if (otherSeriesOnlyRe.test(clause)) return false;
     const negatedInSameClause = matchedSeries.some(s => {
       const re = new RegExp(seriesPattern(s).source, 'gi');
       let m: RegExpExecArray | null;
@@ -1219,8 +1219,10 @@ function extractEn12966Requirements(requestedStandards: readonly string[] | unde
   requiredClasses: string[];
 } {
   const allStandards = requestedStandards ?? [];
-  const enLines = allStandards.filter(s => /\ben\s*12966\b/i.test(s));
-  const editionCorpus = enLines.join(' ');
+  const enEditionEntries = allStandards.filter(
+    s => /\ben\s*12966\b/i.test(s) || /^\s*(?:edition\s*|rev(?:ision)?\.?\s*)?(?:19|20)\d{2}(?:\s*\+\s*A\d+:\d{4})?\s*$/i.test(s),
+  );
+  const editionCorpus = enEditionEntries.join(' ');
   // Performance classes (e.g. "Class L3", "R2", "C2", "T2") may be listed as separate requestedStandards entries alongside EN 12966.
   const classCorpus = allStandards.join(' ');
   const editionMatches = editionCorpus.match(/\b(?:19|20)\d{2}(?:\s*\+\s*A\d+:\d{4})?\b/gi) ?? [];
@@ -1569,18 +1571,21 @@ function evaluateBoundEvidenceForItem(
       }
 
       case 'addenda_and_submittal_alignment': {
-        const reqAddendum = ctx.tenderRevision?.match(/\baddendum\s*#?\s*(\d+)\b/i)?.[1] ?? null;
+        const reqAddendumNums = [...(ctx.tenderRevision ?? '').matchAll(/\baddendum\s*#?\s*(\d+)\b/gi)].map(x => Number(x[1]));
+        const reqAddendum = reqAddendumNums.length > 0 ? Math.max(...reqAddendumNums) : null;
+        const boundAddendumNums = (m: BoundProjectMaterial): number[] => {
+          // Read structured version fields only so free-text titles like "Addendum 2 pending review" cannot masquerade as acknowledged Addendum 2.
+          const structured = [m.standardEdition ?? '', m.standardCode ?? ''].join(' ');
+          return [...structured.matchAll(/\baddendum\s*#?\s*(\d+)\b/gi)].map(x => Number(x[1]));
+        };
         const revMatches = (m: BoundProjectMaterial): boolean => {
-          if (!reqAddendum) return Boolean(m.standardEdition?.trim() || m.standardCode?.trim());
-          const text = [m.standardEdition ?? '', m.standardCode ?? '', m.title].join(' ');
-          const boundNums = [...text.matchAll(/\baddendum\s*#?\s*(\d+)\b/gi)].map(x => Number(x[1]));
-          return boundNums.some(n => n >= Number(reqAddendum));
+          if (reqAddendum === null) return Boolean(m.standardEdition?.trim() || m.standardCode?.trim());
+          return boundAddendumNums(m).some(n => n >= reqAddendum);
         };
         const revConflict = reqAddendum !== null
           && eligible.some(m => {
-            const text = [m.standardEdition ?? '', m.standardCode ?? '', m.title].join(' ');
-            const boundNums = [...text.matchAll(/\baddendum\s*#?\s*(\d+)\b/gi)].map(x => Number(x[1]));
-            return boundNums.length > 0 && Math.max(...boundNums) < Number(reqAddendum);
+            const nums = boundAddendumNums(m);
+            return nums.length > 0 && Math.max(...nums) < reqAddendum;
           })
           && !eligible.some(revMatches);
         const verifiedCovering = trusted.filter(
@@ -1889,7 +1894,7 @@ export function evaluateProjectBidMaterialCheck(input: ProjectBidCheckInput = {}
 }
 
 const EMAIL_PII_RE = /[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/gi;
-const PHONE_PII_RE = /(?:\+\d{7,15}\b|(?:\+?\d{1,3}[\s.-]?)?(?:\(\d{2,4}\)|\d{2,4})[\s.-]\d{3,4}[\s.-]\d{3,4}\b)/g;
+const PHONE_PII_RE = /(?:(?<!\d)\+\d{7,15}(?!\d)|(?<!\d)(?:\+?\d{1,3}[\s.-]?)?(?:\(\d{2,4}\)|\d{2,4})[\s.-]\d{3,4}[\s.-]\d{3,4}(?!\d))/g;
 const INTERNAL_TOKEN_RE = /(?:\b(?:aihot|unishine|unishineled|hemao)\b|benchmark_only)/gi;
 const UNKNOWN_TZ_CUE_RE = /时区未注明|原文未注明时区|时区待核实|timezone\s*(?:unknown|unverified|not\s+stated)|time\s*zone\s*(?:unknown|unverified|not\s+stated)/i;
 

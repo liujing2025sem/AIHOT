@@ -176,11 +176,15 @@ async function prepareStudioTask(
     if (!card) invalid('选题卡不存在，请重新选择。');
     // Server-lock catalog provenance strictly from the authoritative recommendation card.
     const cardOrigin = card.document?.origin === 'catalog' ? 'catalog' as const : undefined;
-    const cardRefs = Array.isArray(card.document?.catalog_refs) && card.document.catalog_refs.length
+    const cardHasRefsField = Array.isArray(card.document?.catalog_refs);
+    const cardRefs = cardHasRefsField && (card.document.catalog_refs as unknown[]).length > 0
       ? card.document.catalog_refs
       : undefined;
     const lockedOrigin = cardOrigin ?? preservedPlan?.origin;
-    const lockedRefs = cardRefs ?? (preservedPlan?.catalog_refs?.length ? preservedPlan.catalog_refs : undefined);
+    // When the card explicitly stores catalog_refs (even []), never fall back to stale task-level catalog_refs.
+    const lockedRefs = cardHasRefsField
+      ? cardRefs
+      : (preservedPlan?.catalog_refs?.length ? preservedPlan.catalog_refs : undefined);
     const { origin: _dropOrigin, catalog_refs: _dropRefs, ...planRest } = body.planning_context;
     lockedPlan = {
       ...planRest,
@@ -241,6 +245,12 @@ export async function bindStudioTaskMaterials(id:string,input:unknown,actor:stri
   const held=task.state==='received'&&task.response?.drafts?.length===0&&task.response.decisions?.every((d:{decision:string})=>d.decision==='HOLD');
   const projectOnlyBind = body.article_ids === undefined && (body.project_context !== undefined || body.project_materials !== undefined);
   if((!projectOnlyBind && task.state!=='waiting'&&!held)||!previous.editorial_plan)invalid('仅待补证据或零稿HOLD的选题任务可绑定素材。');
+  const mergedProjectContext = body.project_context !== undefined
+    ? {
+      ...(previous.project_context ?? {}),
+      ...Object.fromEntries(Object.entries(body.project_context).filter(([, v]) => v !== undefined)),
+    }
+    : previous.project_context;
   let packet: Packet;
   if (projectOnlyBind) {
     // Patch ONLY project_context/project_materials onto the existing packet so snapshots, pitch, and received receipt stay intact.
@@ -256,7 +266,7 @@ export async function bindStudioTaskMaterials(id:string,input:unknown,actor:stri
     });
     packet = packetSchema.parse({
       ...previous,
-      ...(body.project_context !== undefined ? { project_context: body.project_context } : {}),
+      ...(mergedProjectContext !== undefined ? { project_context: mergedProjectContext } : {}),
       ...(nextMaterials !== undefined ? { project_materials: nextMaterials } : {}),
     });
   } else {
@@ -266,7 +276,7 @@ export async function bindStudioTaskMaterials(id:string,input:unknown,actor:stri
       writing: previous.writing,
       planning_context: previous.editorial_plan,
       pitch: previous.pitch,
-      project_context: body.project_context ?? previous.project_context,
+      project_context: mergedProjectContext,
       project_materials: body.project_materials ?? previous.project_materials,
     }, sql, previous.editorial_plan);
   }

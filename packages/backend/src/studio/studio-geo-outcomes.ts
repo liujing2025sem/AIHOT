@@ -33,7 +33,7 @@ export class CorruptedGeoOutcomesError extends Conflict {
 const storedCitationSchema = AiCitationSnapshotSchema.extend({
   id: z.string().trim().min(1).max(120),
   outcomeId: z.string().trim().min(1).max(120),
-  seenKeys: z.array(z.string().trim().min(1).max(200)).max(64).optional(),
+  seenKeys: z.array(z.string().trim().min(1).max(200)).optional(),
 }).strict();
 type StoredCitationCheck = z.infer<typeof storedCitationSchema>;
 
@@ -295,8 +295,9 @@ export async function recordAiCitationCheck(
     const existingBySeenKey = trimmedKey
       ? citations.findIndex(c => c.outcomeId === outcomeId && c.seenKeys?.includes(trimmedKey))
       : -1;
-    // Exact Idempotency-Key replay (whether matched by primary ID or tuple-deduped seenKeys): return current view with zero side effects or inquiry regression.
-    if ((existingById >= 0 || existingBySeenKey >= 0) && !parsed.id?.trim() && trimmedKey) {
+    // Exact Idempotency-Key replay (whether matched by seenKeys with or without explicit observation id, or by primary key-derived id):
+    // return current view with zero side effects or inquiry regression.
+    if (trimmedKey && (existingBySeenKey >= 0 || (existingById >= 0 && !parsed.id?.trim()))) {
       const [draft] = await tx<DraftMeta[]>`
         SELECT id, version, status, document->>'title_en' AS "titleEn", document->>'title_zh' AS "titleZh"
         FROM studio_drafts WHERE id = ${current.draftId}`;
@@ -314,7 +315,7 @@ export async function recordAiCitationCheck(
         );
     const existing = existingIndex >= 0 ? citations[existingIndex] : undefined;
     const seenKeys = trimmedKey
-      ? [...new Set([...(existing?.seenKeys ?? []), trimmedKey])].slice(-64)
+      ? [...new Set([...(existing?.seenKeys ?? []), trimmedKey])]
       : existing?.seenKeys;
     const snapshot: StoredCitationCheck = {
       id: existing?.id ?? fallbackId,

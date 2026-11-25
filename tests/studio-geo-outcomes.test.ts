@@ -595,6 +595,40 @@ test('upsert validates draftVersion and site-host alignment, and citation checks
       SELECT count(*)::int AS n FROM audit_log WHERE actor = ${actor} AND action = 'studio.seo_geo.record_citation'`;
     assert.equal(replayedSecond?.qualifiedInquiriesCount, 7, 'replaying tuple-deduped second Idempotency-Key must not regress newer inquiry count');
     assert.equal(auditAfterSecondReplay, auditBeforeSecondReplay, 'replaying tuple-deduped second Idempotency-Key must not append duplicate audit log');
+
+    // 6. Explicit observation id paired with an already-seen Idempotency-Key must also short-circuit without inquiry regression.
+    const expKey1 = `adm-exp-1-${tag()}`;
+    const expKey2 = `adm-exp-2-${tag()}`;
+    await recordAiCitationCheck(sql, outcomeA.id, {
+      id: 'obs-explicit-replay',
+      platform: 'perplexity',
+      query: 'oregon led wall electrical specs',
+      status: 'mentioned',
+      checkedAt: '2026-11-24',
+      qualifiedInquiriesCount: 8,
+    }, actor, { idempotencyKey: expKey1 });
+    await recordAiCitationCheck(sql, outcomeA.id, {
+      id: 'obs-explicit-replay',
+      platform: 'perplexity',
+      query: 'oregon led wall electrical specs',
+      status: 'cited',
+      checkedAt: '2026-11-24',
+      qualifiedInquiriesCount: 10,
+    }, actor, { idempotencyKey: expKey2 });
+    const [{ n: auditBeforeExpReplay }] = await sql<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM audit_log WHERE actor = ${actor} AND action = 'studio.seo_geo.record_citation'`;
+    const replayedExp = await recordAiCitationCheck(sql, outcomeA.id, {
+      id: 'obs-explicit-replay',
+      platform: 'perplexity',
+      query: 'oregon led wall electrical specs',
+      status: 'mentioned',
+      checkedAt: '2026-11-24',
+      qualifiedInquiriesCount: 8,
+    }, actor, { idempotencyKey: expKey1 });
+    const [{ n: auditAfterExpReplay }] = await sql<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM audit_log WHERE actor = ${actor} AND action = 'studio.seo_geo.record_citation'`;
+    assert.equal(replayedExp?.qualifiedInquiriesCount, 10, 'replaying explicit-id request with same Idempotency-Key must not regress inquiry count');
+    assert.equal(auditAfterExpReplay, auditBeforeExpReplay, 'replaying explicit-id request with same Idempotency-Key must not append duplicate audit log');
   } finally {
     await cleanupFixture([idA, idB]);
   }
