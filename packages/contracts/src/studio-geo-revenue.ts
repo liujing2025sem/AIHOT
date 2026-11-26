@@ -594,42 +594,25 @@ function hasCadLayoutHook(text: string): boolean {
 }
 
 function hasLocalWarehouseSignal(text: string, matchedSeries: readonly ChipshowWarehouseStockSeries[]): boolean {
-  if (matchedSeries.length === 0) return false;
-  // Split coordinated statements at a new subject and predicate. Coordinated
-  // locations ("at both the US warehouse and the EU warehouse") share a predicate.
-  const clauses = splitIntoClauses(stripUrls(text)).flatMap(sentence => {
-    const statements: string[] = [];
-    for (const part of sentence.split(/,\s*(?:(?:and|but|while|whereas)\s+)?|\s+(?:and|but|while|whereas)\s+/i)) {
-      const hasPredicate = /^\S.+?\s+(?:is|are|was|were|has|have|can|will|vary|varies|differ|differs|stock[s]?|carr(?:y|ies)|remain[s]?)\b/i.test(part);
-      if (!statements.length || (hasPredicate && !/^(?:only|for|except|at|in|it|they)\b/i.test(part))) statements.push(part);
-      else statements[statements.length - 1] += ' ' + part;
-    }
-    return statements;
-  });
-  const warehouseRe = /\b(?:us\s+warehouse|eu\s+warehouse|netherlands\s+warehouse|us\/eu\s+(?:local\s+)?(?:warehouse|stock)|us\/nl|local\s+stock|spot[- ]stock|local\s+inventory|fast\s+dispatch)\b/gi;
-  const otherSeriesOnlyRe = /\b(?:for\s+(?:other|another)\s+series|(?:other|another)\s+series\s+only|only\s+(?:for\s+)?(?:other|another)\s+series)\b/i;
-  // Reject if prose mentions a matched series ONLY in negated context (e.g. "No C-Slim, but US warehouse available for other series").
-  const mentionedSeries = matchedSeries.filter(s => clauses.some(c => new RegExp(seriesPattern(s).source, 'i').test(c)));
-  if (mentionedSeries.length > 0) {
-    const anySeriesPositive = mentionedSeries.some(s => hasPositivePattern(clauses, seriesPattern(s)));
-    if (!anySeriesPositive) return false;
-  }
-  return clauses.some(clause => {
-    if (!hasPositivePatternInClause(clause, warehouseRe)) return false;
-    // Any clause stating local warehouse stock is exclusively for other/another series cannot pass for the matched series.
-    if (otherSeriesOnlyRe.test(clause)) return false;
-    const negatedInSameClause = matchedSeries.some(s => {
-      const re = new RegExp(seriesPattern(s).source, 'gi');
-      let m: RegExpExecArray | null;
-      let sawAny = false;
-      let sawPositive = false;
-      while ((m = re.exec(clause)) !== null) {
-        sawAny = true;
-        if (!isMatchNegated(clause, m.index, m[0].length)) sawPositive = true;
+  const warehouse = /\b(?:us(?:\/eu)?(?:\s+local)?\s+warehouse|eu\s+warehouse|netherlands\s+warehouse|local\s+(?:warehouse|stock|inventory)|us\/(?:eu|nl)\s+(?:stock|inventory))\b/i;
+  const supply = /\b(?:in\s+stock|stock(?:ed)?|spot[- ]stock|available|inventory|fast\s+dispatch)\b/i;
+  const otherSeries = /\b(?:other|another|different)\s+series\b/i;
+  const seriesIn = (part: string) => matchedSeries.some(series => seriesPattern(series).test(part));
+  return splitIntoClauses(stripUrls(text)).some(sentence => {
+    // A fact requires its own named series, warehouse and affirmative supply statement.
+    // Keep qualifications of the same stock with it; another warehouse is a separate fact.
+    const parts = sentence.split(/,\s*(?:(?:and|but|whereas|while)\s+)?|\s+(?:but|whereas|while)\s+/i);
+    return parts.some((part, index) => {
+      if (!seriesIn(part) || !warehouse.test(part) || !supply.test(part)) return false;
+      if (PRE_NEGATION_RE.test(part) || POST_NEGATION_RE.test(part) || otherSeries.test(part) || /\bmade to order\b/i.test(part)) return false;
+      for (const next of parts.slice(index + 1)) {
+        if (warehouse.test(next) || seriesIn(next)) break;
+        // An elliptical restriction or a reference to "that stock" still describes this fact.
+        if (/^(?:(?:it|they|only|except|for)\b|(?:that|this|the)\s+(?:stock|inventory|supply)\b)/i.test(next.trim())
+            && (otherSeries.test(next) || PRE_NEGATION_RE.test(next))) return false;
       }
-      return sawAny && !sawPositive;
+      return true;
     });
-    return !negatedInSameClause;
   });
 }
 
@@ -1224,27 +1207,35 @@ function isTrustedBoundMaterial(m: BoundProjectMaterial): boolean {
   return m.verificationStatus === 'verified_primary' || m.verificationStatus === 'verified_secondary';
 }
 
-function extractEn12966Requirements(requestedStandards: readonly string[] | undefined): {
-  requiredEditionTokens: string[];
-  requiredClasses: string[];
-} {
-  const allStandards = requestedStandards ?? [];
-  const enEntries: string[] = [];
-  let inEnGroup = false;
-  const edition = /^\s*(?:edition\s*|rev(?:ision)?\.?\s*)?(?:19|20)\d{2}(?:\s*\+\s*A\d+:\d{4})?\s*$/i;
-  const classes = /^(?:(?:DSL|WL|[LRCBTDP])\d(?:\(T\))?)+$/i;
-  for (const entry of allStandards) {
-    const classCodes = entry.replace(/\b(?:class(?:es)?|and)\b|[\s,/;&]+/gi, '');
-    if (!edition.test(entry) && !classes.test(classCodes)) inEnGroup = /\ben\s*12966\b/i.test(entry);
-    if (inEnGroup) enEntries.push(entry);
-  }
-  const editionCorpus = enEntries.join(' ');
-  const editionMatches = editionCorpus.match(/\b(?:19|20)\d{2}(?:\s*\+\s*A\d+:\d{4})?\b/gi) ?? [];
-  const classMatches = editionCorpus.match(/\b(?:L[1-3]\(?T?\)?|R[1-3]|C[12]|B[1-7]|T[1-3]|D[1-4]|P[1-3]|WL[1-9]|DSL[1-4])\b/gi) ?? [];
-  return {
-    requiredEditionTokens: [...new Set(editionMatches.map(s => s.replace(/\s+/g, '').toUpperCase()))],
-    requiredClasses: [...new Set(classMatches.map(s => s.toUpperCase()))],
+function extractEn12966Requirements(requestedStandards: readonly string[] = []) {
+  const editions = new Set<string>();
+  const classes = new Set<string>();
+  let group: 'en12966' | 'other' | undefined;
+  let unresolved = false;
+  // A new standard identifier starts a group. Entries such as "Classes: L3 and R2"
+  // or "2014+A1:2018" modify that group until the next standard identifier.
+  const identifier = /\b(?:EN|IEC|ISO|DIN|UL|CSA|ASTM|NFPA|FCC|NTCIP|BS|ANSI|IEEE)\s*(?:Part\s+)?(?:[A-Z][- ]?)?\d{2,}(?:-\d+)*\b/gi;
+  const modifiers = (value: string) => {
+    if (group !== 'en12966' || !value.trim()) return;
+    const residue = value.replace(/\b(?:19|20)\d{2}(?:\s*\+\s*A\d+\s*:\s*\d{4})?\b/gi, edition => {
+      editions.add(edition.replace(/\s+/g, '').toUpperCase());
+      return ' ';
+    }).replace(/\b(?:L[1-3](?:\(T\))?|R[1-3]|C[12]|B[1-7]|T[1-3]|D[1-4]|P[1-3]|WL[1-9]|DSL[1-4])(?![a-z0-9])/gi, code => {
+      classes.add(code.toUpperCase());
+      return ' ';
+    }).replace(/\b(?:edition|rev(?:ision)?|performance|class(?:es)?|and)\b|[\s:.,/;&+()-]/gi, '');
+    if (residue) unresolved = true;
   };
+  for (const entry of requestedStandards) {
+    let start = 0;
+    for (const match of entry.matchAll(identifier)) {
+      modifiers(entry.slice(start, match.index));
+      group = /^EN\s*12966$/i.test(match[0]) ? 'en12966' : 'other';
+      start = match.index + match[0].length;
+    }
+    modifiers(entry.slice(start));
+  }
+  return { requiredEditionTokens: [...editions], requiredClasses: [...classes], unresolved };
 }
 
 function ulScopeMatchesJurisdiction(
@@ -1330,7 +1321,7 @@ function evaluateBoundEvidenceForItem(
     // Category-specific real-world engineering & jurisdiction boundaries evaluated atomically per model-matched certificate
     switch (def.id) {
       case 'en_12966_roadway_vms': {
-        const { requiredEditionTokens, requiredClasses } = extractEn12966Requirements(ctx.requestedStandards);
+        const { requiredEditionTokens, requiredClasses, unresolved } = extractEn12966Requirements(ctx.requestedStandards);
         const matchesEdition = (m: BoundProjectMaterial): boolean => {
           const ed = (m.standardEdition ?? '').replace(/\s+/g, '').toUpperCase();
           if (!ed) return false;
@@ -1353,10 +1344,10 @@ function evaluateBoundEvidenceForItem(
         const editionConflict = requiredEditionTokens.length > 0
           && eligible.some(m => Boolean(m.standardEdition?.trim()))
           && !eligible.some(matchesEdition);
-        const verifiedCovering = trusted.filter(m => matchesEdition(m) && matchesClasses(m));
+        const verifiedCovering = unresolved ? [] : trusted.filter(m => matchesEdition(m) && matchesClasses(m));
         coveringMaterials = verifiedCovering;
 
-        if (editionConflict) {
+        if (editionConflict && !unresolved) {
           evidence = 'conflicting';
           actionBucket = 'resolve_before_submittal';
           detailZh = `EN 12966 证书版本与标书要求（${requiredEditionTokens.join(' / ')}）不一致，禁止用旧版证书替代。`;
@@ -1953,17 +1944,31 @@ function scrubPublicText(value: string): string {
   return cleaned === decoded ? value : cleaned;
 }
 
-function filterPublicEnglishParts(value: string, cleanText: (text: string) => string): string {
-  return value.split(/(\bhttps?:\/\/[^\s<>"']+)/gi).map((part, i) =>
-    i % 2 === 0 ? cleanText(scrubPublicText(part)) : isSafePublicEnglishUrl(part) ? part : '',
-  ).join('');
-}
-
-function sanitizePublicEnglish(value: string): string {
-  return filterPublicEnglishParts(value, text => text
-    .replace(/\(\s*(?:contact|tel|phone|email)?[\s/:,-]*\)/gi, '')
-    .replace(/\s+/g, ' '))
-    .trim();
+/** Only prose may mix a URL with punctuation. Structured reference URLs are
+ * validated separately and inserted verbatim by their builder. */
+function sanitizePublicEnglish(value: string, limit = Infinity): string {
+  const parts: string[] = [];
+  let offset = 0;
+  let length = 0;
+  const prose = (raw: string) => {
+    const clean = scrubPublicText(raw).replace(/\(\s*(?:contact|tel|phone|email)?[\s/:,-]*\)/gi, '').slice(0, Math.max(0, limit - length));
+    length += clean.length;
+    parts.push(clean);
+  };
+  for (const match of value.matchAll(/([([]?)(https?:\/\/[^\s<>"']+)/gi)) {
+    prose(value.slice(offset, match.index));
+    const opening = match[1];
+    const closing = opening === '(' ? ')' : opening === '[' ? ']' : '';
+    const wrapped = closing !== '' && match[2].endsWith(closing);
+    const url = wrapped ? match[2].slice(0, -1) : match[2];
+    if (length < limit && isSafePublicEnglishUrl(url)) {
+      parts.push(match[0]);
+      length += match[0].length;
+    }
+    offset = match.index + match[0].length;
+  }
+  prose(value.slice(offset));
+  return parts.join('').replace(/\s+/g, ' ').trim();
 }
 
 function formatPublicEnglishDeadline(raw: string | null | undefined): string {
@@ -1975,19 +1980,6 @@ function formatPublicEnglishDeadline(raw: string | null | undefined): string {
     return `${cleaned} (original time zone not stated in source notice; verify before submittal)`;
   }
   return cleaned;
-}
-
-/** Shared final egress guard across all 4 public English outputs (preserves safe HTTP URLs; scrubs any residual unsafe URLs, PII, CJK/Kana, internal codenames, BENCHMARK_ONLY). */
-function finalizePublicEnglishOutput(output: string): string {
-  return output
-    .split('\n')
-    .map(line => {
-      return filterPublicEnglishParts(line, text => text
-        .replace(/\[\s*\]/g, '')
-        .replace(/[ \t]{2,}/g, ' '))
-        .trimEnd();
-    })
-    .join('\n');
 }
 
 export type BidKitExternalReference = {
@@ -2079,7 +2071,7 @@ export function buildPreBidChecklistEn(input: BidKitExportInput = {}): string {
   const clarificationDeadline = formatPublicEnglishDeadline(ctx?.clarificationDeadline) || '[Clarification cutoff to confirm]';
   const modelParts = [
     sanitizePublicEnglish(ctx?.proposedModel ?? ''),
-    ...(ctx?.proposedSeries ?? input.linkedSeries ?? []).map(sanitizePublicEnglish),
+    ...(ctx?.proposedSeries ?? input.linkedSeries ?? []).map(series => sanitizePublicEnglish(series)),
   ].filter(Boolean);
   const uniqueModels = [...new Set(modelParts)];
   const proposedConfig = uniqueModels.length ? uniqueModels.join(' / ') : '[Proposed display model & configuration to confirm]';
@@ -2155,7 +2147,7 @@ export function buildPreBidChecklistEn(input: BidKitExportInput = {}): string {
     `Next step: Share the project reference, tender clauses, acknowledged addenda, and site interface details through the Chipshow project enquiry channel${shortcode ? ` (Reference: ${shortcode})` : ''} to prepare a configuration-matched drawing and submittal pack.`,
   );
 
-  return finalizePublicEnglishOutput(lines.join('\n'));
+  return lines.join('\n');
 }
 
 /**
@@ -2226,7 +2218,7 @@ export function buildRfiClarificationBlockEn(input: BidKitExportInput = {}): str
     );
   }
 
-  return finalizePublicEnglishOutput(lines.join('\n'));
+  return lines.join('\n');
 }
 
 export type LlmsTxtEntryInput = {
@@ -2240,18 +2232,18 @@ export type LlmsTxtEntryInput = {
 /** Pure deterministic 1-line llms.txt generator (strictly 0 CJK/Kana, 0 AIHOT/Unishine/Hemao, 0 PII, 0 BENCHMARK_ONLY). */
 export function buildLlmsTxtEntry(input: LlmsTxtEntryInput): string {
   const title = sanitizePublicEnglish(input.titleEn) || 'Chipshow Commercial LED Engineering Guide';
-  const summary = sanitizePublicEnglish(input.summaryEn).slice(0, 220)
+  const summary = sanitizePublicEnglish(input.summaryEn, 220)
     || 'Engineering sizing, compliance, and submittal checklist for commercial LED displays.';
   const targetUrl = input.url && isOwnedChipshowUrl(input.url) && isSafePublicEnglishUrl(input.url)
     ? input.url.trim()
     : 'https://www.chipshow.com/guides/pending-slug/';
-  const series = (input.linkedSeries ?? []).map(sanitizePublicEnglish).filter(Boolean);
+  const series = (input.linkedSeries ?? []).map(series => sanitizePublicEnglish(series)).filter(Boolean);
   const metaParts = [
     ...(series.length ? [`Series: ${series.join(', ')}`] : []),
     ...(input.geoTopicId && d5GeoTopicIdSchema.safeParse(input.geoTopicId).success ? [`Topic: ${input.geoTopicId}`] : []),
   ];
   const suffix = metaParts.length ? ` (${metaParts.join('; ')})` : '';
-  return finalizePublicEnglishOutput(`- [${title}](${targetUrl}): ${summary}${suffix}`);
+  return `- [${title}](${targetUrl}): ${summary}${suffix}`;
 }
 
 export type CadConversionCalloutInput = {
@@ -2280,7 +2272,7 @@ export function buildCadConversionCalloutEn(input: CadConversionCalloutInput = {
   if (shortcode) {
     lines.push(`- Fast engineering desk reference code: ${shortcode}`);
   }
-  return finalizePublicEnglishOutput(lines.join('\n'));
+  return lines.join('\n');
 }
 
 export function summarizeGeoOutcomes(

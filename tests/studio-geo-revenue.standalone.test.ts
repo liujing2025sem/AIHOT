@@ -936,3 +936,51 @@ test('Review hardening: atomic model-matched certs, 4-generator egress safety, s
     assert.equal(result.checks.find(c => c.id === 'local_warehouse_spot_stock')?.passed, expected, bodyEn);
   }
 });
+
+test('Ticket 07 public exports, standards groups and regional stock claims', () => {
+  for (const url of ['https://agency.example', 'https://agency.example/cad%20files/drawing(1).pdf?series[]=C-Slim']) {
+    const ref = { identity: 'EXTERNAL_AUTHORITY_REF' as const, publisher: 'Agency', sourceUrl: url, attributionRequired: true };
+    for (const build of [buildPreBidChecklistEn, buildRfiClarificationBlockEn]) {
+      assert.ok(build({externalReferences: [ref]}).includes('[' + url + ']'));
+    }
+    assert.ok(buildLlmsTxtEntry({titleEn:'Guide', summaryEn:'See (' + url + ') for dimensions.'}).includes('(' + url + ')'));
+  }
+  for (const phone of ['+12025550123','%2B12025550123','%2b1%20202%20555%200123']) {
+    const field = 'contact_' + phone + '_desk';
+    const target = 'https://agency.example/redirect?to=' + encodeURIComponent('https://agency.example/' + field);
+    for (const build of [buildPreBidChecklistEn, buildRfiClarificationBlockEn]) {
+      const result = build({context:{projectRef:field},externalReferences:[{identity:'EXTERNAL_AUTHORITY_REF',publisher:'Agency',sourceUrl:target}]});
+      assert.doesNotMatch(result,/12025550123|555(?:%20|\s)0123|redirect\?to/);
+    }
+    const summary = buildLlmsTxtEntry({titleEn:'Guide', summaryEn:'See (' + target + ') for dimensions.'});
+    assert.doesNotMatch(summary,/redirect\?to|\(\s*\)|\(\s*for dimensions/);
+  }
+  const en = 'EN 12966:2014+A1:2018';
+  for (const [standards, edition, expected] of [
+    [[en, 'IEC 60529','1989'], '2014+A1:2018', 'covered'],
+    [[en + ' Class L3','DIN 4102-1 Class B1'], '2014+A1:2018','covered'],
+    [['EN 12966','Class L3','2014+A1:2018'],'2007','conflicting'],
+    [[en, 'Classes: L3 and R2'],'2014+A1:2018','needs_review'],
+    [[en, 'Classes L3 and R2'],'2014+A1:2018','needs_review'],
+    [[en, 'Class to be determined by owner'],'2014+A1:2018','needs_review'],
+  ] as const) {
+    const check = evaluateProjectBidMaterialCheck({context:{jurisdiction:'EU',scenario:'roadway_vms',proposedModel:'V1',requestedStandards:standards},
+      materials:[{id:'v1',title:'V1 certificate',category:'en_12966_roadway_vms',verificationStatus:'verified_primary',evidenceIdentity:'FIRST_PARTY_MEASURED',
+        coveredModels:['V1'],standardCode:'EN 12966',standardEdition:edition,performanceClasses:['L3']}]});
+    assert.equal(check.items.find(i => i.id === 'en_12966_roadway_vms')?.evidence, expected, standards.join(', '));
+  }
+  for (const [bodyEn, expected] of [
+    ['C-Slim is in stock at the US warehouse, and lead times for other series vary.',true],
+    ['C-Slim is in stock at the US warehouse, and prices for other series differ.',true],
+    ['C-Slim is in stock at the US warehouse, but the EU warehouse has stock for other series only.',true],
+    ['C-Slim is in stock at the US warehouse, but it is not available at the EU warehouse.',true],
+    ['C-Slim is out of stock at both the US warehouse and the EU warehouse.',false],
+    ['C-Slim is made to order, and the US warehouse has stock for another series only.',false],
+    ['C-Slim is made to order. The US warehouse has stock, but only for other series.',false],
+    ['C-Slim is made to order. The US warehouse has stock, but that stock is for other series only.',false],
+    ['C-Slim. US warehouse.',false],
+  ] as const) {
+    const check = evaluateCommercialConversionReadiness({titleEn:'C-Slim specification',bodyEn});
+    assert.equal(check.checks.find(i => i.id === 'local_warehouse_spot_stock')?.passed, expected, bodyEn);
+  }
+});
