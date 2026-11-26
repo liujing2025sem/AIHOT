@@ -1,14 +1,16 @@
 import { useId, useState } from 'react';
-import { compareNoticeHistory, noticeVersionsSchema, parseNoticeClauses, tenderPortals, type NoticeClauses, type NoticeVersions } from '@aihot/contracts/tender-notice';
+import { compareNoticeHistory, noticeVersionsSchema, tenderPortals, type NoticeClauses, type NoticeVersions } from '@aihot/contracts/tender-notice';
 import { useAdminAction } from './action';
 import { Button, Input, Select } from './ui';
 
-function blankVersion() { return {issuedAt:'',text:''}; }
+const probePath='/api/admin/studio/seo-geo/tender-probe';
+function blankVersion() { return {issuedAt:'',text:'',lot:''}; }
 export function TenderNoticePanel({taskId, versions}: {taskId?:string; versions?:NoticeVersions}) {
   const id=useId();
   const command=useAdminAction();
-  const [rows,setRows]=useState(()=>versions?.map(v=>({issuedAt:v.issuedAt,text:JSON.stringify(v.clauses,null,2)})) ?? [blankVersion(),blankVersion()]);
+  const [rows,setRows]=useState(()=>versions?.map(v=>({issuedAt:v.issuedAt,text:JSON.stringify(v.clauses,null,2),lot:''})) ?? [blankVersion(),blankVersion()]);
   const [error,setError]=useState('');
+  const [comparing,setComparing]=useState(false);
   const [preview,setPreview]=useState<NoticeVersions|null>(null);
   const [portal,setPortal]=useState<(typeof tenderPortals)[number]>('TED');
   const [url,setUrl]=useState('');
@@ -17,33 +19,52 @@ export function TenderNoticePanel({taskId, versions}: {taskId?:string; versions?
     setRows(previous=>previous.map((v,n)=>n===i?{...v,...patch}:v));
     setPreview(null);setError('');
   }
-  function compare() {
+  async function compare() {
+    setComparing(true);
+    setPreview(null);
+    setError('');
     try {
-      const parsed=noticeVersionsSchema.safeParse(rows.map(row=>({issuedAt:row.issuedAt,clauses:parseNoticeClauses(row.text)})));
+      const candidates=[];
+      for (const [i,row] of rows.entries()) {
+        const versionLabel=i===0?'原公告':'补遗或修订 '+i;
+        if(!row.text.trim()) throw Error(versionLabel+'还未粘贴公告条款。');
+        const result=await command.run<{clauses:NoticeClauses}>('POST',probePath,
+          {mode:'offline',text:row.text,...(row.lot.trim() && {lot:row.lot.trim()})},
+          {revalidate:false,label:'核对'+versionLabel});
+        if(!result) throw Error(versionLabel+'：'+(command.getLastOutcome()?.message ?? '请逐项粘贴公告原文。'));
+        candidates.push({issuedAt:row.issuedAt,clauses:result.clauses});
+      }
+      const parsed=noticeVersionsSchema.safeParse(candidates);
       if(!parsed.success) throw Error('请逐版填写有效的发布日期，并按先后排列；同日多版须填含时区的具体时刻。');
-      setPreview(parsed.data);setError('');
-    } catch(e) {setPreview(null);setError(e instanceof Error ? e.message : '公告无法核对');}
+      setPreview(parsed.data);
+    } catch(e) {
+      setError(e instanceof Error ? e.message : '公告无法核对');
+    } finally {
+      setComparing(false);
+    }
   }
   async function probe() {
-    const result=await command.run<{clauses:NoticeClauses}>('POST','/api/admin/studio/seo-geo/tender-probe',
-      {mode:'online',portal,url,confirmed},{revalidate:false,label:'单源试读',success:'已试读，请核对条款后应用。'});
+    const lot=rows.at(-1)?.lot.trim();
+    const result=await command.run<{clauses:NoticeClauses}>('POST',probePath,
+      {mode:'online',portal,url,confirmed,...(lot && {lot})},{revalidate:false,label:'单源试读',success:'已试读，请核对条款后应用。'});
     setConfirmed(false);
     if(result) edit(rows.length-1,{text:JSON.stringify(result.clauses,null,2)});
   }
   return <details className="min-w-0 rounded-card border border-line p-4">
     <summary className="cursor-pointer font-semibold">公告与补遗核对</summary>
     <div className="mt-4 grid min-w-0 gap-3 text-sm">
-      <p>同一项目、同一标段按发布时间顺序粘贴。每行填写字段名和原文，可用截标时间、原始时区、标段、采购范围、电气要求、结构要求、EMC 要求、UL 要求。补遗只填变动项；明确撤回的条款可用 JSON 的 null 表示。</p>
-      {rows.map((row,i)=><fieldset className="grid min-w-0 gap-2" key={i}>
+      <p>按发布时间粘贴同一项目、同一标段的公告原文、网页源码或官方数据。也可按「采购范围：原文」「截标时间：原文」逐项粘贴。补遗只填变动项。</p>
+      {rows.map((row,i)=><fieldset className="grid min-w-0 gap-2" key={i} disabled={comparing}>
         <legend className="font-semibold">{i===0?'原公告':'补遗或修订 '+i}</legend>
         <label>发布日期或带时区的时刻<Input value={row.issuedAt} placeholder="YYYY-MM-DD" onChange={e=>edit(i,{issuedAt:e.target.value})}/></label>
+        <label>标段编号（多标段公告填写）<Input value={row.lot} onChange={e=>edit(i,{lot:e.target.value})}/></label>
         <label htmlFor={id+'-clause-'+i}>公告条款</label>
         <textarea id={id+'-clause-'+i} className="block w-full rounded-card border border-line bg-surface p-2" rows={3} value={row.text} onChange={e=>edit(i,{text:e.target.value})}/>
       </fieldset>)}
       <div className="flex flex-wrap gap-2">
-        <Button disabled={rows.length>=12} onClick={()=>{setRows([...rows,blankVersion()]);setPreview(null)}}>添加下一版</Button>
-        {rows.length>Math.max(2,versions?.length??0) && <Button onClick={()=>{setRows(rows.slice(0,-1));setPreview(null)}}>移除末尾新增版本</Button>}
-        <Button onClick={compare}>离线比较</Button>
+        <Button disabled={comparing || rows.length>=12} onClick={()=>{setRows([...rows,blankVersion()]);setPreview(null)}}>添加下一版</Button>
+        {rows.length>Math.max(2,versions?.length??0) && <Button disabled={comparing} onClick={()=>{setRows(rows.slice(0,-1));setPreview(null)}}>移除末尾新增版本</Button>}
+        <Button busy={comparing} disabled={command.isPending('单源试读')} onClick={compare}>离线比较</Button>
       </div>
       {error && <p role="alert">{error}</p>}
       {preview && <div aria-live="polite">{compareNoticeHistory(preview).map(diff=><section key={diff.issuedAt}>
@@ -58,7 +79,7 @@ export function TenderNoticePanel({taskId, versions}: {taskId?:string; versions?
           <label>采购门户<Select value={portal} onChange={e=>{setPortal(e.target.value as typeof portal);setConfirmed(false)}}>{tenderPortals.map(p=><option key={p}>{p}</option>)}</Select></label>
           <label>公告官网网址<Input value={url} type="url" onChange={e=>{setUrl(e.target.value);setConfirmed(false)}}/></label>
           <label><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/> 确认单次读取此网址并填入最后一版</label>
-          <Button busy={command.busy} disabled={!confirmed || !url.trim()} onClick={probe}>试读此公告</Button>
+          <Button busy={command.isPending('单源试读')} disabled={comparing || !confirmed || !url.trim()} onClick={probe}>试读此公告</Button>
         </div>
       </details>
     </div>

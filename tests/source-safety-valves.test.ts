@@ -1,3 +1,4 @@
+import {readFile} from 'node:fs/promises';
 // P0-3 safety-valve verification: when COLLECT_ENABLED is false (or unset), every manual source
 // preview, fetch, icon probe, studio source collect, material extract, content presentation/extract
 // rerun, forced collectSource, and scheduler entry point refuses/skips with 0 outbound HTTP requests
@@ -18,6 +19,7 @@ import { extractArticleBody } from "@aihot/backend/content/extract";
 import { queueProcessing } from "@aihot/backend/jobs/content";
 import { importLink } from "@aihot/backend/studio/studio-pitch";
 import { registerAdmin } from "../apps/api/src/routes/admin.ts";
+import { registerAdminStudioSeoGeo } from '../apps/api/src/routes/admin-studio-seo-geo.ts';
 import { registerAdminStudio } from "../apps/api/src/routes/admin-studio.ts";
 
 const T = tag();
@@ -73,6 +75,7 @@ test("COLLECT_ENABLED=false (and unset) blocks all manual preview/fetch/icon/ext
   t.after(() => app.close());
   registerAdmin(app);
   registerAdminStudio(app);
+  registerAdminStudioSeoGeo(app);
 
   const prevAdmin = config.devAdmin;
   const prevCollect = process.env.COLLECT_ENABLED;
@@ -102,6 +105,30 @@ test("COLLECT_ENABLED=false (and unset) blocks all manual preview/fetch/icon/ext
   for (const valveValue of ["false", undefined] as const) {
     if (valveValue === undefined) delete process.env.COLLECT_ENABLED;
     else process.env.COLLECT_ENABLED = valveValue;
+    const probe = (payload:object) => app.inject({method:'POST',url:'/api/admin/studio/seo-geo/tender-probe',headers,payload});
+    const blocked = await probe({mode:'online',url:'https://ted.europa.eu/en/notice/1',portal:'TED',confirmed:true});
+    assert.equal(blocked.statusCode,409);
+    assert.equal(blocked.json().status,409);
+    for (const [file, expected] of [
+      ['oregon-metro-4683.html','Dec 8, 2026 2:00PM'], ['canadabuys-bcs25-tl-01.html','2024/10/07 19:00 EDT'],
+      ['find-a-tender-040716-2025.ocds.json','2025-07-28T12:00:00+01:00'], ['sam-b8b927e49b424f9eaa40119f3f0ca523.csv','2026-12-18T10:00:00-05:00'],
+      ['ted-143640-2026.search.json',undefined],
+    ] as const) {
+      const sample=await readFile(new URL('./fixtures/tender-portals/'+file,import.meta.url),'utf8');
+      const multiLot=file.startsWith('find-a-tender');
+      if(multiLot) assert.equal((await probe({mode:'offline',text:sample})).statusCode,422);
+      const result=await probe({mode:'offline',text:sample,...(multiLot?{lot:'1'}:{})});
+      assert.equal(result.statusCode,200,file+': '+result.body);
+      assert.equal(result.json().clauses.deadline,expected);
+      assert.ok(result.json().clauses.scope);
+    }
+    const shell=await readFile(new URL('./fixtures/tender-portals/sam-b8b927e49b424f9eaa40119f3f0ca523.shell.html',import.meta.url),'utf8');
+    for (const text of [shell,'Lot: east\nLot: west']) {
+      const response=await probe({mode:'offline',text});
+      assert.equal(response.statusCode,422);
+      assert.equal(response.json().status,422);
+      assert.match(response.json().detail,/粘贴/);
+    }
     assert.equal(config.collectEnabled, false);
 
     // 1. Draft preview endpoint

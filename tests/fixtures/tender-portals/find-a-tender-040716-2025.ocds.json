@@ -1,0 +1,31 @@
+{
+  "releases": [
+    {
+      "id": "040716-2025",
+      "ocid": "ocds-h6vhtk-0556c2",
+      "date": "2025-07-17T09:23:41+01:00",
+      "tag": [
+        "tenderUpdate"
+      ],
+      "tender": {
+        "title": "Christmas Lights Switch-On Event and Big Day Out",
+        "description": "The Christmas Switch-on is a free family event which takes place the first Saturday following Remembrance Sunday in November of each year. Dartford has hosted the event for over 20 years.\nThe Big Day Out, now in its 4th year is a free 2-day family fun weekend held in Central Park in July each year",
+        "tenderPeriod": {
+          "endDate": "2025-07-28T12:00:00+01:00"
+        },
+        "lots": [
+          {
+            "id": "1",
+            "title": "Christmas Lights Switch On",
+            "description": "The contractor will hire and manage the following:\n•\tStage\nLimited space means a specified size is required; 6.1m wide x 4.88m deep with roof frame to span over the stage and with front of stage barriers for use on hard standing, including 2m gate for disabled access.\nThe stage must be delivered, built, derigged and taken from site the same day. Access to the site is available from 6.30am.\n•\tPA/Sound\nPA, FOH Stage Monitor System, Control side of stage, Microphones & DI's, RF Equipment and Technical Services\n•\tStage Lighting\nTechnical specification as deemed appropriate by the contractor\n•\tGenerator\nTechnical specification as deemed appropriate by the contractor\n•\tStage Management"
+          },
+          {
+            "id": "2",
+            "title": "Big Day Out",
+            "description": "The successful contractor will hire and manage the following:\n•\tStage\nA stage with a maximum size of 7m wide x 45m deep with roof frame to span over the stage and with front of stage barriers, for use on grass.\nThe stage must be delivered and built on the Friday before the event then derigged and taken from site at the close of the event on the Sunday.\n•\tPA/Sound\nPA, FOH Stage Monitor System, Control side of stage, Microphones & DI's, RF Equipment and Technical Services\n•\tStage Lighting\nTechnical specification as deemed appropriate by the contractor, likely minimal given that the event takes place in daylight.\n•\tGenerator\nTechnical specification as deemed appropriate by the contractor\n•\tMobile screen\nThere will be one mobile screen side stage, wholly managed by the contractor. The Council is open to appropriate recommendations in respect of the screen, but the following has worked well in previous years;\n5m x 3m LED screen with 4.8mm Pixel pitch and Audio. The screen to be delivered, installed and taken away, and at least one on-site technician to remain for the 2 days of the event."
+          }
+        ]
+      }
+    }
+  ]
+}

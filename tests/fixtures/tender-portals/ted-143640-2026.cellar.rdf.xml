@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<rdf:RDF
+	xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+	xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#"
+	xmlns:ns2="http://data.europa.eu/a4g/ontology#"
+	xmlns:ns3="http://www.w3.org/ns/adms#" >
+  <rdf:Description rdf:about="http://data.europa.eu/a4g/resource/id_0e44bcf3-b161-42da-b1e0-f29716f2eb47_Notice">
+    <rdf:type rdf:resource="http://data.europa.eu/a4g/ontology#Notice38" />
+    <rdf:type rdf:resource="http://data.europa.eu/a4g/ontology#ContractModificationNotice" />
+    <rdf:type rdf:resource="http://data.europa.eu/a4g/ontology#Notice" />
+    <ns2:hasPublicationDate rdf:datatype="http://www.w3.org/2001/XMLSchema#date">2026-03-02</ns2:hasPublicationDate>
+    <ns2:refersToLot rdf:resource="http://data.europa.eu/a4g/resource/id_0e44bcf3-b161-42da-b1e0-f29716f2eb47_Lot_LOT-0001" />
+    <ns2:refersToPrevious rdf:resource="http://data.europa.eu/a4g/resource/id_9c65dbcc-604e-4220-be85-7ab1ee42b17c-02_Notice" />
+    <ns2:refersToProcedure rdf:resource="http://data.europa.eu/a4g/resource/id_0e44bcf3-b161-42da-b1e0-f29716f2eb47_Procedure_6dcsBnuV4FTNoRpTZHckqN" />
+    <ns3:identifier rdf:resource="http://data.europa.eu/a4g/resource/id_0e44bcf3-b161-42da-b1e0-f29716f2eb47_NoticeIdentifier_aHt4iskyRUJYALjw7mSMu2" />
+    <ns2:hasESenderDispatchDate rdf:datatype="http://www.w3.org/2001/XMLSchema#dateTime">2026-02-27T08:41:35Z</ns2:hasESenderDispatchDate>
+    <ns2:hasFormType rdf:resource="http://publications.europa.eu/resource/authority/form-type/cont-modif" />
+    <ns2:hasNoticePublicationNumber>00143640-2026</ns2:hasNoticePublicationNumber>
+    <ns2:hasNoticeType rdf:resource="http://publications.europa.eu/resource/authority/notice-type/can-modif" />
+    <ns2:hasOJSIssueNumber>42/2026</ns2:hasOJSIssueNumber>
+    <ns2:hasOfficialLanguage rdf:resource="http://publications.europa.eu/resource/authority/language/ENG" />
+    <ns2:hasVersion>03</ns2:hasVersion>
+    <ns2:refersToRole rdf:resource="http://data.europa.eu/a4g/resource/id_0e44bcf3-b161-42da-b1e0-f29716f2eb47_Buyer_PbuuQVDAP9jvgtF6eprdW2" />
+    <ns2:refersToRole rdf:resource="http://data.europa.eu/a4g/resource/id_0e44bcf3-b161-42da-b1e0-f29716f2eb47_OfflineAccessProvider_PbuuQVDAP9jvgtF6eprdW2" />
+    <ns2:refersToRole rdf:resource="http://data.europa.eu/a4g/resource/id_0e44bcf3-b161-42da-b1e0-f29716f2eb47_Tenderer_TPA-0001" />
+    <ns2:refersToRole rdf:resource="http://data.europa.eu/a4g/resource/id_0e44bcf3-b161-42da-b1e0-f29716f2eb47_ProcurementServiceProvider_AxEoDZth6eN89p7o8GWdBS" />
+    <ns2:refersToRole rdf:resource="http://data.europa.eu/a4g/resource/id_0e44bcf3-b161-42da-b1e0-f29716f2eb47_ReviewProcedureInformationProvider_Y3vsYbNpt7A7w3h5QRbDGe" />
+    <ns2:refersToRole rdf:resource="http://data.europa.eu/a4g/resource/id_0e44bcf3-b161-42da-b1e0-f29716f2eb47_Reviewer_HBZqzmXmqAGGfCCdRS6PhM" />
+    <ns2:announcesContractAmendment rdf:resource="http://data.europa.eu/a4g/resource/id_0e44bcf3-b161-42da-b1e0-f29716f2eb47_ContractAmendment_QDVw9P5vNjDmtQprjJMs4a" />
+    <ns2:refersToAwardDecision rdf:resource="http://data.europa.eu/a4g/resource/id_0e44bcf3-b161-42da-b1e0-f29716f2eb47_AwardDecision_CON-0001" />
+    <ns2:refersToContractToBeModified rdf:resource="http://data.europa.eu/a4g/resource/id_0e44bcf3-b161-42da-b1e0-f29716f2eb47_SettledContract_CON-0001" />
+    <ns2:refersToNoticeAwardInformation rdf:resource="http://data.europa.eu/a4g/resource/id_0e44bcf3-b161-42da-b1e0-f29716f2eb47_NoticeAwardInformation_JryEpNBTCzNfzKbsxaXwjt" />
+  </rdf:Description>
+</rdf:RDF>
