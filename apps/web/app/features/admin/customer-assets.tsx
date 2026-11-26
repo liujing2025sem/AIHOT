@@ -37,7 +37,7 @@ export function CustomerAssets() {
   const energy=partialCost?null:energyCostBlock(numeric,region,format,siteRate);
   return <details className="min-w-0 rounded-card border border-line p-4" onToggle={e=>setOpen(e.currentTarget.open)}>
     <summary className="cursor-pointer font-semibold">客户投标资料与运行成本</summary>
-    {open && <div className="mt-4 grid min-w-0 gap-4">
+    {open && <div className="mt-4 grid min-w-0 grid-cols-1 gap-4">
       <section><h3 className="font-semibold">项目机会卡</h3>
         {samples.length>0 && <label>采购实例 <select aria-label="采购实例" className="max-w-full" value={sample?.key} onChange={e=>setKey(e.target.value)}>
           {samples.map(s=><option key={s.key} value={s.key}>{s.buyerBriefEn?.project??s.title}</option>)}</select></label>}
