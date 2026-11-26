@@ -1,4 +1,4 @@
-import { compareNoticeHistory, noticeVersionsSchema, type NoticeVersions, type NoticeClauses } from './tender-notice.ts';
+import { compareNoticeTime, compareNoticeHistory, noticeVersionsSchema, type NoticeVersions, type NoticeClauses } from './tender-notice.ts';
 export { compareTenderNoticeVersions } from './tender-notice.ts';
 import { z } from 'zod';
 import {
@@ -286,8 +286,14 @@ export type ProjectRequirementCategory =
   | 'addenda_and_submittal_alignment'
   | 'witness_testing_and_handover';
 
+export const projectCardSchema=z.object({
+  id:z.string().trim().min(1).max(200),kind:z.enum(['reply','replacement']),title:z.string().max(300),
+  evidenceIds:z.array(z.string().max(200)).max(40),
+});
+export type ProjectCard=z.infer<typeof projectCardSchema>;
 export type ProjectContextInput = {
   tenderNoticeVersions?: NoticeVersions;
+  knowledgeCards?: ProjectCard[];
   replyCardId?: string;
   replacementCardId?: string;
   projectRef?: string | null;
@@ -357,6 +363,7 @@ export const PROJECT_REQUIREMENT_CATEGORIES = [
 
 export const projectContextInputSchema = z.object({
   tenderNoticeVersions: noticeVersionsSchema.optional(),
+  knowledgeCards:z.array(projectCardSchema).max(80).optional(),
   replyCardId: z.string().trim().min(1).max(200).optional(),
   replacementCardId: z.string().trim().min(1).max(200).optional(),
   projectRef: z.string().trim().max(260).nullable().optional(),
@@ -470,6 +477,7 @@ export type ProjectBidCounts = {
 
 export type ProjectBidMaterialCheck = {
   tenderNoticeVersions?: NoticeVersions;
+  knowledgeCards?: ProjectCard[];
   replyCardId?: string;
   replacementCardId?: string;
   rulesVersion: typeof PROJECT_BID_RULES_VERSION;
@@ -618,7 +626,7 @@ function hasLocalWarehouseSignal(text: string, matchedSeries: readonly ChipshowW
     const predicate = (part: string) => supply.test(part) || /\b(?:is|are|was|were|has|have|can|will|vary|varies|differ|differs|only)\b/i.test(part);
     for (const segment of sentence.split(/,\s*(?:(?:and|but|whereas|while)\s+)?|\s+(?:and|but|whereas|while)\s+/i)) {
       const last = parts.at(-1);
-      if (!last || (predicate(last) && predicate(segment))) parts.push(segment);
+      if (!last || (predicate(last) && (predicate(segment) || /^not\s+(?:the\s+)?(?:US|EU|Netherlands)\s+warehouse/i.test(segment)))) parts.push(segment);
       else parts[parts.length - 1] += ' ' + segment;
     }
     return parts.some((part, index) => {
@@ -627,7 +635,7 @@ function hasLocalWarehouseSignal(text: string, matchedSeries: readonly ChipshowW
       for (const next of parts.slice(index + 1)) {
         if (warehouse.test(next) || seriesIn(next)) break;
         // An elliptical restriction or a reference to "that stock" still describes this fact.
-        if (/^(?:(?:it|they|only|except|for|with|without)\b|(?:that|this|the)\s+(?:stock|inventory|supply)\b)/i.test(next.trim())
+        if (/^(?:(?:which|no longer|it|they|only|except|for|with|without)\b|(?:that|this|the)\s+(?:stock|inventory|supply)\b)/i.test(next.trim())
             && (otherSeries.test(next) || PRE_NEGATION_RE.test(next))) return false;
       }
       return true;
@@ -809,27 +817,36 @@ export function evaluateCommercialConversionReadiness(input: CommercialConversio
 function parseTimestampMs(value: string | null | undefined): number | null {
   if (!value) return null;
   const trimmed = value.trim();
-  const ms = Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(trimmed) ? `${trimmed}T00:00:00Z` : trimmed);
+  const ms = Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(trimmed) ? `${trimmed}T00:00:00Z` : /(?:Z|[+-]\d\d:\d\d)$/i.test(trimmed) ? trimmed : trimmed+'Z');
   return Number.isFinite(ms) ? ms : null;
 }
 
 function currentNoticeContext(ctx: ProjectContextInput | null): ProjectContextInput | null {
   if (!ctx?.tenderNoticeVersions?.length) return ctx;
   const current: NoticeClauses = Object.assign({}, ...ctx.tenderNoticeVersions.map(v=>v.clauses));
+  const base = current.deadline === undefined ? ctx.submissionDeadline : current.deadline;
+  const oldZone = ctx.tenderNoticeVersions.flatMap(v => v.clauses.timezone ? [v.clauses.timezone] : [])
+    .find(zone => base?.endsWith(' '+zone));
+  let deadline = base?.trim();
+  if (deadline && current.timezone !== undefined) {
+    if (oldZone) deadline = deadline.slice(0, -(oldZone.length+1));
+    else deadline = deadline.replace(/\s+(?:UTC|GMT|[EPCM][DS]T|CET|CEST)$/i,'');
+    deadline = [deadline,current.timezone].filter(Boolean).join(' ');
+  }
   return {...ctx,
-    ...(current.deadline !== undefined ? {submissionDeadline:current.deadline ? [current.deadline,current.timezone].filter(Boolean).join(' ') : null} : {}),
+    submissionDeadline: deadline || null,
     ...(current.lot !== undefined ? {lotRef:current.lot} : {}),
   };
 }
 
 function exportedRevision(ctx: ProjectContextInput | null, fallback: string) {
   const latest = ctx?.tenderNoticeVersions?.at(-1);
-  if (latest && Date.parse(latest.issuedAt) >= (parseTimestampMs(ctx?.addendumUpdatedAt) ?? -Infinity))
+  if (latest && (!ctx?.addendumUpdatedAt || compareNoticeTime(latest.issuedAt,ctx.addendumUpdatedAt) >= 0))
     return 'Notice revised ' + latest.issuedAt + ' (confirm acknowledgement of this version)';
   return sanitizePublicEnglish(ctx?.tenderRevision ?? (ctx?.addendumUpdatedAt ? 'Addendum ' + ctx.addendumUpdatedAt : '')) || fallback;
 }
 
-type ClauseUpdate = { issuedAt: string; summary: string };
+type ClauseUpdate = { issuedAt: string; summary: string; revised?: boolean; required?: boolean };
 function latestClauseUpdates(ctx: ProjectContextInput) {
   const updates=new Map<ProjectRequirementCategory,ClauseUpdate>();
   if (ctx.addendumUpdatedAt && parseTimestampMs(ctx.addendumUpdatedAt)!==null) {
@@ -839,9 +856,9 @@ function latestClauseUpdates(ctx: ProjectContextInput) {
   for (const diff of ctx.tenderNoticeVersions ? compareNoticeHistory(ctx.tenderNoticeVersions) : []) {
     for (const id of diff.impactedRequirementIds) {
       const prior=updates.get(id);
-      if (prior && Date.parse(prior.issuedAt)>Date.parse(diff.issuedAt)) continue;
+      if (prior && compareNoticeTime(prior.issuedAt,diff.issuedAt)>0) continue;
       const summary=diff.changes.filter(c=>c.requirement===id).map(c=>c.label+'：'+(c.after??'已撤回')).join('；');
-      updates.set(id,{issuedAt:diff.issuedAt,summary});
+      updates.set(id,{issuedAt:diff.issuedAt,summary,revised:true,required:diff.changes.some(c=>c.requirement===id && c.after!==null)});
     }
   }
   return updates;
@@ -1276,14 +1293,14 @@ function extractEn12966Requirements(requestedStandards: readonly string[] = []) 
     }).replace(/\b(?:L[1-3](?:\(T\))?|R[1-3]|C[12]|B[1-7]|T[1-3]|D[1-4]|P[1-3]|WL[1-9]|DSL[1-4])(?![a-z0-9])/gi, code => {
       classes.add(code.toUpperCase());
       return ' ';
-    }).replace(/\b(?:edition|rev(?:ision)?|performance|class(?:es)?|and)\b|[\s:.,/;&+()-]/gi, '');
+    }).replace(/\b(?:edition|rev(?:ision)?|performance|VMS|class(?:es)?|and)\b|[\s:.,/;&+()-]/gi, '');
     if (residue) unresolved = true;
   };
   for (const entry of requestedStandards) {
     let start = 0;
     for (const match of entry.matchAll(identifier)) {
       modifiers(entry.slice(start, match.index));
-      group = /^EN\s*12966$/i.test(match[0]) ? 'en12966' : 'other';
+      group = /^EN\s*12966(?:-\d+)?$/i.test(match[0]) ? 'en12966' : 'other';
       start = match.index + match[0].length;
     }
     modifiers(entry.slice(start));
@@ -1328,16 +1345,16 @@ function evaluateBoundEvidenceForItem(
     const onlyBenchmark = categoryMaterials.length > 0;
     const ownerDefault = def.id === 'service_access_clearance' || def.id === 'witness_testing_and_handover';
     return {
-      evidence: 'missing',
+      evidence: update?.revised ? 'needs_review' : 'missing',
       actionBucket: ownerDefault ? 'owner_confirm' : 'resolve_before_submittal',
-      detailZh: onlyBenchmark
+      detailZh: update?.revised ? '【补遗重核】'+update.issuedAt+' '+update.summary : onlyBenchmark
         ? '仅绑定了 BENCHMARK_ONLY 竞品对标参考，不构成我方项目实证；请补充对应配置的有效证明材料。'
         : `尚未绑定可核验材料：${def.defaultMissingDoc}。`,
       detailEn: onlyBenchmark
         ? 'Only BENCHMARK_ONLY competitor reference attached (cannot substantiate compliance); bind verified project evidence.'
         : `Missing bound documentation: ${def.defaultMissingDocEn}.`,
       matchedMaterialIds: [],
-      addendumFlagged: false,
+      addendumFlagged: Boolean(update?.revised),
     };
   }
 
@@ -1401,7 +1418,7 @@ function evaluateBoundEvidenceForItem(
         const verifiedCovering = unresolved ? [] : trusted.filter(m => matchesEdition(m) && matchesClasses(m));
         coveringMaterials = verifiedCovering;
 
-        if (editionConflict && !unresolved) {
+        if (editionConflict) {
           evidence = 'conflicting';
           actionBucket = 'resolve_before_submittal';
           detailZh = `EN 12966 证书版本与标书要求（${requiredEditionTokens.join(' / ')}）不一致，禁止用旧版证书替代。`;
@@ -1692,10 +1709,10 @@ function evaluateBoundEvidenceForItem(
   let addendumFlagged = false;
   if (update) {
     const checkPool = coveringMaterials.length ? coveringMaterials : trusted;
-    const fresh = checkPool.some(m => (parseTimestampMs(m.verifiedAt) ?? -Infinity) >= Date.parse(update.issuedAt));
+    const fresh = checkPool.some(m => m.verifiedAt && parseTimestampMs(m.verifiedAt)!==null && (compareNoticeTime(m.verifiedAt, update.issuedAt) > 0 || (m.verifiedAt.length > 10 && compareNoticeTime(m.verifiedAt,update.issuedAt) === 0)));
     if (!fresh) {
       addendumFlagged = true;
-      if (evidence === 'covered') {
+      if (evidence === 'covered' || (update.revised && evidence !== 'conflicting')) {
         evidence = 'needs_review';
         actionBucket = 'resolve_before_submittal';
         detailZh = '请按最新条款重新核验已绑定材料。';
@@ -1715,8 +1732,9 @@ function evaluateBoundEvidenceForItem(
  */
 export function evaluateProjectBidMaterialCheck(input: ProjectBidCheckInput = {}): ProjectBidMaterialCheck {
   const rawCtx = currentNoticeContext(input.context ?? null);
-  const cardRefs = {tenderNoticeVersions:rawCtx?.tenderNoticeVersions,replyCardId: rawCtx?.replyCardId, replacementCardId: rawCtx?.replacementCardId};
-  const materials = input.materials ?? [];
+  const cardRefs = {knowledgeCards:rawCtx?.knowledgeCards,tenderNoticeVersions:rawCtx?.tenderNoticeVersions,replyCardId: rawCtx?.replyCardId, replacementCardId: rawCtx?.replacementCardId};
+  const boundEvidence = new Set(rawCtx?.knowledgeCards?.flatMap(card=>card.evidenceIds));
+  const materials = [...(input.materials ?? [])].sort((a,b)=>Number(boundEvidence.has(b.id))-Number(boundEvidence.has(a.id)));
   const jurisdiction: ProjectJurisdiction = rawCtx?.jurisdiction ?? 'UNKNOWN';
   const scenario: ProjectScenario = rawCtx?.scenario ?? 'unknown';
 
@@ -1794,7 +1812,7 @@ export function evaluateProjectBidMaterialCheck(input: ProjectBidCheckInput = {}
     };
   }
 
-  const tier: BidEvaluationTier = materials.length > 0
+  const tier: BidEvaluationTier = materials.length > 0 || boundReferences.size > 0 || boundEvidence.size > 0
     ? 'requirements_with_materials'
     : 'requirements_without_materials';
 
@@ -1804,7 +1822,9 @@ export function evaluateProjectBidMaterialCheck(input: ProjectBidCheckInput = {}
     || null;
 
   const items: ProjectRequirementEvaluation[] = REQUIREMENT_DEFS.map(def => {
-    const app = resolveApplicability(def, rawCtx, jurisdiction, scenario);
+    const update = updates.get(def.id);
+    const app = update?.required ? {applicability:'applicable', reasonZh:update.summary, reasonEn:'Explicit requirement in the revised notice.'}
+      : resolveApplicability(def, rawCtx, jurisdiction, scenario);
     const deadlineZh = deadlineText ? `截止前（${deadlineText}）` : def.defaultDeadline;
     const deadlineEn = deadlineText ? `Before ${formatPublicEnglishDeadline(deadlineText)}` : def.defaultDeadlineEn;
 

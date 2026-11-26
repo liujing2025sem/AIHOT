@@ -11,7 +11,7 @@ import {
   summarizeGeoOutcomes, summarizeGlobalStudioReceipts, upsertPublishedGeoOutcomeCommand,
   type GscRow, type PublishedGeoOutcomeView, type SeoGeoBoardResponse,
 } from '@aihot/contracts/studio-seo-geo';
-import { createCommercialKbReader } from '../../api/src/routes/commercial-kb.ts';
+import { createCommercialKbReader } from '@aihot/backend/studio/commercial-kb';
 import { fakeApi, startWebServer, visit, writeCommercialKbFixture } from './web-server.ts';
 
 async function launchBrowser() {

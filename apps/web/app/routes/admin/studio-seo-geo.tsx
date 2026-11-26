@@ -333,9 +333,9 @@ export default function SeoGeoBoard({loaderData: data}: Route.ComponentProps) {
           <BuyerPersonaPreflightCard board={data.personas} command={command}/>
           <CustomerAssets/>
           <TenderNoticePanel key={selectedAudit?.taskId} taskId={selectedAudit?.taskId} versions={data.projectMaterialCheck?.tenderNoticeVersions}/>
-          <CommercialKnowledgePanel linked={data.projectMaterialCheck??undefined} onBind={selectedAudit ? card=>{
-            void command.run('POST',endpoint+'/commercial-kb/bind',{taskId:selectedAudit.taskId,kind:card.kind,id:card.id},
-              {label:'关联知识卡',success:'已关联为内部参考，可在项目资料体检中回读。'});
+          <CommercialKnowledgePanel linked={data.projectMaterialCheck??undefined} pending={id=>command.isPending('知识卡 '+id)} onBind={selectedAudit ? (card,remove)=>{
+            void command.run('POST',endpoint+'/commercial-kb/bind',{taskId:selectedAudit.taskId,kind:card.kind,id:card.id,...(remove?{remove:true}:{})},
+              {label:'知识卡 '+card.id,success:remove?'已解除关联。':'已关联为内部参考，可在项目资料体检中回读。'});
           } : undefined}/>
         </>}
         {data.view === 'outcomes' && (

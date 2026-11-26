@@ -1,3 +1,4 @@
+import type {ProjectCard} from '@aihot/contracts/studio-geo-revenue';
 // The operational workspace keeps collected sources in articles and reviewed drafts separately.
 // It reuses the tested file-handoff contract, audit log and optimistic versions.
 import { randomUUID } from 'node:crypto';
@@ -225,6 +226,27 @@ export async function createStudioTask(input: unknown, actor: string,db?:Db) {
   if(db)await write(db);else await sql.begin(write);
   return { id: packet.task_id };
 }
+export async function changeProjectCard(taskId:string, card:ProjectCard, remove:boolean, actor:string) {
+  return sql.begin(async tx=>{
+    const [row]=await tx`SELECT request FROM studio_tasks WHERE id=${taskId} FOR UPDATE`;
+    if(!row) return null;
+    const packet=packetSchema.parse(row.request);
+    const ctx=packet.project_context ?? {};
+    const cards=[...(ctx.knowledgeCards ?? [])];
+    for(const [kind,id] of [['reply',ctx.replyCardId],['replacement',ctx.replacementCardId]] as const) {
+      if(id && !cards.some(c=>c.id===id && c.kind===kind)) cards.push({kind,id,title:id,evidenceIds:[]});
+    }
+    const remaining=cards.filter(c=>c.kind!==card.kind || c.id!==card.id);
+    if(!remove) remaining.push(card);
+    const context={...ctx,knowledgeCards:remaining,replyCardId:remaining.find(c=>c.kind==='reply')?.id,
+      replacementCardId:remaining.find(c=>c.kind==='replacement')?.id};
+    const next=packetSchema.parse({...packet,project_context:context});
+    await tx`UPDATE studio_tasks SET request=${tx.json(next as never)} WHERE id=${taskId}`;
+    await audit(actor,remove?'studio.card.unbind':'studio.card.bind','studio-task:'+taskId,null,null,{kind:card.kind,id:card.id},{db:tx});
+    return {knowledgeCards:remaining};
+  });
+}
+
 export async function bindStudioTaskMaterials(id:string,input:unknown,actor:string){
   const body=z.object({
     article_ids:z.array(z.string()).max(12).optional(),
@@ -238,7 +260,7 @@ export async function bindStudioTaskMaterials(id:string,input:unknown,actor:stri
   const previous=packetSchema.parse(task.request);
   const held=task.state==='received'&&task.response?.drafts?.length===0&&task.response.decisions?.every((d:{decision:string})=>d.decision==='HOLD');
   const projectOnlyBind = body.article_ids === undefined && (body.project_context !== undefined || body.project_materials !== undefined);
-  if((!projectOnlyBind && task.state!=='waiting'&&!held)||!previous.editorial_plan)invalid('仅待补证据或零稿HOLD的选题任务可绑定素材。');
+  if(!projectOnlyBind && ((task.state!=='waiting'&&!held)||!previous.editorial_plan))invalid('仅待补证据或零稿HOLD的选题任务可绑定素材。');
   const mergedProjectContext = body.project_context !== undefined
     ? {
       ...(previous.project_context ?? {}),

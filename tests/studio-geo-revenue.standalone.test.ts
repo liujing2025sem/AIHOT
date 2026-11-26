@@ -958,6 +958,7 @@ test('Ticket 07 public exports, standards groups and regional stock claims', () 
   }
   const en = 'EN 12966:2014+A1:2018';
   for (const [standards, edition, expected] of [
+    [['EN 12966-1:2014+A1:2018 Class L3 (VMS)'],'2007','conflicting'],
     [[en, 'IEC 60529','1989'], '2014+A1:2018', 'covered'],
     [[en + ' Class L3','DIN 4102-1 Class B1'], '2014+A1:2018','covered'],
     [['EN 12966','Class L3','2014+A1:2018'],'2007','conflicting'],
@@ -982,6 +983,9 @@ test('Ticket 07 public exports, standards groups and regional stock claims', () 
     ['C-Slim is in stock at the US warehouse and prices for other series differ.',true],
     ['At the US warehouse, C-Slim is in stock.',true],
     ['C-Slim is in stock at the US warehouse, with no stock at the EU warehouse.',true],
+    ['C-Slim has US warehouse stock, which is for other series only.',false],
+    ['C-Slim has US warehouse stock, but no longer in stock.',false],
+    ['C-Slim is stocked at the US warehouse, not the EU warehouse.',true],
     ['C-Slim. US warehouse.',false],
   ] as const) {
     const check = evaluateCommercialConversionReadiness({titleEn:'C-Slim specification',bodyEn});
@@ -1005,13 +1009,33 @@ test('notice comparisons retain unchanged clauses across revisions and recheck o
   assert.equal(noticeVersionsSchema.safeParse(versions.toReversed()).success,false);
   const material = {id:'listing',category:'ul_safety_certification' as const,title:'Full sign listing',evidenceIdentity:'FIRST_PARTY_MEASURED' as const,
     verificationStatus:'verified_primary' as const,coveredModels:['C-Slim'],standardCode:'UL 48',ulListingKind:'full_display_listing' as const,ulJurisdictionScope:'US' as const};
-  for(const [verifiedAt,status] of [['2026-11-10','needs_review'],['2026-11-12','covered'],['2026-11-15','covered']] as const) {
+  for(const [verifiedAt,status] of [['2026-11-10','needs_review'],['2026-11-12','needs_review'],['2026-11-15','covered']] as const) {
     const check=evaluateProjectBidMaterialCheck({context:{jurisdiction:'US',scenario:'commercial_indoor',proposedModel:'C-Slim',requestedStandards:['UL 48'],tenderNoticeVersions:versions},
       materials:[{...material,verifiedAt}]});
     assert.equal(check.items.find(i=>i.id===material.category)?.evidence,status);
     if(status==='needs_review') assert.match(check.addendumAlertZh??'',/2026-11-12.*UL 要求.*full display/);
-    else assert.equal(check.addendumAlertZh,null);
+    else assert.equal(check.items.find(i=>i.id===material.category)?.addendumFlagged,false);
   }
   assert.deepEqual(parseNoticeClauses('Closing date: 25 Nov 14:00\nTime zone: PST'),{deadline:'25 Nov 14:00',timezone:'PST'});
   assert.throws(()=>parseNoticeClauses('Lot: east\nLot: west'));
+});
+
+test('notice ordering uses the printed day for mixed precision and instants for explicit offsets', () => {
+  for(const [first,last,ok] of [
+    ['2026-11-23','2026-11-23T06:00:00+08:00',true],
+    ['2026-11-23T18:00:00-08:00','2026-11-24',true],
+    ['2026-11-23','2026-11-22T18:00:00-08:00',false],
+    ['2026-11-23T16:00:00Z','2026-11-24T00:00:00+08:00',false],
+  ] as const) assert.equal(noticeVersionsSchema.safeParse([first,last].map(issuedAt=>({issuedAt,clauses:{scope:'display'}}))).success,ok);
+  for(const jurisdiction of ['EU','UNKNOWN'] as const) {
+    const context={jurisdiction,submissionDeadline:'25 Nov 14:00 PST',tenderNoticeVersions:[
+      {issuedAt:'2026-11-23',clauses:{timezone:'PST'}},
+      {issuedAt:'2026-11-24',clauses:{timezone:'EST',ul:'full listing',emc:'site',scope:'mount',electrical:'power',structural:'wall'}}]};
+    const check=evaluateProjectBidMaterialCheck({context});
+    for(const id of ['ul_safety_certification','emc_compliance_scope','addenda_and_submittal_alignment','power_structural_interface']){
+      const item=check.items.find(i=>i.id===id);
+      assert.equal(item?.evidence,'needs_review'); assert.equal(item?.addendumFlagged,true);
+    }
+    assert.match(buildPreBidChecklistEn({context}),/25 Nov 14:00 EST/);
+  }
 });

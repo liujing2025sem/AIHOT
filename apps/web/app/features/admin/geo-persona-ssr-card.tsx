@@ -87,10 +87,11 @@ function ManualKnowledgeCard({ card }: { card: KnowledgeCard }) {
   </section>;
 }
 type KnowledgeBinding = {
-  onBind?: (card: KnowledgeCard) => void;
-  linked?: {replyCardId?:string;replacementCardId?:string};
+  onBind?: (card: Pick<KnowledgeCard,'id'|'kind'|'title'>, remove?:boolean) => void;
+  pending?: (id:string)=>boolean;
+  linked?: {knowledgeCards?:Pick<KnowledgeCard,'id'|'kind'|'title'>[];replyCardId?:string;replacementCardId?:string};
 };
-function CommercialKnowledgeSearch({onBind,linked}:KnowledgeBinding) {
+function CommercialKnowledgeSearch({onBind,linked,pending}:KnowledgeBinding) {
   const [text, setText] = useState('');
   const [query, setQuery] = useState<CommercialKbQuery>({ scope: 'all', q: '', page: 1 });
   const [response, setResponse] = useState<{ query: CommercialKbQuery; data: CommercialKbResult | 'error' }>();
@@ -120,10 +121,10 @@ function CommercialKnowledgeSearch({onBind,linked}:KnowledgeBinding) {
     return () => controller.abort();
   }, [query]);
   return <div className="mt-3 min-w-0 space-y-3 break-words text-sm leading-6">
-    <div>{(['reply','replacement'] as const).map(kind=>{
-      const id=kind==='reply'?linked?.replyCardId:linked?.replacementCardId;
-      return id && <Button key={kind} size="sm" onClick={()=>{setText(id);setQuery({scope:kind,q:id,page:1,cardId:id})}}>已关联 · {id}</Button>;
-    })}</div>
+    <div>{linked?.knowledgeCards?.map(card=><div key={card.kind+card.id} className="flex flex-wrap items-center gap-2">
+      <Button size="sm" onClick={()=>{setText(card.id);setQuery({scope:card.kind,q:card.id,page:1,cardId:card.id})}}>已关联 · {card.title}</Button>
+      <Button size="sm" busy={pending?.(card.id)} onClick={()=>onBind?.(card,true)}>解除关联</Button>
+    </div>)}</div>
     <div role="group" aria-label="商业资料与手工动作"  className="flex flex-wrap gap-2">
       {(['all', 'reply', 'replacement'] as const).map(scope => <Button type="button" size="sm" key={scope}
         aria-pressed={scope === (cards ? query.scope : 'all')} onClick={() => search(scope, '')}>{kbActions[scope]}</Button>)}</div>
@@ -152,7 +153,7 @@ function CommercialKnowledgeSearch({onBind,linked}:KnowledgeBinding) {
           onChange={e => setQuery({ ...query, cardId: e.target.value || undefined })}>
           <option value="">请选择</option>{result.cards.map(card => <option key={card.id} value={card.id}>{card.title} · {card.id}</option>)}</Select></label>}
         {result.card && <><ManualKnowledgeCard key={result.card.id} card={result.card}/>
-          {onBind && <Button size="sm" onClick={()=>onBind(result.card!)}>关联到当前项目资料体检</Button>}</>}
+          {onBind && !linked?.knowledgeCards?.some(c=>c.id===result.card!.id) && <Button size="sm" busy={pending?.(result.card.id)} onClick={()=>onBind(result.card!)}>关联到当前项目资料体检</Button>}</>}
         {(result.total > COMMERCIAL_KB_PAGE_SIZE || query.page > 1) && <div className="flex items-center gap-2">
           <Button type="button" size="sm" disabled={query.page === 1} onClick={() => setQuery({ ...query, page: query.page - 1, cardId: undefined })}>上一页</Button>
           <span>第 {query.page} 页</span>

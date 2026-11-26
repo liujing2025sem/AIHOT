@@ -18,7 +18,8 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { writeCommercialKbFixture } from '../apps/web/tests/web-server.ts';
-import { createCommercialKbReader, registerAdminStudioSeoGeo } from '../apps/api/src/routes/admin-studio-seo-geo.ts';
+import { createCommercialKbReader } from '@aihot/backend/studio/commercial-kb';
+import { registerAdminStudioSeoGeo } from '../apps/api/src/routes/admin-studio-seo-geo.ts';
 
 const suffix = tag();
 const actor = `test:e2e-oregon:${suffix}`;
@@ -443,6 +444,10 @@ test('E2E Oregon Convention Center #4683 business loop: catalog -> promote -> ad
       'RU-only component bound via normal HTTP endpoint must be flagged conflicting against US full-display UL requirement',
     );
 
+    assert.equal(withMaterials.projectMaterialCheck?.knowledgeCards?.[0]?.id,'PAGE-1');
+    const unbind = await app.inject({method:'POST',url:'/api/admin/studio/seo-geo/commercial-kb/bind',headers,payload:{taskId:adopted.task_id,kind:'replacement',id:'PAGE-1',remove:true}});
+    assert.equal(unbind.statusCode,200);
+    assert.deepEqual(unbind.json().knowledgeCards,[]);
     const probe = await app.inject({method:'POST',url:'/api/admin/studio/seo-geo/tender-probe',headers,
       payload:{mode:'offline',text:'UL requirements: full display listing'}});
     assert.equal(probe.statusCode,200);

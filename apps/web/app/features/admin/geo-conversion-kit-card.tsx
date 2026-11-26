@@ -215,6 +215,7 @@ export function GeoConversionKitCard({
           </div>
 
           <p className="text-xs leading-5 text-ink-3">{bidCheck.tierNoteZh}</p>
+          {bidCheck.knowledgeCards?.map(card=><p key={card.kind+card.id} className="text-sm">已关联 · {card.title}（可核对依据 {card.evidenceIds.length} 项）</p>)}
 
           {bidCheck.addendumAlertZh && (
             <div

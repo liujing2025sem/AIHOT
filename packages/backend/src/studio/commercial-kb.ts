@@ -108,7 +108,7 @@ async function loadSnapshot(manifest: Manifest, paths: Map<string, string>): Pro
     for (const file of files) {
       const lines = (await readFile(paths.get(file)!, 'utf8')).trim().split(/\r?\n/).filter(line => line.trim());
       if (maxLines && lines.length > maxLines) throw Error('Batch too large');
-      for (const line of lines) evidence.push(project(JSON.parse(line)));
+      for (const line of lines) evidence.push(project(JSON.parse(line.replace(/^\uFEFF/,''))));
     }
   }
   await loadRows(manifest.batchFiles, projectFact, 50);

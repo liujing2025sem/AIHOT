@@ -5,29 +5,44 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { REPO_ROOT } from '@aihot/backend/config';
 import { commercialKbQuery } from '@aihot/contracts/studio-seo-geo';
-import { cardSchema, createCommercialKbReader, externalSchema, manifestSchema, packageFile } from '../apps/api/src/routes/commercial-kb.ts';
+import { cardSchema, createCommercialKbReader, externalSchema, manifestSchema, packageFile } from '@aihot/backend/studio/commercial-kb';
 
-function indexedCompetitor(markdown:string) {
-  const id='DB2-CS-T01-DAK-DB6000-3315317';
-  const at=markdown.indexOf(id);
-  if(at<0) throw Error('The R16 evidence index does not contain the specified record');
-  const section=markdown.slice(at).split(/\n##/)[0];
-  const url=section.match(/https:\/\/www\.daktronics\.com\/en-us\/products\/digital-billboards\b/)?.[0];
-  const drawing=section.match(/https:\/\/www\.daktronics\.com\/web-documents\/drawings\/3315317\.pdf\b/)?.[0];
-  const title=section.match(/品牌\/型号\/市场：([^\n]+)/)?.[1];
-  const date=markdown.match(/运行日期：(\d{4}-\d{2}-\d{2})/)?.[1];
-  const scope=section.match(/业务判断：([^\n]+)/)?.[1];
-  if(!url || !drawing || !title || !date || !scope || !section.includes('工程图 PDF 物理页 1')) throw Error('Incomplete original evidence index');
-  return externalSchema.parse({id,kind:'competitor',organization:'Daktronics',topic:'Billboard dimensions',url,
-    title:title.replaceAll('`','').trim(),summary:scope.trim(),excerpt:'Engineering drawing 3315317, page 1.',
-    accessedAt:date,status:'verified',sourceLocator:drawing,observation:'R16 index readback; competitor reference for internal comparison only. Original 588-row snapshot parity unverified.'});
+function indexedReferences(markdown:string) {
+  const date=markdown.match(/运行日期[：:]\s*(\d{4}-\d{2}-\d{2})/)?.[1];
+  const sections=markdown.split(/(?=^#{1,6}\s)/m);
+  const rows=[];
+  for (const section of sections) {
+    const heading=section.split('\n')[0];
+    const id=heading.match(/\b[A-Z][A-Z0-9]+(?:-[A-Z0-9]+){2,}\b/)?.[0];
+    if (!id || !/品牌\/型号\/市场/.test(section)) continue;
+    const field=(name:string)=>section.match(new RegExp(name+'[：:]\\s*([^\\r\\n]+)'))?.[1]?.replaceAll('\x60','').trim();
+    const title=field('品牌/型号/市场'), summary=field('业务判断');
+    const urls=[...new Set(section.match(/https?:\/\/[^\s<>()\x60，。；）]+/g) ?? [])];
+    const locator=urls.find(url=>/\.pdf(?:$|[?#])/i.test(url));
+    const url=urls.find(value=>value!==locator);
+    const excerpt=section.match(/[^\r\n]*物理页[^\r\n]+/)?.[0]?.trim();
+    if (!date || !title || !summary || !url || !locator || !excerpt) throw Error('Incomplete original evidence index: '+id);
+    rows.push(externalSchema.parse({id,kind:'competitor',organization:title.split(/\s*[/／|]\s*/)[0],
+      topic:title,title,summary,excerpt,accessedAt:date,status:'verified',url,sourceLocator:locator,observation:'Internal competitor reference from original evidence index.'}));
+  }
+  if (!rows.length) throw Error('No verified records in evidence index');
+  return rows;
+}
+
+async function destinationPath(directory:string):Promise<string> {
+  try {return await realpath(directory);}
+  catch(error) {
+    if ((error as NodeJS.ErrnoException).code!=='ENOENT') throw error;
+    return path.join(await destinationPath(path.dirname(directory)),path.basename(directory));
+  }
 }
 
 export async function packageCommercialKb(source:string,destination:string, extras:{index?:string;cards?:string;external?:string[]}={}) {
   const root=await realpath(source);
-  await mkdir(destination,{recursive:true});
-  const dest=await realpath(destination);
-  if(root===dest || dest.startsWith(root+path.sep)) throw Error('Choose a destination outside the source');
+  const dest=await destinationPath(path.resolve(destination));
+  const relative=path.relative(root,dest);
+  if (!relative || (!path.isAbsolute(relative) && relative!=='..' && !relative.startsWith('..'+path.sep))) throw Error('Choose a destination outside the source');
+  await mkdir(dest,{recursive:true});
   const sourceManifest=manifestSchema.parse(JSON.parse((await readFile((await packageFile(root,'manifest.json')).file,'utf8')).replace(/^\uFEFF/,'')));
   if(sourceManifest.release!=='R16') throw Error('Expected R16 release');
   const stage=await mkdtemp(path.join(dest,'.stage-'));
@@ -43,7 +58,7 @@ export async function packageCommercialKb(source:string,destination:string, extr
     const addExternal=(data:Buffer)=>{
       const lines=data.toString('utf8').trim().split(/\r?\n/).filter(Boolean);
       for(const line of lines) {
-        const row=externalSchema.parse(JSON.parse(line));
+        const row=externalSchema.parse(JSON.parse(line.replace(/^\uFEFF/,'')));
         if(externalIds.has(row.id)) throw Error('Duplicate external reference ID');
         externalIds.add(row.id);
       }
@@ -53,8 +68,7 @@ export async function packageCommercialKb(source:string,destination:string, extr
     if(externalIds.size!==sourceManifest.externalCount)throw Error('Original external count mismatch');
     for(const file of extras.external??[])addExternal(await readFile(file));
     if(extras.index) {
-      const row=indexedCompetitor(await readFile(extras.index,'utf8'));
-      if(!externalIds.has(row.id))addExternal(Buffer.from(JSON.stringify(row)+'\n'));
+      for(const row of indexedReferences(await readFile(extras.index,'utf8'))) if(!externalIds.has(row.id))addExternal(Buffer.from(JSON.stringify(row)+'\n'));
     }
     const cards=extras.cards?await readFile(extras.cards):await load(sourceManifest.cardFile);
     const parsedCards=cardSchema.array().parse(JSON.parse(cards.toString('utf8').replace(/^\uFEFF/,'')));

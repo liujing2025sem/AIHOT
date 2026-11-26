@@ -18,12 +18,21 @@ const clauseValue = z.string().trim().min(1).max(1200).nullable();
 export const noticeClauses = z.partialRecord(z.enum(fields), clauseValue)
   .refine(value => Object.keys(value).length > 0, '未识别到可核对的条款');
 export type NoticeClauses = z.infer<typeof noticeClauses>;
+// Date-only entries denote the original calendar day, before an explicitly timed entry that day.
+export function compareNoticeTime(a: string, b: string): number {
+  if (a.length === 10 || b.length === 10) {
+    return a.slice(0,10).localeCompare(b.slice(0,10)) || Number(a.length > 10) - Number(b.length > 10);
+  }
+  const instant = (s: string) => Date.parse(/(?:Z|[+-]\d\d:\d\d)$/i.test(s) ? s : s+'Z');
+  return instant(a) - instant(b);
+}
 export const noticeVersionsSchema = z.array(z.object({
   issuedAt: z.union([z.iso.date(), z.iso.datetime({offset:true})]),
+  relation: z.enum(['original','addendum','revision','superseding']).optional(),
   clauses: noticeClauses,
 }).strict()).min(2).max(12).superRefine((versions,ctx) => {
   for (let i=1; i<versions.length; i++) {
-    if (Date.parse(versions[i].issuedAt) <= Date.parse(versions[i-1].issuedAt))
+    if (compareNoticeTime(versions[i].issuedAt, versions[i-1].issuedAt) <= 0)
       ctx.addIssue({code:'custom',path:[i,'issuedAt'],message:'补遗或修订的发布时间须晚于前一版本；同日请录入含时区的具体时刻。'});
   }
 });
@@ -67,6 +76,6 @@ export function parseNoticeClauses(text: string): NoticeClauses {
     if (result[field] && result[field]!==value) throw Error('同一条款出现多个取值，请按单一标段核对：'+clauses[field].label);
     result[field]=value;
   }
-  if (!Object.keys(result).length) throw Error('未识别到公告条款。请按“截标时间：原文”逐行粘贴，或输入字段 JSON。');
+  if (!Object.keys(result).length) throw Error('未识别到公告条款。请按“截标时间：原文”逐行粘贴。');
   return noticeClauses.parse(result);
 }

@@ -7,7 +7,8 @@ import { test } from 'node:test';
 import Fastify from 'fastify';
 import { config } from '@aihot/backend/config';
 import { commercialKbQuery, COMMERCIAL_KB_PAGE_SIZE, type CommercialKbResult } from '@aihot/contracts/studio-seo-geo';
-import { createCommercialKbReader, registerAdminStudioSeoGeo } from '../apps/api/src/routes/admin-studio-seo-geo.ts';
+import { createCommercialKbReader } from '@aihot/backend/studio/commercial-kb';
+import { registerAdminStudioSeoGeo } from '../apps/api/src/routes/admin-studio-seo-geo.ts';
 import { writeCommercialKbFixture } from '../apps/web/tests/web-server.ts';
 import { CHIPSHOW_DEFAULT_GEO_PERSONAS, evaluatePersonaSsrIntent, geoPersonaSchema, recordPersonaPreflightCommand, classifyChipshowLane, chipshowPageOwnership, evaluateSeoGeoReadiness, formatMicros, parseMicros,
   summarizeGlobalStudioReceipts, type GlobalReceiptAttemptInput, type GlobalReceiptLinks, type SeoGeoDraftAuditInput } from '@aihot/contracts/studio-seo-geo';
@@ -306,6 +307,9 @@ test('R16 packager validates before activation and reproduces the same snapshot'
   t.after(()=>rm(base,{recursive:true,force:true}));
   const source=path.join(base,'source'), dest=path.join(base,'dest');
   await writeCommercialKbFixture(source);
+  const nested=path.join(source,'nested','output');
+  await assert.rejects(packageCommercialKb(source,nested),/outside the source/);
+  assert.equal((await import('node:fs')).existsSync(path.dirname(nested)),false);
   const first=await packageCommercialKb(source,dest);
   assert.deepEqual(await packageCommercialKb(source,dest),first);
   const pointer=await readFile(path.join(dest,'manifest.json'),'utf8');
