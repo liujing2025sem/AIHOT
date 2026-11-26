@@ -868,7 +868,7 @@ test('Review hardening: atomic model-matched certs, 4-generator egress safety, s
   });
   assert.doesNotMatch(e164AndUnderscore, /BENCHMARK_ONLY|12025550123|555(?:%20|\s)0123/i);
   const redirect = 'https://notice.example/redirect?to=' + encodeURIComponent('https://agency.example/contact_%2B12025550123_desk');
-  const safePdf = 'https://agency.example/cad%20files/sheet.pdf';
+  const safePdf = 'https://agency.example/cad%20files/sheet.pdf?series[]=C-Slim';
   const publicSummary = buildLlmsTxtEntry({titleEn: 'Documents', summaryEn: safePdf + ' ' + redirect});
   assert.ok(publicSummary.includes(safePdf));
   assert.doesNotMatch(publicSummary, /notice\.example|12025550123/);
@@ -883,7 +883,7 @@ test('Review hardening: atomic model-matched certs, 4-generator egress safety, s
   });
   assert.equal(splitEnEdition.items.find(i => i.id === 'en_12966_roadway_vms')?.evidence, 'conflicting');
   const mixedStandards = evaluateProjectBidMaterialCheck({
-    context: { jurisdiction: 'EU', scenario: 'roadway_vms', proposedModel: 'V1', requestedStandards: ['EN 12966:2014+A1:2018', 'IEC 60529', '1989'] },
+    context: { jurisdiction: 'EU', scenario: 'roadway_vms', proposedModel: 'V1', requestedStandards: ['EN 12966:2014+A1:2018 Class L3', 'IEC 60529', '1989', 'DIN 4102-1 Class B1'] },
     materials: [{
       id: 'en-cert', category: 'en_12966_roadway_vms', title: 'V1 EN 12966 L3', evidenceIdentity: 'FIRST_PARTY_MEASURED',
       verificationStatus: 'verified_primary', coveredModels: ['V1'], standardCode: 'EN 12966', standardEdition: '2014+A1:2018', performanceClasses: ['L3'],
@@ -928,4 +928,11 @@ test('Review hardening: atomic model-matched certs, 4-generator egress safety, s
     bodyEn: 'C-Slim is in stock at the US warehouse, but the EU warehouse has stock for other series only.',
   });
   assert.equal(regionalStock.checks.find(c => c.id === 'local_warehouse_spot_stock')?.passed, true);
+  for (const [bodyEn, expected] of [
+    ['C-Slim is out of stock at both the US warehouse and the EU warehouse.', false],
+    ['C-Slim is in stock at the US warehouse, and prices for other series differ.', true],
+  ] as const) {
+    const result = evaluateCommercialConversionReadiness({ titleEn: 'C-Slim specification', bodyEn });
+    assert.equal(result.checks.find(c => c.id === 'local_warehouse_spot_stock')?.passed, expected, bodyEn);
+  }
 });

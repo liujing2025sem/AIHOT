@@ -595,10 +595,17 @@ function hasCadLayoutHook(text: string): boolean {
 
 function hasLocalWarehouseSignal(text: string, matchedSeries: readonly ChipshowWarehouseStockSeries[]): boolean {
   if (matchedSeries.length === 0) return false;
-  // A new warehouse or lead-time statement has its own scope. A trailing
-  // qualifier ("but only for other series") still belongs to the preceding stock claim.
-  const newSubject = /(?:,\s*(?:(?:and|but|while|whereas)\s+)?|\s+(?:and|but|while|whereas)\s+)(?=(?:(?:the|our|their)\s+)?(?:us\s+warehouse|eu\s+warehouse|netherlands\s+warehouse|lead[- ]times?|c-[a-z]+)\b)/i;
-  const clauses = splitIntoClauses(stripUrls(text)).flatMap(clause => clause.split(newSubject));
+  // Split coordinated statements at a new subject and predicate. Coordinated
+  // locations ("at both the US warehouse and the EU warehouse") share a predicate.
+  const clauses = splitIntoClauses(stripUrls(text)).flatMap(sentence => {
+    const statements: string[] = [];
+    for (const part of sentence.split(/,\s*(?:(?:and|but|while|whereas)\s+)?|\s+(?:and|but|while|whereas)\s+/i)) {
+      const hasPredicate = /^\S.+?\s+(?:is|are|was|were|has|have|can|will|vary|varies|differ|differs|stock[s]?|carr(?:y|ies)|remain[s]?)\b/i.test(part);
+      if (!statements.length || (hasPredicate && !/^(?:only|for|except|at|in|it|they)\b/i.test(part))) statements.push(part);
+      else statements[statements.length - 1] += ' ' + part;
+    }
+    return statements;
+  });
   const warehouseRe = /\b(?:us\s+warehouse|eu\s+warehouse|netherlands\s+warehouse|us\/eu\s+(?:local\s+)?(?:warehouse|stock)|us\/nl|local\s+stock|spot[- ]stock|local\s+inventory|fast\s+dispatch)\b/gi;
   const otherSeriesOnlyRe = /\b(?:for\s+(?:other|another)\s+series|(?:other|another)\s+series\s+only|only\s+(?:for\s+)?(?:other|another)\s+series)\b/i;
   // Reject if prose mentions a matched series ONLY in negated context (e.g. "No C-Slim, but US warehouse available for other series").
@@ -1233,7 +1240,7 @@ function extractEn12966Requirements(requestedStandards: readonly string[] | unde
   }
   const editionCorpus = enEntries.join(' ');
   const editionMatches = editionCorpus.match(/\b(?:19|20)\d{2}(?:\s*\+\s*A\d+:\d{4})?\b/gi) ?? [];
-  const classMatches = allStandards.join(' ').match(/\b(?:L[1-3]\(?T?\)?|R[1-3]|C[12]|B[1-7]|T[1-3]|D[1-4]|P[1-3]|WL[1-9]|DSL[1-4])\b/gi) ?? [];
+  const classMatches = editionCorpus.match(/\b(?:L[1-3]\(?T?\)?|R[1-3]|C[12]|B[1-7]|T[1-3]|D[1-4]|P[1-3]|WL[1-9]|DSL[1-4])\b/gi) ?? [];
   return {
     requiredEditionTokens: [...new Set(editionMatches.map(s => s.replace(/\s+/g, '').toUpperCase()))],
     requiredClasses: [...new Set(classMatches.map(s => s.toUpperCase()))],
@@ -1946,16 +1953,16 @@ function scrubPublicText(value: string): string {
   return cleaned === decoded ? value : cleaned;
 }
 
-function filterPublicEnglishParts(value: string): string {
-  return value.split(/(\bhttps?:\/\/[^\s<>)"'\]]+)/gi).map((part, i) =>
-    i % 2 === 0 ? scrubPublicText(part) : isSafePublicEnglishUrl(part) ? part : '',
+function filterPublicEnglishParts(value: string, cleanText: (text: string) => string): string {
+  return value.split(/(\bhttps?:\/\/[^\s<>"']+)/gi).map((part, i) =>
+    i % 2 === 0 ? cleanText(scrubPublicText(part)) : isSafePublicEnglishUrl(part) ? part : '',
   ).join('');
 }
 
 function sanitizePublicEnglish(value: string): string {
-  return filterPublicEnglishParts(value)
+  return filterPublicEnglishParts(value, text => text
     .replace(/\(\s*(?:contact|tel|phone|email)?[\s/:,-]*\)/gi, '')
-    .replace(/\s+/g, ' ')
+    .replace(/\s+/g, ' '))
     .trim();
 }
 
@@ -1975,9 +1982,9 @@ function finalizePublicEnglishOutput(output: string): string {
   return output
     .split('\n')
     .map(line => {
-      return filterPublicEnglishParts(line)
+      return filterPublicEnglishParts(line, text => text
         .replace(/\[\s*\]/g, '')
-        .replace(/[ \t]{2,}/g, ' ')
+        .replace(/[ \t]{2,}/g, ' '))
         .trimEnd();
     })
     .join('\n');
