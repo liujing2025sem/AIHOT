@@ -1,3 +1,4 @@
+import { CustomerAssets } from '../../features/admin/customer-assets';
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import type { Route } from './+types/studio-planning';
@@ -151,6 +152,7 @@ function PlanningEditor({data}:{data:Data}){
       <button type="button" aria-pressed={tab===id} key={id} onClick={()=>setSp({tab:id})}>{label}</button>)}</div>
     {localError&&<p role="alert" className="mb-4 text-sm text-hot">{localError}</p>}
     {(tab==='recommendations' || tab==='questions') && <CommercialKnowledgePanel/>}
+          <CustomerAssets/>
     {tab==='recommendations'&&<>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
         <p>待处理 {data.recommendations.pendingCount??readyCards.length}/{data.recommendations.weeklyLimit??'未设'} · 自动建议采纳率 {data.recommendations.metrics.adoptionRate===null?'未知':`${Math.round(data.recommendations.metrics.adoptionRate*100)}%`}</p>

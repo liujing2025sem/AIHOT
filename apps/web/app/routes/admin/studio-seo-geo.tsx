@@ -1,3 +1,4 @@
+import { CustomerAssets } from '../../features/admin/customer-assets';
 import { useState, type ReactNode } from 'react';
 import { ArrowUpRight, Cable } from 'lucide-react';
 import { Link, useNavigate } from 'react-router';
@@ -328,6 +329,7 @@ export default function SeoGeoBoard({loaderData: data}: Route.ComponentProps) {
             />
           </div>
           <BuyerPersonaPreflightCard board={data.personas} command={command}/>
+          <CustomerAssets/>
         </>}
         {data.view === 'outcomes' && (
           <GeoOutcomesPanel panel={data.outcomesPanel} draftOptions={data.draftOptions} command={command}/>

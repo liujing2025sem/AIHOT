@@ -367,6 +367,7 @@ export const procurementExampleSchema = z
   .object({
     key: catalogKeySchema,
     title: z.string().trim().min(1).max(260),
+    buyerBriefEn: z.object({ project: z.string().min(1), scope: z.string().min(1), addenda: z.string().min(1) }).strict().optional(),
     buyer: z.string().trim().min(1).max(200),
     region: catalogRegionSchema,
     d6Region: z.enum(D6_REGIONS),

@@ -3551,6 +3551,7 @@
   "procurementExamples": [
     {
       "key": "IE_OPW_LED_EU_PRESIDENCY_2026",
+      "buyerBriefEn": {"project": "LED display services for the EU Presidency", "scope": "Single-supplier services framework for equipment, installation and on-site technical support.", "addenda": "TED contract modification 143640-2026 is linked. Check the official modification for its terms."},
       "title": "LED Display services - EU Presidency 2026",
       "buyer": "Office of Public Works (OPW)",
       "region": "EU",
@@ -3597,6 +3598,7 @@
     },
     {
       "key": "NL_MCD_AV_2026",
+      "buyerBriefEn": {"project": "Broadcast and event audiovisual services", "scope": "The service package includes staff, live production, projection and modular or vehicle-mounted LED displays.", "addenda": "No addendum recorded in this catalog snapshot."},
       "title": "Audiovisuele dienstverlening Mediacentrum Defensie",
       "buyer": "Ministerie van Defensie",
       "region": "EU",
@@ -3641,6 +3643,7 @@
     },
     {
       "key": "FR_CHAUMONT_LED_2024",
+      "buyerBriefEn": {"project": "Indoor and outdoor large-screen supply", "scope": "Supply and delivery include user training, warranty and remote assistance. Technical merit accounts for 70% of the evaluation and price for 30%.", "addenda": "No addendum recorded in this catalog snapshot."},
       "title": "ACQUISITION D'UN ECRAN GEANT A AFFICHAGE LED indoor/outdoor",
       "buyer": "Mairie de Chaumont",
       "region": "EU",
@@ -3687,6 +3690,7 @@
     },
     {
       "key": "NA-EX-METRO4683",
+      "buyerBriefEn": {"project": "Oregon Convention Center LED wall infrastructure", "scope": "Electrical service, low-voltage data, structural reinforcement, wall alterations, fire alarm relocation and finishes for two video walls. Confirm the separately assigned display supply scope.", "addenda": "Addendum 1 dated 2026-11-18 and Addendum 2 dated 2026-11-23. Review the original attachments in Bid Locker."},
       "title": "4683 - LED Wall Infrastructure - Oregon Convention Center",
       "buyer": "Oregon Metro / Metropolitan Exposition Recreation Commission",
       "region": "NA",
@@ -3733,6 +3737,7 @@
     },
     {
       "key": "NA-EX-PAVCO",
+      "buyerBriefEn": {"project": "BC Place centre-hung display replacement", "scope": "Notice of intent for a direct award to replace existing stadium display boards. Verify the award separately.", "addenda": "This notice replaces the BC Bid notice of 2024-08-27. The later page modification date is not an addendum."},
       "title": "NOI - Centre Hung LED Display Boards Replacement",
       "buyer": "PavCo (BC Pavilion Corporation)",
       "region": "NA",
@@ -3779,6 +3784,7 @@
     },
     {
       "key": "NA-EX-CCUSCOREBOARD",
+      "buyerBriefEn": {"project": "Stadium scoreboard electrical installation", "scope": "Install the electrical system for an owner-furnished baseball scoreboard. The notice does not confirm the display technology.", "addenda": "No addendum recorded in this catalog snapshot."},
       "title": "Springs Brooks Scoreboard Electrical Installation",
       "buyer": "Coastal Carolina University",
       "region": "NA",

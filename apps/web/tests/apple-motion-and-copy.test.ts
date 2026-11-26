@@ -647,3 +647,22 @@ test("Zero horizontal overflow and zero console/page errors across 320, 390, 768
     await ctx.close();
   }
 });
+
+test('customer assets copy the selected notice, responsibility matrix and entered energy budget',async t=>{
+  const browser=await launchBrowser();t.after(()=>browser.close());
+  const context=await browser.newContext({viewport:{width:390,height:844},permissions:['clipboard-read','clipboard-write']});
+  const page=await context.newPage();await visit(page,web.origin+'/admin/studio/seo-geo?view=preflight');
+  await page.getByText('客户投标资料与运行成本',{exact:true}).click();
+  const copy=async(label:string)=>{
+    await page.getByRole('button',{name:label,exact:true}).click();
+    return await page.evaluate(()=>navigator.clipboard.readText());
+  };
+  assert.match(await copy('复制英文机会卡'),/Oregon Convention Center.*Addendum 2/s);
+  await page.getByLabel('采购实例').selectOption('NA-EX-PAVCO');
+  assert.match(await copy('复制英文机会卡'),/BC Place centre-hung/);
+  assert.match(await copy('复制英文责任矩阵'),/Manufacturer \(Chipshow\).*Integrator.*PE\/SE/s);
+  for(const [label,value] of [['整屏满载 kW','12'],['白天运行 kW','7'],['调光后夜间 kW','3'],['白天小时/日','8'],['夜间小时/日','4']]){
+    await page.getByRole('spinbutton',{name:label,exact:true}).fill(value);
+  }
+  assert.match(await copy('复制英文成本表'),/24820.00 kWh/);
+});

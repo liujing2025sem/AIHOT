@@ -277,3 +277,23 @@ test('strict editorial_plan contract accepts optional origin=catalog and catalog
     }),
   );
 });
+
+test('six buyer opportunity cards, attributed interface matrix, and replaceable energy budgets', async () => {
+  const { projectOpportunityCard, interfaceMatrix, energyCostBlock, tariffs } = await import('@aihot/contracts/studio-customer-assets');
+  const samples = loadSourceCatalog().procurementExamples;
+  for (const row of samples) {
+    const card = projectOpportunityCard(row);
+    assert.ok(card && card.includes(row.sourceUrl),row.key);
+    assert.doesNotMatch(card,/[\u3000-\u9fff]|BENCHMARK_ONLY|AIHOT|UPSTREAM_SUPPLIER_REF/);
+    assert.ok(card.includes('Original deadline:') && card.includes('Manufacturer documents'));
+    assert.equal(projectOpportunityCard({...row, verificationStatus:'unverified'}),null);
+    assert.equal(projectOpportunityCard({...row,evidenceIdentity:'BENCHMARK_ONLY'} as unknown as typeof row),null);
+  }
+  const matrix = interfaceMatrix(samples);
+  assert.ok(matrix && matrix.includes('PE/SE') && matrix.includes('fire stopping') && matrix.includes('www.boamp.fr') && matrix.includes('www.etenders.gov.ie'));
+  const input = {peak:15,dayKw:6,nightKw:2,dayHours:10,nightHours:6,days:300,years:2,rate:0.20,capital:1000,annualService:50};
+  const budget = energyCostBlock(input,'EU','markdown',true);
+  assert.ok(budget?.includes('21600.00 kWh') && budget.includes('EUR 4320.00') && budget.includes('EUR 9740.00') && budget.includes('site tariff'));
+  assert.match(energyCostBlock({...input,rate:tariffs.US.rate},'US','html')??'',/<table>.*USD/s);
+  assert.equal(energyCostBlock({...input,nightHours:20},'US','markdown'),null);
+});

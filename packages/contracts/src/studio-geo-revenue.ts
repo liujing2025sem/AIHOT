@@ -1954,7 +1954,7 @@ function scrubPublicText(value: string): string {
 
 /** Only prose may mix a URL with punctuation. Structured reference URLs are
  * validated separately and inserted verbatim by their builder. */
-function sanitizePublicEnglish(value: string, limit = Infinity): string {
+export function sanitizePublicEnglish(value: string, limit = Infinity): string {
   const parts: string[] = [];
   let offset = 0;
   let length = 0;
