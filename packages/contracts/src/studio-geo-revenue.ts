@@ -604,10 +604,11 @@ function hasLocalWarehouseSignal(text: string, matchedSeries: readonly ChipshowW
     // Commas can introduce a location within a claim. Split independent
     // coordinated statements, keeping lists of series and locations together.
     const parts: string[] = [];
-    for (const segment of sentence.split(/\s*,?\s*\b(?:and|but|whereas|while)\b\s+/i)) {
-      const predicate = /\b(?:is|are|was|were|has|have|can|will|vary|varies|differ|differs|available|only)\b/i;
-      if (!parts.length || predicate.test(segment)) parts.push(segment);
-      else parts[parts.length - 1] += ' and ' + segment;
+    const predicate = (part: string) => supply.test(part) || /\b(?:is|are|was|were|has|have|can|will|vary|varies|differ|differs|only)\b/i.test(part);
+    for (const segment of sentence.split(/,\s*(?:(?:and|but|whereas|while)\s+)?|\s+(?:and|but|whereas|while)\s+/i)) {
+      const last = parts.at(-1);
+      if (!last || (predicate(last) && predicate(segment))) parts.push(segment);
+      else parts[parts.length - 1] += ' ' + segment;
     }
     return parts.some((part, index) => {
       if (!seriesIn(part) || !warehouse.test(part) || !supply.test(part)) return false;
@@ -615,7 +616,7 @@ function hasLocalWarehouseSignal(text: string, matchedSeries: readonly ChipshowW
       for (const next of parts.slice(index + 1)) {
         if (warehouse.test(next) || seriesIn(next)) break;
         // An elliptical restriction or a reference to "that stock" still describes this fact.
-        if (/^(?:(?:it|they|only|except|for)\b|(?:that|this|the)\s+(?:stock|inventory|supply)\b)/i.test(next.trim())
+        if (/^(?:(?:it|they|only|except|for|with|without)\b|(?:that|this|the)\s+(?:stock|inventory|supply)\b)/i.test(next.trim())
             && (otherSeries.test(next) || PRE_NEGATION_RE.test(next))) return false;
       }
       return true;
