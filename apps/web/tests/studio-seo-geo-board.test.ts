@@ -11,7 +11,7 @@ import {
   summarizeGeoOutcomes, summarizeGlobalStudioReceipts, upsertPublishedGeoOutcomeCommand,
   type GscRow, type PublishedGeoOutcomeView, type SeoGeoBoardResponse,
 } from '@aihot/contracts/studio-seo-geo';
-import { createCommercialKbReader } from '../../api/src/routes/admin-studio-seo-geo.ts';
+import { createCommercialKbReader } from '../../api/src/routes/commercial-kb.ts';
 import { fakeApi, startWebServer, visit, writeCommercialKbFixture } from './web-server.ts';
 
 async function launchBrowser() {
@@ -64,14 +64,14 @@ test('commercial knowledge opens on demand across editorial pages and copies onl
   const web = await startWebServer(api);
   t.after(web.stop);
   const manifest = await writeCommercialKbFixture(root);
-  for (const route of [path, '/admin/studio/planning', '/admin/studio/planning?tab=questions', '/admin/studio/pitch']) {
+  for (const route of [path, path + '?view=preflight', '/admin/studio/planning', '/admin/studio/planning?tab=questions', '/admin/studio/pitch']) {
     const res = await fetch(web.origin + route);
     assert.equal(res.status, 200);
     const html = await res.text();
     assert.match(html, /商业知识库/);
     assert.doesNotMatch(html, /unprojected-fixture|internal\/table|Measure the indoor|INQ-1|abc123/);
   }
-  for (const route of ['/about', path + '?view=preflight']) {
+  for (const route of ['/about']) {
     const res = await fetch(web.origin + route);
     assert.equal(res.status, 200);
     assert.doesNotMatch(await res.text(), /商业知识库|INQ-1|internal\/table|Measure the indoor/);
@@ -122,6 +122,13 @@ test('commercial knowledge opens on demand across editorial pages and copies onl
   await expect(panel.getByText('已复制当前正文')).toBeVisible();
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'Use the clearance on your approved drawing.');
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await visit(page, web.origin + path + '?view=preflight');
+  await page.getByText('商业知识库',{exact:true}).click();
+  await panel.getByRole('button',{name:'首次询盘回复包'}).click();
+  await panel.getByLabel('选择卡片').selectOption('INQ-1');
+  const binding = page.waitForRequest(r=>r.method()==='POST' && r.url().endsWith('/commercial-kb/bind'));
+  await panel.getByRole('button',{name:'关联到当前项目资料体检'}).click();
+  assert.deepEqual((await binding).postDataJSON(),{taskId:'task',kind:'reply',id:'INQ-1'});
   await unlink(nodePath.join(root, manifest.cardFile));
   await panel.getByRole('button',{name:'查询',exact:true}).click();
   await expect(panel.getByText(/资料包不完整/)).toBeVisible();
@@ -132,7 +139,7 @@ test('commercial knowledge opens on demand across editorial pages and copies onl
   await expect(page.getByText('本机尚未安装商业知识库资料包。')).toBeVisible();
   await expect(page.getByRole('button',{name:'整理今日建议'})).toBeVisible();
   assert.ok(requests.length > 0 && requests.every(method => method === 'GET'));
-  assert.deepEqual(writes, []);
+  assert.deepEqual(writes, [base+'/commercial-kb/bind']);
 });
 
 for (const viewport of [{width:1440,height:900},{width:390,height:844}]) test('operator actions and snapshot boundaries at '+viewport.width, async () => {

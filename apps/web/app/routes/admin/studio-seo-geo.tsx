@@ -50,7 +50,7 @@ export async function loader({ request }: Route.LoaderArgs) {
       conversionReadiness, llmsTxtEntry, cadConversionCalloutEn, d6ComplianceSummary,
     } = board;
     return {
-      view: board.view, funnel, draftAudits,
+      view: board.view, funnel, draftAudits, projectMaterialCheck: board.projectMaterialCheck,
       personas: {geoPersonas, geoPersonasCustomized, draftOptions, selectedDraftPersonaInput, personaJudgments},
       conversionKit: {conversionReadiness, llmsTxtEntry, cadConversionCalloutEn, d6ComplianceSummary},
       rubric: SEO_GEO_RUBRIC,
@@ -302,7 +302,7 @@ const views = [
 export default function SeoGeoBoard({loaderData: data}: Route.ComponentProps) {
   const command = useAdminAction();
   const selectedAudit = data.view === 'preflight'
-    ? data.draftAudits.find(a => a.draftId === data.personas.selectedDraftPersonaInput?.draftId) ?? data.draftAudits[0]
+    ? data.draftAudits.find(a => a.draftId === data.personas.selectedDraftPersonaInput?.draftId)
     : undefined;
   return <AdminPage title="SEO 与 GEO 增长作战台" actions={<span className="seo-connector-status"><Cable aria-hidden="true"/>GSC 使用 CSV 快照 · GA4、Bing 未接入</span>}>
     <div className="seo-geo-board">
@@ -322,6 +322,7 @@ export default function SeoGeoBoard({loaderData: data}: Route.ComponentProps) {
             <GeoConversionKitCard
               selectedDraft={data.personas.selectedDraftPersonaInput}
               selectedAudit={selectedAudit}
+              projectMaterialCheck={data.projectMaterialCheck}
               conversionReadiness={data.conversionKit.conversionReadiness}
               llmsTxtEntry={data.conversionKit.llmsTxtEntry}
               cadConversionCalloutEn={data.conversionKit.cadConversionCalloutEn}
@@ -330,6 +331,10 @@ export default function SeoGeoBoard({loaderData: data}: Route.ComponentProps) {
           </div>
           <BuyerPersonaPreflightCard board={data.personas} command={command}/>
           <CustomerAssets/>
+          <CommercialKnowledgePanel linked={data.projectMaterialCheck??undefined} onBind={selectedAudit ? card=>{
+            void command.run('POST',endpoint+'/commercial-kb/bind',{taskId:selectedAudit.taskId,kind:card.kind,id:card.id},
+              {label:'关联知识卡',success:'已关联为内部参考，可在项目资料体检中回读。'});
+          } : undefined}/>
         </>}
         {data.view === 'outcomes' && (
           <GeoOutcomesPanel panel={data.outcomesPanel} draftOptions={data.draftOptions} command={command}/>

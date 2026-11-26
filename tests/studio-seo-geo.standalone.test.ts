@@ -299,3 +299,24 @@ test('a human verdict requires a whole tier, buyer feedback and rationale', () =
   for (const change of [{rating:0},{rating:6},{rating:1.5},{buyerReactionText:'  short  '},{rationale:'  abc  '}])
     assert.equal(recordPersonaPreflightCommand.safeParse({...verdict, ...change}).success,false);
 });
+
+test('R16 packager validates before activation and reproduces the same snapshot',async t=>{
+  const {packageCommercialKb}=await import('../scripts/package-commercial-kb.ts');
+  const base=await mkdtemp(path.join(tmpdir(),'kb-package-test-'));
+  t.after(()=>rm(base,{recursive:true,force:true}));
+  const source=path.join(base,'source'), dest=path.join(base,'dest');
+  await writeCommercialKbFixture(source);
+  const first=await packageCommercialKb(source,dest);
+  assert.deepEqual(await packageCommercialKb(source,dest),first);
+  const pointer=await readFile(path.join(dest,'manifest.json'),'utf8');
+  const invalid=path.join(base,'invalid.json');
+  await writeFile(invalid,'[{}]');
+  await assert.rejects(packageCommercialKb(source,dest,{cards:invalid}));
+  assert.equal(await readFile(path.join(dest,'manifest.json'),'utf8'),pointer);
+  const reader=createCommercialKbReader(dest);
+  const query=commercialKbQuery.parse({scope:'reply',q:'INQ-3',cardId:'INQ-3'});
+  const result=await reader(query);
+  assert.ok(result.state==='ready' && result.card?.copyIssue && !result.card.body);
+  await unlink(path.join(dest,JSON.parse(pointer).cardFile));
+  assert.deepEqual(await reader(query),{state:'invalid'});
+});

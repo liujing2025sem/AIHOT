@@ -285,6 +285,8 @@ export type ProjectRequirementCategory =
   | 'witness_testing_and_handover';
 
 export type ProjectContextInput = {
+  replyCardId?: string;
+  replacementCardId?: string;
   projectRef?: string | null;
   lotRef?: string | null;
   jurisdiction?: ProjectJurisdiction | null;
@@ -351,6 +353,8 @@ export const PROJECT_REQUIREMENT_CATEGORIES = [
 ] as const;
 
 export const projectContextInputSchema = z.object({
+  replyCardId: z.string().trim().min(1).max(200).optional(),
+  replacementCardId: z.string().trim().min(1).max(200).optional(),
   projectRef: z.string().trim().max(260).nullable().optional(),
   lotRef: z.string().trim().max(200).nullable().optional(),
   jurisdiction: z.enum(PROJECT_JURISDICTIONS).nullable().optional(),
@@ -461,6 +465,8 @@ export type ProjectBidCounts = {
 };
 
 export type ProjectBidMaterialCheck = {
+  replyCardId?: string;
+  replacementCardId?: string;
   rulesVersion: typeof PROJECT_BID_RULES_VERSION;
   tier: BidEvaluationTier;
   tierNoteZh: string;
@@ -1678,6 +1684,7 @@ function evaluateBoundEvidenceForItem(
  */
 export function evaluateProjectBidMaterialCheck(input: ProjectBidCheckInput = {}): ProjectBidMaterialCheck {
   const rawCtx = input.context ?? null;
+  const cardRefs = {replyCardId: rawCtx?.replyCardId, replacementCardId: rawCtx?.replacementCardId};
   const materials = input.materials ?? [];
   const jurisdiction: ProjectJurisdiction = rawCtx?.jurisdiction ?? 'UNKNOWN';
   const scenario: ProjectScenario = rawCtx?.scenario ?? 'unknown';
@@ -1737,7 +1744,7 @@ export function evaluateProjectBidMaterialCheck(input: ProjectBidCheckInput = {}
     ];
 
     return {
-      rulesVersion: PROJECT_BID_RULES_VERSION,
+      rulesVersion: PROJECT_BID_RULES_VERSION, ...cardRefs,
       tier: 'no_project_context',
       tierNoteZh: '无具体项目招标要求，提供通用进场核对模板（先向集成商/总包收集辖区、场景、电压与补遗，再进入逐项材料核对）。',
       tierNoteEn: 'No specific project tender requirements supplied; providing the generic pre-bid & site interface checklist template.',
@@ -1892,7 +1899,7 @@ export function evaluateProjectBidMaterialCheck(input: ProjectBidCheckInput = {}
     : 'Project requirements evaluated against bound materials using applicability-before-evidence scope rules.';
 
   return {
-    rulesVersion: PROJECT_BID_RULES_VERSION,
+    rulesVersion: PROJECT_BID_RULES_VERSION, ...cardRefs,
     tier,
     tierNoteZh,
     tierNoteEn,

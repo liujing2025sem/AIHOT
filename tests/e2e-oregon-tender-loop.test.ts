@@ -14,7 +14,11 @@ import type { ScopedSeoGeoBoard } from '@aihot/contracts/studio-seo-geo';
 import { registerAdminAuth } from '../apps/api/src/routes/admin-auth.ts';
 import { registerAdmin } from '../apps/api/src/routes/admin.ts';
 import { registerAdminStudio } from '../apps/api/src/routes/admin-studio.ts';
-import { registerAdminStudioSeoGeo } from '../apps/api/src/routes/admin-studio-seo-geo.ts';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { writeCommercialKbFixture } from '../apps/web/tests/web-server.ts';
+import { createCommercialKbReader, registerAdminStudioSeoGeo } from '../apps/api/src/routes/admin-studio-seo-geo.ts';
 
 const suffix = tag();
 const actor = `test:e2e-oregon:${suffix}`;
@@ -22,11 +26,14 @@ const app = Fastify({ logger: false });
 registerAdminAuth(app);
 registerAdmin(app);
 registerAdminStudio(app);
-registerAdminStudioSeoGeo(app);
+const kbRoot=await mkdtemp(path.join(tmpdir(),'oregon-test-kb-'));
+await writeCommercialKbFixture(kbRoot);
+registerAdminStudioSeoGeo(app,createCommercialKbReader(kbRoot));
 await app.ready();
 
 after(async () => {
   await app.close();
+  await rm(kbRoot,{recursive:true,force:true});
   await stopBoss();
   await closeDb();
 });
@@ -415,6 +422,10 @@ test('E2E Oregon Convention Center #4683 business loop: catalog -> promote -> ad
     const [taskAfterSeqBind] = await sql<{ request: Record<string, any> }[]>`SELECT request FROM studio_tasks WHERE id = ${adopted.task_id}`;
     assert.deepEqual(taskAfterSeqBind?.request?.project_context?.requestedStandards, ['UL 48', 'FCC Part 15'], 'sequential partial project_context bind must preserve prior requestedStandards');
     assert.equal(taskAfterSeqBind?.request?.project_context?.proposedModel, 'C-Slim-P2.6');
+    const bindCard=(id:string)=>app.inject({method:'POST',url:'/api/admin/studio/seo-geo/commercial-kb/bind',headers,
+      payload:{taskId:adopted.task_id,kind:'replacement',id}});
+    assert.equal((await bindCard('not-a-real-card')).statusCode,404);
+    assert.equal((await bindCard('PAGE-1')).statusCode,200);
     const withMaterialsRes = await app.inject({
       method: 'GET',
       url: `/api/admin/studio/seo-geo?view=preflight&draftId=${encodeURIComponent(draftId)}`,
@@ -422,6 +433,7 @@ test('E2E Oregon Convention Center #4683 business loop: catalog -> promote -> ad
     });
     assert.equal(withMaterialsRes.statusCode, 200);
     const withMaterials = withMaterialsRes.json<Extract<ScopedSeoGeoBoard, { view: 'preflight' }>>();
+    assert.equal(withMaterials.projectMaterialCheck?.replacementCardId,'PAGE-1');
     assert.equal(withMaterials.projectMaterialCheck?.tier, 'requirements_with_materials');
     assert.match(withMaterials.preBidChecklistEn ?? '', /2026-12-08 14:00 PST/, 'partial project_context override must retain Oregon deadline');
     assert.match(withMaterials.preBidChecklistEn ?? '', /Addendum 2 \(2026-11-23\)/, 'partial project_context override must retain Oregon addendum');
