@@ -601,7 +601,14 @@ function hasLocalWarehouseSignal(text: string, matchedSeries: readonly ChipshowW
   return splitIntoClauses(stripUrls(text)).some(sentence => {
     // A fact requires its own named series, warehouse and affirmative supply statement.
     // Keep qualifications of the same stock with it; another warehouse is a separate fact.
-    const parts = sentence.split(/,\s*(?:(?:and|but|whereas|while)\s+)?|\s+(?:but|whereas|while)\s+/i);
+    // Commas can introduce a location within a claim. Split independent
+    // coordinated statements, keeping lists of series and locations together.
+    const parts: string[] = [];
+    for (const segment of sentence.split(/\s*,?\s*\b(?:and|but|whereas|while)\b\s+/i)) {
+      const predicate = /\b(?:is|are|was|were|has|have|can|will|vary|varies|differ|differs|available|only)\b/i;
+      if (!parts.length || predicate.test(segment)) parts.push(segment);
+      else parts[parts.length - 1] += ' and ' + segment;
+    }
     return parts.some((part, index) => {
       if (!seriesIn(part) || !warehouse.test(part) || !supply.test(part)) return false;
       if (PRE_NEGATION_RE.test(part) || POST_NEGATION_RE.test(part) || otherSeries.test(part) || /\bmade to order\b/i.test(part)) return false;

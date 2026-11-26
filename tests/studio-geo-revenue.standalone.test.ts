@@ -978,6 +978,8 @@ test('Ticket 07 public exports, standards groups and regional stock claims', () 
     ['C-Slim is made to order, and the US warehouse has stock for another series only.',false],
     ['C-Slim is made to order. The US warehouse has stock, but only for other series.',false],
     ['C-Slim is made to order. The US warehouse has stock, but that stock is for other series only.',false],
+    ['C-Slim is in stock at the US warehouse and prices for other series differ.',true],
+    ['At the US warehouse, C-Slim is in stock.',true],
     ['C-Slim. US warehouse.',false],
   ] as const) {
     const check = evaluateCommercialConversionReadiness({titleEn:'C-Slim specification',bodyEn});
