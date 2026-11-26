@@ -450,3 +450,38 @@ for (const viewport of [{width:1440,height:900},{width:390,height:844}]) test('o
     assert.deepEqual(errors,[]);
   } finally { await browser?.close(); await web.stop(); }
 });
+
+test('preflight compares tender revisions offline and applies only the selected project', async t=>{
+  const board=fixture();
+  const api=fakeApi((url)=>{
+    if(url.pathname==='/api/admin/me') return {name:'Operator',csrf:'fixture',dev:false};
+    if(url.pathname===base) return {...board,view:'preflight'};
+    return {};
+  });
+  const web=await startWebServer(api);
+  t.after(web.stop);
+  const browser=await launchBrowser();
+  t.after(()=>browser.close());
+  const page=await browser.newPage({viewport:{width:390,height:844}});
+  const posts:string[]=[];
+  page.on('request',r=>{if(r.method()==='POST') posts.push(r.url())});
+  await visit(page,web.origin+path+'?view=preflight');
+  await page.getByText('公告与补遗核对',{exact:true}).click();
+  const dates=page.getByLabel('发布日期或带时区的时刻');
+  const clauses=page.getByLabel('公告条款',{exact:true});
+  await dates.nth(0).fill('2026-11-20');await dates.nth(1).fill('2026-11-22');
+  await clauses.nth(0).fill('电气要求：120 V\n原始时区：PST');
+  await clauses.nth(1).fill('电气要求：240 V');
+  await page.getByRole('button',{name:'离线比较'}).click();
+  await expect(page.getByText('电气要求：120 V → 240 V')).toBeVisible();
+  assert.deepEqual(posts,[]);
+  await page.getByText('从单一门户试读最新一版').click();
+  await page.getByLabel('公告官网网址').fill('https://ted.europa.eu/en/notice/1');
+  await expect(page.getByRole('button',{name:'试读此公告'})).toBeDisabled();
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));
+  const saved=page.waitForRequest(r=>r.method()==='POST' && r.url().endsWith('/tasks/task/materials'));
+  await page.getByRole('button',{name:'应用到当前项目'}).click();
+  assert.deepEqual((await saved).postDataJSON().project_context.tenderNoticeVersions,[
+    {issuedAt:'2026-11-20',clauses:{electrical:'120 V',timezone:'PST'}},{issuedAt:'2026-11-22',clauses:{electrical:'240 V'}}]);
+  assert.equal(posts.length,1);
+});

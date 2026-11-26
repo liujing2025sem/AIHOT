@@ -443,6 +443,22 @@ test('E2E Oregon Convention Center #4683 business loop: catalog -> promote -> ad
       'RU-only component bound via normal HTTP endpoint must be flagged conflicting against US full-display UL requirement',
     );
 
+    const probe = await app.inject({method:'POST',url:'/api/admin/studio/seo-geo/tender-probe',headers,
+      payload:{mode:'offline',text:'UL requirements: full display listing'}});
+    assert.equal(probe.statusCode,200);
+    const tenderNoticeVersions=[{issuedAt:'2026-11-24',clauses:{ul:'component',deadline:'December 8 at 14:00',timezone:'PST'}},
+      {issuedAt:'2026-11-25',clauses:{...probe.json().clauses,deadline:'December 10 at 12:00'}}];
+    const saved=await app.inject({method:'POST',url:`/api/admin/studio/tasks/${encodeURIComponent(adopted.task_id)}/materials`,headers,
+      payload:{project_context:{tenderNoticeVersions}}});
+    assert.equal(saved.statusCode,200);
+    const refreshed=await app.inject({url:`/api/admin/studio/seo-geo?view=preflight&draftId=${encodeURIComponent(draftId)}`,headers});
+    assert.equal(refreshed.statusCode,200);
+    const latest=refreshed.json<Extract<ScopedSeoGeoBoard,{view:'preflight'}>>();
+    assert.deepEqual(latest.projectMaterialCheck?.tenderNoticeVersions,tenderNoticeVersions);
+    assert.match(latest.projectMaterialCheck?.addendumAlertZh??'',/2026-11-25.*full display listing/);
+    assert.match(latest.preBidChecklistEn??'',/Notice revised 2026-11-25/);
+    assert.match(latest.preBidChecklistEn??'',/December 10 at 12:00 PST/);
+    assert.equal(latest.projectMaterialCheck?.items.find(i=>i.id==='ul_safety_certification')?.evidence,'conflicting');
     // Final safety check: still 0 studio_questions & 0 queued jobs across the entire E2E flow
     const [qFinal] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM studio_questions`;
     assert.equal(qFinal?.n, 0);

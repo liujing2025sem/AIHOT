@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { commercialKbQuery, seoGeoBoardOptions } from '@aihot/contracts/studio-seo-geo';
 import { createCommercialKbReader } from './commercial-kb.ts';
 export { createCommercialKbReader } from './commercial-kb.ts';
+import { verifyTenderNotice } from '@aihot/backend/sources/tender-probe';
 import { actorOf } from '@aihot/backend/admin/auth';
 import { bindStudioTaskMaterials } from '@aihot/backend/studio/studio';
 import { REPO_ROOT } from '@aihot/backend/config';
@@ -27,6 +28,7 @@ export function registerAdminStudioSeoGeo(app: FastifyInstance, readKnowledge = 
     const field = input.kind==='reply' ? 'replyCardId' : 'replacementCardId';
     return orNotFound(req,reply,await bindStudioTaskMaterials(input.taskId,{project_context:{[field]:result.card.id}},actorOf(admin)));
   }));
+  app.post(base + '/tender-probe', adminHandler(async req => verifyTenderNotice(body(req))));
   app.get(base + '/outcomes', adminHandler(async () => listPublishedGeoOutcomes()));
   app.post(base + '/outcomes', adminHandler(async (req, _reply, admin) => saveStudioGeoOutcome(body(req), actorOf(admin))));
   app.post(base + '/outcomes/:id/citation', adminHandler(async (req, reply, admin) => {

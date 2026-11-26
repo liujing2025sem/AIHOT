@@ -1,3 +1,5 @@
+import { compareNoticeHistory, noticeVersionsSchema, type NoticeVersions, type NoticeClauses } from './tender-notice.ts';
+export { compareTenderNoticeVersions } from './tender-notice.ts';
 import { z } from 'zod';
 import {
   D6_SERIES_BOM_GUARD,
@@ -285,6 +287,7 @@ export type ProjectRequirementCategory =
   | 'witness_testing_and_handover';
 
 export type ProjectContextInput = {
+  tenderNoticeVersions?: NoticeVersions;
   replyCardId?: string;
   replacementCardId?: string;
   projectRef?: string | null;
@@ -353,6 +356,7 @@ export const PROJECT_REQUIREMENT_CATEGORIES = [
 ] as const;
 
 export const projectContextInputSchema = z.object({
+  tenderNoticeVersions: noticeVersionsSchema.optional(),
   replyCardId: z.string().trim().min(1).max(200).optional(),
   replacementCardId: z.string().trim().min(1).max(200).optional(),
   projectRef: z.string().trim().max(260).nullable().optional(),
@@ -465,6 +469,7 @@ export type ProjectBidCounts = {
 };
 
 export type ProjectBidMaterialCheck = {
+  tenderNoticeVersions?: NoticeVersions;
   replyCardId?: string;
   replacementCardId?: string;
   rulesVersion: typeof PROJECT_BID_RULES_VERSION;
@@ -808,10 +813,44 @@ function parseTimestampMs(value: string | null | undefined): number | null {
   return Number.isFinite(ms) ? ms : null;
 }
 
+function currentNoticeContext(ctx: ProjectContextInput | null): ProjectContextInput | null {
+  if (!ctx?.tenderNoticeVersions?.length) return ctx;
+  const current: NoticeClauses = Object.assign({}, ...ctx.tenderNoticeVersions.map(v=>v.clauses));
+  return {...ctx,
+    ...(current.deadline !== undefined ? {submissionDeadline:current.deadline ? [current.deadline,current.timezone].filter(Boolean).join(' ') : null} : {}),
+    ...(current.lot !== undefined ? {lotRef:current.lot} : {}),
+  };
+}
+
+function exportedRevision(ctx: ProjectContextInput | null, fallback: string) {
+  const latest = ctx?.tenderNoticeVersions?.at(-1);
+  if (latest && Date.parse(latest.issuedAt) >= (parseTimestampMs(ctx?.addendumUpdatedAt) ?? -Infinity))
+    return 'Notice revised ' + latest.issuedAt + ' (confirm acknowledgement of this version)';
+  return sanitizePublicEnglish(ctx?.tenderRevision ?? (ctx?.addendumUpdatedAt ? 'Addendum ' + ctx.addendumUpdatedAt : '')) || fallback;
+}
+
+type ClauseUpdate = { issuedAt: string; summary: string };
+function latestClauseUpdates(ctx: ProjectContextInput) {
+  const updates=new Map<ProjectRequirementCategory,ClauseUpdate>();
+  if (ctx.addendumUpdatedAt && parseTimestampMs(ctx.addendumUpdatedAt)!==null) {
+    for (const id of ctx.addendumAffectedCategories?.length ? ctx.addendumAffectedCategories : PROJECT_REQUIREMENT_CATEGORIES)
+      updates.set(id,{issuedAt:ctx.addendumUpdatedAt,summary:ctx.addendumSummary?.trim() ?? ''});
+  }
+  for (const diff of ctx.tenderNoticeVersions ? compareNoticeHistory(ctx.tenderNoticeVersions) : []) {
+    for (const id of diff.impactedRequirementIds) {
+      const prior=updates.get(id);
+      if (prior && Date.parse(prior.issuedAt)>Date.parse(diff.issuedAt)) continue;
+      const summary=diff.changes.filter(c=>c.requirement===id).map(c=>c.label+'：'+(c.after??'已撤回')).join('；');
+      updates.set(id,{issuedAt:diff.issuedAt,summary});
+    }
+  }
+  return updates;
+}
+
 function hasMeaningfulProjectContext(ctx: ProjectContextInput | null | undefined): ctx is ProjectContextInput {
   if (!ctx) return false;
   return Boolean(
-    ctx.projectRef?.trim()
+    ctx.tenderNoticeVersions?.length || ctx.projectRef?.trim()
     || (ctx.jurisdiction && ctx.jurisdiction !== 'UNKNOWN')
     || (ctx.scenario && ctx.scenario !== 'unknown')
     || (ctx.mountingType && ctx.mountingType !== 'unknown')
@@ -1186,7 +1225,7 @@ function resolveApplicability(
     }
 
     case 'addenda_and_submittal_alignment': {
-      if (ctx.addendumUpdatedAt || ctx.tenderRevision || ctx.submissionDeadline || ctx.clarificationDeadline) {
+      if (ctx.tenderNoticeVersions?.length || ctx.addendumUpdatedAt || ctx.tenderRevision || ctx.submissionDeadline || ctx.clarificationDeadline) {
         return {
           applicability: 'applicable',
           reasonZh: '已存在标书版本、补遗更新或截标时间，所有绑定证据须与最新补遗保持一致。',
@@ -1271,6 +1310,7 @@ function evaluateBoundEvidenceForItem(
   ctx: ProjectContextInput,
   jurisdiction: ProjectJurisdiction,
   materials: readonly BoundProjectMaterial[],
+  update?: ClauseUpdate,
 ): {
   evidence: RequirementEvidenceStatus;
   actionBucket: RequirementActionBucket;
@@ -1649,31 +1689,22 @@ function evaluateBoundEvidenceForItem(
     }
   }
 
-  // Addendum re-flagging: if addendumUpdatedAt is newer than covering material verifiedAt, downgrade covered -> needs_review!
   let addendumFlagged = false;
-  const addendumMs = parseTimestampMs(ctx.addendumUpdatedAt);
-  if (addendumMs !== null) {
-    const affectedList = ctx.addendumAffectedCategories;
-    const isAffected = !affectedList || affectedList.length === 0 || affectedList.includes(def.id);
-    if (isAffected) {
-      const checkPool = coveringMaterials.length > 0 ? coveringMaterials : trusted;
-      const hasFreshMaterial = checkPool.some(m => {
-        const verifiedMs = parseTimestampMs(m.verifiedAt);
-        return verifiedMs !== null && verifiedMs >= addendumMs;
-      });
-      if (!hasFreshMaterial) {
-        addendumFlagged = true;
-        if (evidence === 'covered') {
-          evidence = 'needs_review';
-          actionBucket = 'resolve_before_submittal';
-        }
-        const summarySuffix = ctx.addendumSummary?.trim() ? `（${ctx.addendumSummary.trim()}）` : '';
-        detailZh = `【补遗重核】标书补遗于 ${ctx.addendumUpdatedAt} 更新${summarySuffix}，早于原绑定材料核验时间，已自动降级为待复核。${detailZh}`;
-        detailEn = `[Addendum Re-check] Tender addendum updated ${sanitizePublicEnglish(ctx.addendumUpdatedAt ?? '')} after bound material verification; re-verify coverage. ${detailEn}`;
+  if (update) {
+    const checkPool = coveringMaterials.length ? coveringMaterials : trusted;
+    const fresh = checkPool.some(m => (parseTimestampMs(m.verifiedAt) ?? -Infinity) >= Date.parse(update.issuedAt));
+    if (!fresh) {
+      addendumFlagged = true;
+      if (evidence === 'covered') {
+        evidence = 'needs_review';
+        actionBucket = 'resolve_before_submittal';
+        detailZh = '请按最新条款重新核验已绑定材料。';
+        detailEn = 'Re-verify the bound material against the revised clause.';
       }
+      detailZh = `【补遗重核】${update.issuedAt} 更新${update.summary ? '（'+update.summary+'）' : ''}，尚无按本次更新核验的覆盖材料。${detailZh}`;
+      detailEn = `[Addendum Re-check] Updated ${sanitizePublicEnglish(update.issuedAt)}. ${detailEn}`;
     }
   }
-
   return { evidence, actionBucket, detailZh, detailEn, matchedMaterialIds, addendumFlagged };
 }
 
@@ -1683,8 +1714,8 @@ function evaluateBoundEvidenceForItem(
  * and NEVER emits a misleading total readiness percentage.
  */
 export function evaluateProjectBidMaterialCheck(input: ProjectBidCheckInput = {}): ProjectBidMaterialCheck {
-  const rawCtx = input.context ?? null;
-  const cardRefs = {replyCardId: rawCtx?.replyCardId, replacementCardId: rawCtx?.replacementCardId};
+  const rawCtx = currentNoticeContext(input.context ?? null);
+  const cardRefs = {tenderNoticeVersions:rawCtx?.tenderNoticeVersions,replyCardId: rawCtx?.replyCardId, replacementCardId: rawCtx?.replacementCardId};
   const materials = input.materials ?? [];
   const jurisdiction: ProjectJurisdiction = rawCtx?.jurisdiction ?? 'UNKNOWN';
   const scenario: ProjectScenario = rawCtx?.scenario ?? 'unknown';
@@ -1767,6 +1798,7 @@ export function evaluateProjectBidMaterialCheck(input: ProjectBidCheckInput = {}
     ? 'requirements_with_materials'
     : 'requirements_without_materials';
 
+  const updates = latestClauseUpdates(rawCtx);
   const deadlineText = rawCtx.clarificationDeadline?.trim()
     || rawCtx.submissionDeadline?.trim()
     || null;
@@ -1830,7 +1862,7 @@ export function evaluateProjectBidMaterialCheck(input: ProjectBidCheckInput = {}
       };
     }
 
-    const ev = evaluateBoundEvidenceForItem(def, rawCtx, jurisdiction, materials);
+    const ev = evaluateBoundEvidenceForItem(def, rawCtx, jurisdiction, materials, updates.get(def.id));
     return {
       id: def.id,
       labelZh: def.labelZh,
@@ -1866,7 +1898,10 @@ export function evaluateProjectBidMaterialCheck(input: ProjectBidCheckInput = {}
 
   const addendumFlaggedItems = items.filter(i => i.addendumFlagged);
   const addendumAlertZh = addendumFlaggedItems.length > 0
-    ? `检测到标书补遗更新（${rawCtx.addendumUpdatedAt}），共 ${addendumFlaggedItems.length} 项已绑定材料核验时间早于补遗并已自动降级为待复核：${addendumFlaggedItems.map(i => i.labelZh).join('、')}。`
+    ? '补遗待重核：'+addendumFlaggedItems.map(item=>{
+      const update=updates.get(item.id)!;
+      return item.labelZh+'（'+update.issuedAt+(update.summary?' · '+update.summary:'')+'）';
+    }).join('、')
     : null;
 
   const severityRank = (item: ProjectRequirementEvaluation): number => {
@@ -2079,9 +2114,9 @@ function collectSafeAttributionLines(input: BidKitExportInput): string[] {
  */
 export function buildPreBidChecklistEn(input: BidKitExportInput = {}): string {
   const check = input.check ?? evaluateProjectBidMaterialCheck({ context: input.context ?? null });
-  const ctx = input.context ?? null;
+  const ctx = currentNoticeContext(input.context ?? null);
   const projectRef = sanitizePublicEnglish(ctx?.projectRef ?? check.projectRef ?? '') || '[Project / Lot reference to confirm]';
-  const revision = sanitizePublicEnglish(ctx?.tenderRevision ?? (ctx?.addendumUpdatedAt ? `Addendum updated ${ctx.addendumUpdatedAt}` : '')) || '[Latest revision / acknowledged addenda to confirm]';
+  const revision = exportedRevision(ctx, '[Latest revision / acknowledged addenda to confirm]');
   const submissionDeadline = formatPublicEnglishDeadline(ctx?.submissionDeadline) || '[Submission deadline + original time zone to confirm]';
   const clarificationDeadline = formatPublicEnglishDeadline(ctx?.clarificationDeadline) || '[Clarification cutoff to confirm]';
   const modelParts = [
@@ -2171,9 +2206,9 @@ export function buildPreBidChecklistEn(input: BidKitExportInput = {}): string {
  */
 export function buildRfiClarificationBlockEn(input: BidKitExportInput = {}): string {
   const check = input.check ?? evaluateProjectBidMaterialCheck({ context: input.context ?? null });
-  const ctx = input.context ?? null;
+  const ctx = currentNoticeContext(input.context ?? null);
   const projectRef = sanitizePublicEnglish(ctx?.projectRef ?? check.projectRef ?? '') || '[Project / Tender Reference]';
-  const revision = sanitizePublicEnglish(ctx?.tenderRevision ?? (ctx?.addendumUpdatedAt ? `Addendum ${ctx.addendumUpdatedAt}` : '')) || '[Current Tender Revision / Addendum]';
+  const revision = exportedRevision(ctx, '[Current Tender Revision / Addendum]');
 
   const questions: string[] = [];
   const pushQ = (q: string) => {

@@ -1,3 +1,4 @@
+import { compareNoticeHistory, compareTenderNoticeVersions, noticeVersionsSchema, parseNoticeClauses } from '@aihot/contracts/tender-notice';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
@@ -986,4 +987,31 @@ test('Ticket 07 public exports, standards groups and regional stock claims', () 
     const check = evaluateCommercialConversionReadiness({titleEn:'C-Slim specification',bodyEn});
     assert.equal(check.checks.find(i => i.id === 'local_warehouse_spot_stock')?.passed, expected, bodyEn);
   }
+});
+
+test('notice comparisons retain unchanged clauses across revisions and recheck only outdated covering evidence', () => {
+  const before = {deadline:'14:00',timezone:'PST',lot:'1',scope:'panels',electrical:'120 V',structural:'wall mount',emc:'apparatus',ul:'component'};
+  const after = {deadline:'16:00',timezone:'EST',lot:'2',scope:'panels and rigging',electrical:'240 V',structural:'floor mount',emc:'installed system',ul:'full display'};
+  const all=compareTenderNoticeVersions(before,after);
+  assert.equal(all.changes.length,8);
+  assert.deepEqual(all.impactedRequirementIds,['addenda_and_submittal_alignment','power_structural_interface','emc_compliance_scope','ul_safety_certification']);
+  assert.deepEqual(compareTenderNoticeVersions(before,{emc:before.emc}).changes,[]);
+  assert.equal(compareTenderNoticeVersions(before,{lot:null}).changes[0]?.after,null);
+  const versions=noticeVersionsSchema.parse([
+    {issuedAt:'2026-11-01',clauses:before},{issuedAt:'2026-11-12',clauses:{ul:after.ul}},
+    {issuedAt:'2026-11-18',clauses:{electrical:after.electrical}},{issuedAt:'2026-11-21',clauses:{ul:after.ul}},
+  ]);
+  assert.deepEqual(compareNoticeHistory(versions).map(v=>v.changes.length),[1,1,0]);
+  assert.equal(noticeVersionsSchema.safeParse(versions.toReversed()).success,false);
+  const material = {id:'listing',category:'ul_safety_certification' as const,title:'Full sign listing',evidenceIdentity:'FIRST_PARTY_MEASURED' as const,
+    verificationStatus:'verified_primary' as const,coveredModels:['C-Slim'],standardCode:'UL 48',ulListingKind:'full_display_listing' as const,ulJurisdictionScope:'US' as const};
+  for(const [verifiedAt,status] of [['2026-11-10','needs_review'],['2026-11-12','covered'],['2026-11-15','covered']] as const) {
+    const check=evaluateProjectBidMaterialCheck({context:{jurisdiction:'US',scenario:'commercial_indoor',proposedModel:'C-Slim',requestedStandards:['UL 48'],tenderNoticeVersions:versions},
+      materials:[{...material,verifiedAt}]});
+    assert.equal(check.items.find(i=>i.id===material.category)?.evidence,status);
+    if(status==='needs_review') assert.match(check.addendumAlertZh??'',/2026-11-12.*UL 要求.*full display/);
+    else assert.equal(check.addendumAlertZh,null);
+  }
+  assert.deepEqual(parseNoticeClauses('Closing date: 25 Nov 14:00\nTime zone: PST'),{deadline:'25 Nov 14:00',timezone:'PST'});
+  assert.throws(()=>parseNoticeClauses('Lot: east\nLot: west'));
 });

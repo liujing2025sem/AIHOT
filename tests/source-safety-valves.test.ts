@@ -223,3 +223,36 @@ test("COLLECT_ENABLED=false (and unset) blocks all manual preview/fetch/icon/ext
   assert.ok(liveFetch.json<{ jobId: string | null }>().jobId, "opening COLLECT_ENABLED=true queues manual fetch job");
   assert.ok((await countQueuedJobs()) > jobsBefore);
 });
+
+test('tender verifier reads one confirmed portal only and never writes sources or questions', async () => {
+  const {verifyTenderNotice}=await import('@aihot/backend/sources/tender-probe');
+  const urls = {'TED':'https://ted.europa.eu/en/notice/1','Find a Tender':'https://www.find-tender.service.gov.uk/Notice/1',
+    'SAM.gov':'https://sam.gov/opp/1','Oregon Metro':'https://bidlocker.us/a/oregonmetro/details/1','CanadaBuys':'https://canadabuys.canada.ca/en/tender-opportunities/1'};
+  const body=Buffer.from('<html><dl><dt>Deadline</dt><dd>25 Nov 14:00 PST</dd><dt>Electrical requirements</dt><dd>240 V</dd></dl></html>');
+  let calls=0;
+  const stub:typeof import('@aihot/backend/lib/http-fetch').guardedFetch=async (url,options)=>{
+    calls++;assert.equal(options?.maxRedirects,0);
+    return {status:200,url,headers:new Headers(),body,text:()=>body.toString(),truncated:false};
+  };
+  const counts=()=>sql`SELECT (SELECT count(*) FROM sources)::int AS sources, (SELECT count(*) FROM studio_questions)::int AS questions`;
+  const before=await counts(), previous=process.env.COLLECT_ENABLED;
+  try {
+    process.env.COLLECT_ENABLED='false';
+    assert.equal((await verifyTenderNotice({mode:'offline',text:body.toString()},stub)).clauses.electrical,'240 V');
+    for(const [portal,url] of Object.entries(urls))
+      await assert.rejects(verifyTenderNotice({mode:'online',portal,url,confirmed:true},stub),CollectDisabledError);
+    assert.equal(calls,0);
+    process.env.COLLECT_ENABLED='true';
+    await assert.rejects(verifyTenderNotice({mode:'online',portal:'TED',url:urls.TED},stub));
+    await assert.rejects(verifyTenderNotice({mode:'online',portal:'TED',url:urls['CanadaBuys'],confirmed:true},stub));
+    await assert.rejects(verifyTenderNotice({mode:'online',portal:'Oregon Metro',url:'https://bidlocker.us/a/other/details/1',confirmed:true},stub));
+    assert.equal(calls,0);
+    for(const [portal,url] of Object.entries(urls))
+      assert.equal((await verifyTenderNotice({mode:'online',portal,url,confirmed:true},stub)).clauses.deadline,'25 Nov 14:00 PST');
+    assert.equal(calls,5);
+    assert.deepEqual(await counts(),before);
+  } finally {
+    if(previous===undefined) delete process.env.COLLECT_ENABLED;
+    else process.env.COLLECT_ENABLED=previous;
+  }
+});

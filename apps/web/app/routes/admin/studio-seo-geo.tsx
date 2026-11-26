@@ -1,3 +1,4 @@
+import { TenderNoticePanel } from '../../features/admin/tender-notice-panel';
 import { CustomerAssets } from '../../features/admin/customer-assets';
 import { useState, type ReactNode } from 'react';
 import { ArrowUpRight, Cable } from 'lucide-react';
@@ -331,6 +332,7 @@ export default function SeoGeoBoard({loaderData: data}: Route.ComponentProps) {
           </div>
           <BuyerPersonaPreflightCard board={data.personas} command={command}/>
           <CustomerAssets/>
+          <TenderNoticePanel key={selectedAudit?.taskId} taskId={selectedAudit?.taskId} versions={data.projectMaterialCheck?.tenderNoticeVersions}/>
           <CommercialKnowledgePanel linked={data.projectMaterialCheck??undefined} onBind={selectedAudit ? card=>{
             void command.run('POST',endpoint+'/commercial-kb/bind',{taskId:selectedAudit.taskId,kind:card.kind,id:card.id},
               {label:'关联知识卡',success:'已关联为内部参考，可在项目资料体检中回读。'});
