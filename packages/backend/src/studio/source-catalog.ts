@@ -498,7 +498,7 @@ export async function promoteCatalogCandidate(
         task_id: string | null;
         document: Record<string, unknown> & { title?: string; catalog_refs?: CatalogRef[] };
       }[]
-    >`SELECT id, input_key, question_id, status, task_id, document FROM studio_recommendations WHERE input_key = ${inputKey}`;
+    >`SELECT id, input_key, question_id, status, task_id, document FROM studio_recommendations WHERE input_key = ${inputKey} FOR UPDATE`;
 
     let resolvedRefs: CatalogRef[] = card.document.catalog_refs ?? [catalogRef];
     // Refresh stale catalog_refs on existing cards from older builds (e.g. legacy PAVCO page modification date previously parsed as addendumPublishedAt).

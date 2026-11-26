@@ -176,15 +176,9 @@ async function prepareStudioTask(
     if (!card) invalid('选题卡不存在，请重新选择。');
     // Server-lock catalog provenance strictly from the authoritative recommendation card.
     const cardOrigin = card.document?.origin === 'catalog' ? 'catalog' as const : undefined;
-    const cardHasRefsField = Array.isArray(card.document?.catalog_refs);
-    const cardRefs = cardHasRefsField && (card.document.catalog_refs as unknown[]).length > 0
-      ? card.document.catalog_refs
-      : undefined;
     const lockedOrigin = cardOrigin ?? preservedPlan?.origin;
     // When the card explicitly stores catalog_refs (even []), never fall back to stale task-level catalog_refs.
-    const lockedRefs = cardHasRefsField
-      ? cardRefs
-      : (preservedPlan?.catalog_refs?.length ? preservedPlan.catalog_refs : undefined);
+    const lockedRefs = Array.isArray(card.document.catalog_refs) ? card.document.catalog_refs : preservedPlan?.catalog_refs;
     const { origin: _dropOrigin, catalog_refs: _dropRefs, ...planRest } = body.planning_context;
     lockedPlan = {
       ...planRest,

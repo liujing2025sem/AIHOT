@@ -279,6 +279,11 @@ test('POST /api/admin/sources/catalog/promote -> question_id=null -> readback ->
     assert.match(exported.files['WRITING_START_HERE.md'] ?? '', /2026-12-08 14:00 PST/);
     assert.match(exported.files['WRITING_START_HERE.md'] ?? '', /FIRST_PARTY_MEASURED/);
 
+    await sql`UPDATE studio_recommendations SET document = jsonb_set(document, '{catalog_refs}', '[]') WHERE id = ${upCard.id}`;
+    const cleared = await decideRecommendation(upCard.id, { action: 'adopt' }, actor);
+    assert.ok(cleared && 'task_id' in cleared && cleared.task_id);
+    assert.deepEqual((await exportStudioTask(cleared.task_id))?.request.editorial_plan?.catalog_refs, []);
+
     // 6. Zero studio_questions rows, zero queued studioPrep jobs, and zero crawl source mutations
     const [qCount] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM studio_questions`;
     assert.equal(qCount?.n, 0, 'Promoting or adopting catalog candidates must not insert studio_questions');

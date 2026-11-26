@@ -595,7 +595,7 @@ function hasCadLayoutHook(text: string): boolean {
 
 function hasLocalWarehouseSignal(text: string, matchedSeries: readonly ChipshowWarehouseStockSeries[]): boolean {
   if (matchedSeries.length === 0) return false;
-  const clauses = splitIntoClauses(stripUrls(text));
+  const clauses = splitIntoClauses(stripUrls(text)).flatMap(clause => clause.split(/,\s*(?:and|but)\s+/i));
   const warehouseRe = /\b(?:us\s+warehouse|eu\s+warehouse|netherlands\s+warehouse|us\/eu\s+(?:local\s+)?(?:warehouse|stock)|us\/nl|local\s+stock|spot[- ]stock|local\s+inventory|fast\s+dispatch)\b/gi;
   const otherSeriesOnlyRe = /\b(?:for\s+(?:other|another)\s+series|other\s+series\s+only|another\s+series\s+only|only\s+(?:for\s+)?(?:other|another)\s+series)\b/i;
   // Reject if prose mentions a matched series ONLY in negated context (e.g. "No C-Slim, but US warehouse available for other series").
@@ -1219,10 +1219,11 @@ function extractEn12966Requirements(requestedStandards: readonly string[] | unde
   requiredClasses: string[];
 } {
   const allStandards = requestedStandards ?? [];
-  const enEditionEntries = allStandards.filter(
-    s => /\ben\s*12966\b/i.test(s) || /^\s*(?:edition\s*|rev(?:ision)?\.?\s*)?(?:19|20)\d{2}(?:\s*\+\s*A\d+:\d{4})?\s*$/i.test(s),
-  );
-  const editionCorpus = enEditionEntries.join(' ');
+  const editionCorpus = allStandards.filter((entry, index) => {
+    if (/\ben\s*12966\b/i.test(entry)) return true;
+    const standaloneEdition = /^\s*(?:edition\s*|rev(?:ision)?\.?\s*)?(?:19|20)\d{2}(?:\s*\+\s*A\d+:\d{4})?\s*$/i;
+    return standaloneEdition.test(entry) && /\ben\s*12966\b/i.test(allStandards[index - 1] ?? '');
+  }).join(' ');
   // Performance classes (e.g. "Class L3", "R2", "C2", "T2") may be listed as separate requestedStandards entries alongside EN 12966.
   const classCorpus = allStandards.join(' ');
   const editionMatches = editionCorpus.match(/\b(?:19|20)\d{2}(?:\s*\+\s*A\d+:\d{4})?\b/gi) ?? [];
@@ -1894,7 +1895,7 @@ export function evaluateProjectBidMaterialCheck(input: ProjectBidCheckInput = {}
 }
 
 const EMAIL_PII_RE = /[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/gi;
-const PHONE_PII_RE = /(?:(?<!\d)\+\d{7,15}(?!\d)|(?<!\d)(?:\+?\d{1,3}[\s.-]?)?(?:\(\d{2,4}\)|\d{2,4})[\s.-]\d{3,4}[\s.-]\d{3,4}(?!\d))/g;
+const PHONE_PII_RE = /(?:(?<!\d)(?:\+|%2b)\d{7,15}(?!\d)|(?<!\d)(?:(?:\+|%2b)?\d{1,3}[\s.-]?)?(?:\(\d{2,4}\)|\d{2,4})[\s.-]\d{3,4}[\s.-]\d{3,4}(?!\d))/gi;
 const INTERNAL_TOKEN_RE = /(?:\b(?:aihot|unishine|unishineled|hemao)\b|benchmark_only)/gi;
 const UNKNOWN_TZ_CUE_RE = /时区未注明|原文未注明时区|时区待核实|timezone\s*(?:unknown|unverified|not\s+stated)|time\s*zone\s*(?:unknown|unverified|not\s+stated)/i;
 
