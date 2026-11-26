@@ -31,10 +31,10 @@ export function CustomerAssets() {
   },[open,samples.length]);
   const sample=samples.find(s=>s.key===key)??samples[0];
   const opportunity=sample && projectOpportunityCard(sample);
-  const matrix=interfaceMatrix(samples);
+  const matrix=sample ? interfaceMatrix([sample]) : null;
   const numeric = Object.fromEntries(fields.map(([k])=>[k, values[k]?.trim() ? Number(values[k]) : k==='annualService'||k==='capital' ? undefined : NaN])) as EnergyInputs;
   const partialCost=(numeric.capital===undefined)!==(numeric.annualService===undefined);
-  const energy=partialCost?null:energyCostBlock(numeric,region,format,siteRate);
+  const energy=energyCostBlock(numeric,region,format,siteRate);
   return <details className="min-w-0 rounded-card border border-line p-4" onToggle={e=>setOpen(e.currentTarget.open)}>
     <summary className="cursor-pointer font-semibold">客户投标资料与运行成本</summary>
     {open && <div className="mt-4 grid min-w-0 grid-cols-1 gap-4">
@@ -48,8 +48,9 @@ export function CustomerAssets() {
         <CopyActionButton label="复制英文责任矩阵" disabled={!matrix} text={matrix??''}/></section>
       <section><h3 className="font-semibold">用电与夜间调光成本</h3>
         <label>参考地区 <select value={region} onChange={e=>{const r=e.target.value as typeof region;setRegion(r);setSiteRate(false);setValues({...values,rate:String(tariffs[r].rate)})}}>
-          <option value="US">美国 · USD</option><option value="EU">欧盟 · EUR</option></select></label>
-        <p className="text-xs text-ink-3">{tariffs[region].label} · <a href={tariffs[region].url}>查看电价来源</a>。可改填当地电价。</p>
+          <option value="US">美国商业用电 · USD</option><option value="EU">欧盟 IB（20–499 MWh/年） · EUR</option>
+          <option value="EU_IC">欧盟 IC（大型场馆，500–1,999 MWh/年） · EUR</option></select></label>
+        <p className="text-xs text-ink-3">{tariffs[region].label} · <a href={tariffs[region].url} target="_blank" rel="noopener noreferrer">查看电价来源</a>。可改填当地电价。</p>
         <div className="my-3 grid grid-cols-2 gap-2 md:grid-cols-3">{fields.map(([k,label])=><label key={k} className="min-w-0 text-sm">{label}
           <input aria-label={label} className="block w-full min-w-0 rounded-control border border-line bg-transparent px-2" type="number" min="0" step="any" value={values[k]??''}
             onChange={e=>{setValues({...values,[k]:e.target.value});if(k==='rate')setSiteRate(true)}}/></label>)}</div>

@@ -278,22 +278,93 @@ test('strict editorial_plan contract accepts optional origin=catalog and catalog
   );
 });
 
-test('six buyer opportunity cards, attributed interface matrix, and replaceable energy budgets', async () => {
-  const { projectOpportunityCard, interfaceMatrix, energyCostBlock, tariffs } = await import('@aihot/contracts/studio-customer-assets');
+test('verified catalog notices produce English opportunity cards without a separate English brief', async () => {
+  const { projectOpportunityCard } = await import('@aihot/contracts/studio-customer-assets');
   const samples = loadSourceCatalog().procurementExamples;
   for (const row of samples) {
-    const card = projectOpportunityCard(row);
-    assert.ok(card && card.includes(row.sourceUrl),row.key);
-    assert.doesNotMatch(card,/[\u3000-\u9fff]|BENCHMARK_ONLY|AIHOT|UPSTREAM_SUPPLIER_REF/);
-    assert.ok(card.includes('Original deadline:') && card.includes('Manufacturer documents'));
-    assert.equal(projectOpportunityCard({...row, verificationStatus:'unverified'}),null);
-    assert.equal(projectOpportunityCard({...row,evidenceIdentity:'BENCHMARK_ONLY'} as unknown as typeof row),null);
+    for (const card of [projectOpportunityCard(row), projectOpportunityCard({ ...row, buyerBriefEn: undefined })]) {
+      assert.ok(card && card.includes(row.sourceUrl), row.key);
+      assert.doesNotMatch(card, /[\u3000-\u9fff]|BENCHMARK_ONLY|AIHOT|UPSTREAM_SUPPLIER_REF/);
+      assert.match(card, /Scenario:.*Original deadline:.*Manufacturer documents/s);
+      for (const url of row.relatedNoticeUrls) assert.ok(card.includes('Related notice: ' + url), row.key);
+    }
+    assert.equal(projectOpportunityCard({ ...row, verificationStatus: 'unverified' }), null);
+    assert.equal(projectOpportunityCard({ ...row, evidenceIdentity: 'BENCHMARK_ONLY' } as unknown as typeof row), null);
   }
-  const matrix = interfaceMatrix(samples);
-  assert.ok(matrix && matrix.includes('PE/SE') && matrix.includes('fire stopping') && matrix.includes('www.boamp.fr') && matrix.includes('www.etenders.gov.ie'));
-  const input = {peak:15,dayKw:6,nightKw:2,dayHours:10,nightHours:6,days:300,years:2,rate:0.20,capital:1000,annualService:50};
-  const budget = energyCostBlock(input,'EU','markdown',true);
+  const infrastructure = samples.find(row => row.key === 'NA-EX-METRO4683')!;
+  const ownerFurnished = samples.find(row => row.key === 'NA-EX-CCUSCOREBOARD')!;
+  const expiredIntent = samples.find(row => row.key === 'NA-EX-PAVCO')!;
+  const cardWithoutBrief = (row: typeof infrastructure) => projectOpportunityCard({ ...row, buyerBriefEn: undefined }) ?? '';
+  assert.match(cardWithoutBrief(infrastructure), /Site infrastructure.*construction interfaces.*Addendum recorded.*mounting loads/s);
+  const ownerCard = cardWithoutBrief(ownerFurnished);
+  assert.match(ownerCard, /Owner-furnished equipment installation.*closed notice for future planning.*nameplate electrical data/s);
+  assert.doesNotMatch(ownerCard, /\bLED\b|mounting loads/);
+  assert.match(cardWithoutBrief(expiredIntent), /Expired notice of intent.*supersedes an earlier notice.*Confirm the award record/s);
+
+  const unsafeUrl = 'https://example.org/%E4%B8%AD%E6%96%87';
+  const relatedNoticeUrl = infrastructure.relatedNoticeUrls[0];
+  const filtered = projectOpportunityCard({
+    ...infrastructure,
+    relatedNoticeUrls: [relatedNoticeUrl, relatedNoticeUrl, unsafeUrl, infrastructure.sourceUrl],
+  }) ?? '';
+  assert.ok(filtered.includes('Related notice: ' + relatedNoticeUrl));
+  assert.equal(filtered.match(/Related notice:/g)?.length, 1);
+  assert.ok(!filtered.includes(unsafeUrl));
+});
+
+test('interface matrix attributes each verified project and uses scope-specific responsibility rows', async () => {
+  const { interfaceMatrix } = await import('@aihot/contracts/studio-customer-assets');
+  const samples = loadSourceCatalog().procurementExamples;
+  const infrastructure = samples.find(row => row.key === 'NA-EX-METRO4683')!;
+  const ownerFurnished = samples.find(row => row.key === 'NA-EX-CCUSCOREBOARD')!;
+  const expiredIntent = samples.find(row => row.key === 'NA-EX-PAVCO')!;
+  const infrastructureMatrix = interfaceMatrix([infrastructure]) ?? '';
+  assert.match(infrastructureMatrix, /Site power and data.*Building load path.*PE\/SE.*fire stopping/s);
+  assert.doesNotMatch(infrastructureMatrix, /Furnished equipment|Acceptance and warranty/);
+  const ownerMatrix = interfaceMatrix([ownerFurnished]) ?? '';
+  assert.match(ownerMatrix, /Furnished equipment.*Electrical connections.*Acceptance and warranty/s);
+  assert.doesNotMatch(ownerMatrix, /Building load path|fire stopping/);
+  assert.match(interfaceMatrix([expiredIntent]) ?? '', /Expired notice of intent.*Award and scope/s);
+  const benchmark = { ...expiredIntent, evidenceIdentity: 'BENCHMARK_ONLY' } as unknown as typeof expiredIntent;
+  const linkOnly = { ...expiredIntent, licenseAttribution: { ...expiredIntent.licenseAttribution, reuseMode: 'link_and_original_summary' as const } };
+  assert.equal(interfaceMatrix([benchmark, linkOnly]), null);
+  const verifiedMatrix = interfaceMatrix(samples) ?? '';
+  assert.ok(verifiedMatrix.includes('www.boamp.fr') && verifiedMatrix.includes('www.etenders.gov.ie'));
+  assert.equal(interfaceMatrix([infrastructure, benchmark, linkOnly]), infrastructureMatrix);
+});
+
+test('electricity budgets reject input and result overflow and require a complete ownership pair', async () => {
+  const { energyCostBlock, tariffs } = await import('@aihot/contracts/studio-customer-assets');
+  const input = { peak: 15, dayKw: 6, nightKw: 2, dayHours: 10, nightHours: 6, days: 300, years: 2, rate: 0.20, capital: 1000, annualService: 50 };
+  for (const invalid of [
+    { peak: Infinity },
+    { peak: 1e308, dayKw: 1e308 },
+    { rate: Number.MAX_VALUE },
+    { rate: 1e100, years: Number.MAX_VALUE },
+    { annualService: Number.MAX_VALUE },
+    { annualService: undefined },
+    { capital: undefined },
+    { nightHours: 20 },
+  ]) assert.equal(energyCostBlock({ ...input, ...invalid }, 'EU', 'html'), null, JSON.stringify(invalid));
+
+  const budget = energyCostBlock(input, 'EU', 'markdown', true);
   assert.ok(budget?.includes('21600.00 kWh') && budget.includes('EUR 4320.00') && budget.includes('EUR 9740.00') && budget.includes('site tariff'));
-  assert.match(energyCostBlock({...input,rate:tariffs.US.rate},'US','html')??'',/<table>.*USD/s);
-  assert.equal(energyCostBlock({...input,nightHours:20},'US','markdown'),null);
+  const noOwnership = energyCostBlock({ ...input, annualService: undefined, capital: undefined }, 'EU', 'markdown') ?? '';
+  assert.match(noOwnership, /Energy cost over study period/);
+  assert.doesNotMatch(noOwnership, /Undiscounted ownership cost/);
+
+  assert.equal(tariffs.EU.rate, 0.2165);
+  assert.equal(tariffs.EU_IC.rate, 0.1800);
+  assert.equal(tariffs.US.rate, 0.1427);
+  const html = energyCostBlock({ ...input, rate: tariffs.EU.rate }, 'EU', 'html') ?? '';
+  assert.match(html, /<table><caption>[^<]+<\/caption><thead><tr><th scope="col">Input or result<\/th><th scope="col">Value<\/th>/);
+  assert.match(html, /<th scope="row">Energy tariff<\/th><td>EUR 0\.2165\/kWh/);
+  const href = html.match(/<a target="_blank" rel="noopener noreferrer" href="([^"]+)">EU27 non-household band IB/)?.[1];
+  assert.ok(href && href.includes('&amp;nrg_cons=MWH20-499') && !href.replaceAll('&amp;', '').includes('&'));
+  const citation = new URL(href.replaceAll('&amp;', '&'));
+  assert.equal(citation.hostname, 'ec.europa.eu');
+  assert.equal(citation.searchParams.get('time'), '2026-S1');
+  assert.equal(citation.searchParams.get('tax'), 'X_VAT');
+  const icBudget = energyCostBlock({ ...input, rate: tariffs.EU_IC.rate }, 'EU_IC', 'markdown') ?? '';
+  assert.match(icBudget, /EUR 0\.1800\/kWh.*band IC.*H1 2026.*nrg_cons=MWH500-1999/s);
 });
