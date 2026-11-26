@@ -595,9 +595,12 @@ function hasCadLayoutHook(text: string): boolean {
 
 function hasLocalWarehouseSignal(text: string, matchedSeries: readonly ChipshowWarehouseStockSeries[]): boolean {
   if (matchedSeries.length === 0) return false;
-  const clauses = splitIntoClauses(stripUrls(text));
+  // A new warehouse or lead-time statement has its own scope. A trailing
+  // qualifier ("but only for other series") still belongs to the preceding stock claim.
+  const newSubject = /(?:,\s*(?:(?:and|but|while|whereas)\s+)?|\s+(?:and|but|while|whereas)\s+)(?=(?:(?:the|our|their)\s+)?(?:us\s+warehouse|eu\s+warehouse|netherlands\s+warehouse|lead[- ]times?|c-[a-z]+)\b)/i;
+  const clauses = splitIntoClauses(stripUrls(text)).flatMap(clause => clause.split(newSubject));
   const warehouseRe = /\b(?:us\s+warehouse|eu\s+warehouse|netherlands\s+warehouse|us\/eu\s+(?:local\s+)?(?:warehouse|stock)|us\/nl|local\s+stock|spot[- ]stock|local\s+inventory|fast\s+dispatch)\b/gi;
-  const otherSeriesOnlyRe = /\b(?:only\s+(?:for\s+)?(?:other|another)\s+series|(?:other|another)\s+series\s+only|(?:stock(?:ed)?|warehouse|available|inventory|dispatch)\b[^,;.!?]*?\bfor\s+(?:other|another)\s+series)\b/i;
+  const otherSeriesOnlyRe = /\b(?:for\s+(?:other|another)\s+series|(?:other|another)\s+series\s+only|only\s+(?:for\s+)?(?:other|another)\s+series)\b/i;
   // Reject if prose mentions a matched series ONLY in negated context (e.g. "No C-Slim, but US warehouse available for other series").
   const mentionedSeries = matchedSeries.filter(s => clauses.some(c => new RegExp(seriesPattern(s).source, 'i').test(c)));
   if (mentionedSeries.length > 0) {
@@ -1222,14 +1225,15 @@ function extractEn12966Requirements(requestedStandards: readonly string[] | unde
   const enEntries: string[] = [];
   let inEnGroup = false;
   const edition = /^\s*(?:edition\s*|rev(?:ision)?\.?\s*)?(?:19|20)\d{2}(?:\s*\+\s*A\d+:\d{4})?\s*$/i;
-  const classes = /^\s*(?:class(?:es)?\s+)?(?:(?:DSL|WL|[LRCBTDP])\d(?:\(T\))?[\s,/;]*)+$/i;
+  const classes = /^(?:(?:DSL|WL|[LRCBTDP])\d(?:\(T\))?)+$/i;
   for (const entry of allStandards) {
-    if (!edition.test(entry) && !classes.test(entry)) inEnGroup = /\ben\s*12966\b/i.test(entry);
+    const classCodes = entry.replace(/\b(?:class(?:es)?|and)\b|[\s,/;&]+/gi, '');
+    if (!edition.test(entry) && !classes.test(classCodes)) inEnGroup = /\ben\s*12966\b/i.test(entry);
     if (inEnGroup) enEntries.push(entry);
   }
   const editionCorpus = enEntries.join(' ');
   const editionMatches = editionCorpus.match(/\b(?:19|20)\d{2}(?:\s*\+\s*A\d+:\d{4})?\b/gi) ?? [];
-  const classMatches = editionCorpus.match(/\b(?:L[1-3]\(?T?\)?|R[1-3]|C[12]|B[1-7]|T[1-3]|D[1-4]|P[1-3]|WL[1-9]|DSL[1-4])\b/gi) ?? [];
+  const classMatches = allStandards.join(' ').match(/\b(?:L[1-3]\(?T?\)?|R[1-3]|C[12]|B[1-7]|T[1-3]|D[1-4]|P[1-3]|WL[1-9]|DSL[1-4])\b/gi) ?? [];
   return {
     requiredEditionTokens: [...new Set(editionMatches.map(s => s.replace(/\s+/g, '').toUpperCase()))],
     requiredClasses: [...new Set(classMatches.map(s => s.toUpperCase()))],
@@ -1901,19 +1905,24 @@ const PHONE_PII_RE = /(?:(?<!\d)\+\d{7,15}(?!\d)|(?<!\d)(?:\+?\d{1,3}[\s.-]?)?(?
 const INTERNAL_TOKEN_RE = /(?:\b(?:aihot|unishine|unishineled|hemao)\b|benchmark_only)/gi;
 const UNKNOWN_TZ_CUE_RE = /时区未注明|原文未注明时区|时区待核实|timezone\s*(?:unknown|unverified|not\s+stated)|time\s*zone\s*(?:unknown|unverified|not\s+stated)/i;
 
-function safeDecodeUri(value: string): string {
-  try {
-    return decodeURIComponent(value);
-  } catch {
-    return value;
+function decodePublicField(value: string): string | null {
+  // Inspect nested redirect targets without rewriting their public URL.
+  for (let depth = 0; depth < 5; depth++) {
+    const decoded = value.replace(/(?:%[\da-f]{2})+/gi, encoded => {
+      try { return decodeURIComponent(encoded); } catch { return encoded; }
+    });
+    if (decoded === value) return value;
+    value = decoded;
   }
+  return /%[\da-f]{2}/i.test(value) ? null : value;
 }
 
 /** Public English URL safety check: valid HTTP(S), no credentials, no CJK/Kana, no PII, no internal codenames/BENCHMARK_ONLY (raw or percent-encoded). */
 export function isSafePublicEnglishUrl(value: string | null | undefined): boolean {
   if (!isSafeHttpUrl(value)) return false;
   const raw = value!.trim();
-  const decoded = safeDecodeUri(raw);
+  const decoded = decodePublicField(raw);
+  if (decoded === null) return false;
   for (const sample of [raw, decoded]) {
     if (CJK_RE.test(sample)) return false;
     if (EMAIL_PII_RE.test(sample)) { EMAIL_PII_RE.lastIndex = 0; return false; }
@@ -1926,12 +1935,25 @@ export function isSafePublicEnglishUrl(value: string | null | undefined): boolea
   return true;
 }
 
-function sanitizePublicEnglish(value: string): string {
-  return value.replace(/(?:%[a-f\d]{2})+/gi, safeDecodeUri)
+function scrubPublicText(value: string): string {
+  const decoded = decodePublicField(value);
+  if (decoded === null) return '';
+  const cleaned = decoded
     .replace(EMAIL_PII_RE, '')
     .replace(PHONE_PII_RE, '')
     .replace(/[\u3000-\u30ff\u3400-\u9fff\uff00-\uffef]+/g, ' ')
-    .replace(INTERNAL_TOKEN_RE, '')
+    .replace(INTERNAL_TOKEN_RE, '');
+  return cleaned === decoded ? value : cleaned;
+}
+
+function filterPublicEnglishParts(value: string): string {
+  return value.split(/(\bhttps?:\/\/[^\s<>)"'\]]+)/gi).map((part, i) =>
+    i % 2 === 0 ? scrubPublicText(part) : isSafePublicEnglishUrl(part) ? part : '',
+  ).join('');
+}
+
+function sanitizePublicEnglish(value: string): string {
+  return filterPublicEnglishParts(value)
     .replace(/\(\s*(?:contact|tel|phone|email)?[\s/:,-]*\)/gi, '')
     .replace(/\s+/g, ' ')
     .trim();
@@ -1953,22 +1975,10 @@ function finalizePublicEnglishOutput(output: string): string {
   return output
     .split('\n')
     .map(line => {
-      const preserved: string[] = [];
-      const tokenized = line.replace(/\bhttps?:\/\/[^\s<>)"'\]]+/gi, url => {
-        if (!isSafePublicEnglishUrl(url)) return '';
-        const token = `__SAFEURL_${preserved.length}__`;
-        preserved.push(url);
-        return token;
-      });
-      const scrubbed = tokenized.replace(/(?:%[a-f\d]{2})+/gi, safeDecodeUri)
-        .replace(EMAIL_PII_RE, '')
-        .replace(PHONE_PII_RE, '')
-        .replace(/[\u3000-\u30ff\u3400-\u9fff\uff00-\uffef]+/g, ' ')
-        .replace(INTERNAL_TOKEN_RE, '')
+      return filterPublicEnglishParts(line)
         .replace(/\[\s*\]/g, '')
         .replace(/[ \t]{2,}/g, ' ')
         .trimEnd();
-      return scrubbed.replace(/__SAFEURL_(\d+)__/g, (_, i) => preserved[Number(i)] ?? '');
     })
     .join('\n');
 }
