@@ -1,0 +1,23 @@
+CREATE TABLE kb_records (
+  record_id text PRIMARY KEY,
+  cfg_id text NOT NULL,
+  record_type text NOT NULL,
+  display_title text NOT NULL,
+  item_label text NOT NULL,
+  source_value text NOT NULL,
+  commercial_copy text NOT NULL,
+  record_status text NOT NULL,
+  use_permission text NOT NULL,
+  scope_text text NOT NULL,
+  source_family text NOT NULL,
+  requested_family text NOT NULL,
+  source_locator text NOT NULL,
+  source_doc_ref text NOT NULL,
+  source_snapshot_ref text NOT NULL,
+  source_url text NOT NULL,
+  content_hash text NOT NULL CHECK (content_hash ~ '^[0-9a-f]{64}$'),
+  normalized_state text NOT NULL DEFAULT 'BLOCKED' CHECK (normalized_state IN ('BLOCKED','CANDIDATE','VERIFIED','RETIRED')),
+  region_scope text NOT NULL CHECK (region_scope IN ('US','EU','US_EU','GLOBAL','UNSCOPED')),
+  publishable boolean NOT NULL DEFAULT false,
+  CHECK (NOT publishable OR (normalized_state='VERIFIED' AND record_type IN ('SPEC_PARAM','ANSWER')))
+);
