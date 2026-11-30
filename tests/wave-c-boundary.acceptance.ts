@@ -7,8 +7,11 @@ import { parseEnv } from 'node:util';
 import { test } from 'node:test';
 import { migrationPlan } from '../scripts/migration-safety.ts';
 
-const tables = ['kb_status_map','kb_records','kb_promotions','interlock_work_items','interlock_artifacts',
-  'interlock_releases','claims','claim_bindings'];
+const tables = [
+  'kb_status_map', 'kb_records', 'kb_promotions', 'interlock_work_items', 'interlock_artifacts',
+  'interlock_releases', 'claims', 'claim_bindings',
+  'kb_derived_atoms', 'media_lineage_assets', 'artifact_media_bindings', 'topic_bridge_322',
+];
 const migrations = tables.map((table,i) => 'database/migrations/' + String(107+i).padStart(4,'0') + '_' + table + '.sql');
 
 test('T6 complete baseline diff including pending files, create-only DDL, external defaults', t => {

@@ -3,15 +3,28 @@ import { httpUrl, evaluateSeoGeoReadiness, type SeoGeoDraftAuditInput } from '@a
 import { evaluateCommercialConversionReadiness, type StructuredEvidenceRef } from '@aihot/contracts/studio-geo-revenue';
 import { regionCompatible, strictPolicy, type GateConfig, type Region, type Site } from '../kb-ingest/policy.ts';
 import { hygieneFailures } from './hygiene.ts';
+import { mediaLineageFailures, type BoundMediaAsset } from './media.ts';
 import { extractSchema, publicBody, schemaFailures } from './schema.ts';
 
 export const sha256 = (text:string) => createHash('sha256').update(text,'utf8').digest('hex');
+const SHA256_HEX = /^[0-9a-f]{64}$/;
+
 export interface BoundRecord {
   record_id:string; publishable:boolean; normalized_state:string; record_type:string; region_scope:Region;
   source_url:string; neutral_physical_spec:boolean;
 }
 export interface BoundClaim {
   claim_id:string; text:string; text_sha256:string; site:Site; records:BoundRecord[];
+}
+export interface TopicBridgeBinding {
+  question_id: string;
+  slug: string;
+  owner_site: Site;
+  source_sqlite_sha256: string;
+  bridge_mode: string;
+  topic_status: string;
+  is_vms_topic: boolean;
+  community_signal_scope: string;
 }
 export interface ReleaseDocument {
   artifactId:string; site:Site; titleEn:string; metaDescriptionEn:string; markdown:string; url:string;
@@ -29,6 +42,10 @@ export interface ReleaseCandidate extends ReleaseDocument {
   kbHealth?:'PASS'|'FAIL';
   readability?:{bodyHash:string; exitCode:number; candidates:number; bareLists:number};
   llms?:Readonly<Partial<Record<Site,string>>>;
+  /** Wave-12 v2.2 additions */
+  isVmsTopic?:boolean;
+  mediaAssets?:readonly BoundMediaAsset[];
+  topicBridge?:Readonly<TopicBridgeBinding>;
 }
 export interface GateVerdict {
   status:'PASS'|'FAIL'; artifactId:string; contentHash:string; site:Site;
@@ -51,23 +68,47 @@ export function evaluateRelease(candidate:ReleaseCandidate, config:GateConfig = 
   const hash = artifactHash(candidate);
   const body = publicBody(candidate.markdown);
   const prose = [candidate.titleEn,candidate.metaDescriptionEn,body].join('\n');
+  const isVmsTopic = candidate.isVmsTopic === true || candidate.topicBridge?.is_vms_topic === true;
   let schema: unknown;
   try { schema = extractSchema(candidate.markdown,candidate.sidecarJson); }
   catch { errors.add('JSON_LD'); }
   for (const error of schemaFailures(schema,body,candidate.expectedFaqs)) errors.add(error);
   const publicText = [prose,candidate.url,candidate.sourceUrl,JSON.stringify(schema)].join('\n');
-  for (const error of hygieneFailures(publicText,candidate.site)) errors.add(error);
+  for (const error of hygieneFailures(publicText,candidate.site,{isVmsTopic})) errors.add(error);
   const publicLinks = new Set((body + '\n' + JSON.stringify(schema)).match(/https?:\/\/[^\s<>"'()\]]+/gi) ?? []);
   const host = httpUrl(candidate.url)?.hostname;
   if (!host || !siteHosts[candidate.site]?.includes(host)) errors.add('SITE_URL');
   for (const site of ['GLOBAL','EU','US'] as const) {
     const text = candidate.llms?.[site];
     if (!text?.trim()) errors.add('LLMS_MISSING_' + site);
-    else for (const error of hygieneFailures(text,site)) errors.add('LLMS_' + site + '_' + error);
+    else for (const error of hygieneFailures(text,site,{isVmsTopic:false})) errors.add('LLMS_' + site + '_' + error);
   }
   if (candidate.kbHealth !== 'PASS') errors.add('KB_HEALTH');
   const read = candidate.readability;
   if (read?.bodyHash !== sha256(body) || read.exitCode !== 0 || read.candidates !== 0 || read.bareLists !== 0) errors.add('READABILITY');
+
+  // Wave-12 v2.2 Dual-Hash Media Lineage + F7 OCR + Quarantine + VMS Segregation Gate
+  if (candidate.mediaAssets !== undefined || config.requireMediaLineage) {
+    for (const error of mediaLineageFailures(
+      candidate.mediaAssets ?? [],
+      candidate.site,
+      isVmsTopic,
+      config.requireMediaLineage === true,
+    )) {
+      errors.add(error);
+    }
+  }
+
+  // Wave-12 v2.2 322-Topic Read-Only Bridge Gate
+  if (candidate.topicBridge) {
+    const tb = candidate.topicBridge;
+    if (tb.bridge_mode !== 'READ_ONLY_MIRROR' || !SHA256_HEX.test(tb.source_sqlite_sha256)) {
+      errors.add('TOPIC_BRIDGE_READONLY');
+    }
+    if (tb.community_signal_scope !== 'TOPIC_ONLY') errors.add('TOPIC_BRIDGE_SIGNAL_SCOPE');
+    if (tb.owner_site !== candidate.site) errors.add('TOPIC_BRIDGE_SITE');
+    if (tb.topic_status !== 'READY_FOR_REVIEW') errors.add('TOPIC_BRIDGE_STATUS');
+  }
 
   const ids = candidate.inventory?.claimIds ?? [];
   const byId = new Map(candidate.claims.map(c => [c.claim_id,c]));

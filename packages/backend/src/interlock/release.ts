@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import type postgres from 'postgres';
-import { readBoundClaims } from '../geo-gate/bindings.ts';
+import { readBoundClaims, readBoundMediaAssets, readTopicBridge } from '../geo-gate/bindings.ts';
 import { artifactHash, evaluateRelease, type ReleaseCandidate } from '../geo-gate/index.ts';
 import { strictPolicy, type GateConfig } from '../kb-ingest/policy.ts';
 import { touchesSharedTemplate, transitionWorkItem, type ApprovalReceipt, type WorkItem } from './index.ts';
 
-/** Server-side entry for a reviewed artifact. Claim permissions come from the same DB snapshot
- * as the decision. Receipts, the diff and external check results come from the review caller. */
+/** Server-side entry for a reviewed artifact. Claim, media lineage, and topic-bridge permissions
+ * come from the same REPEATABLE READ DB snapshot as the release decision. */
 export async function releaseReviewedArtifact(db:postgres.Sql, workItemId:string,
   doc:Omit<ReleaseCandidate,'claims'>, changedPaths:readonly string[], owner?:ApprovalReceipt, config:GateConfig = strictPolicy) {
   return db.begin('isolation level repeatable read',async tx => {
@@ -21,7 +21,11 @@ export async function releaseReviewedArtifact(db:postgres.Sql, workItemId:string
     }
     if (item.contentHash !== artifactHash(doc) || item.site !== doc.site) throw Error('Artifact version mismatch');
     const claims = await readBoundClaims(tx,doc.inventory?.claimIds ?? []);
-    const verdict = evaluateRelease({...doc,claims},config);
+    const dbMedia = await readBoundMediaAssets(tx,doc.artifactId);
+    const dbTopic = await readTopicBridge(tx,workItemId);
+    const mediaAssets = dbMedia.length || config.requireMediaLineage ? dbMedia : doc.mediaAssets;
+    const topicBridge = dbTopic ?? doc.topicBridge;
+    const verdict = evaluateRelease({...doc,claims,mediaAssets,topicBridge},config);
     const gate = {id:randomUUID(),verdict};
     const state = transitionWorkItem(item,{to:'RELEASED',changedPaths,owner,gate});
     const releaseId = randomUUID();

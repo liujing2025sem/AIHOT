@@ -19,7 +19,7 @@ const sql = postgres(process.env.DATABASE_URL!, {connection:{search_path:schema}
 before(async () => {
   await sql`CREATE SCHEMA ${sql(schema)}`;
   const dir = new URL('../database/migrations/',import.meta.url);
-  for (const name of (await readdir(dir)).filter(n => /^(010[789]|011[0-4])_/.test(n)).sort()) {
+  for (const name of (await readdir(dir)).filter(n => /^(010[789]|011[0-8])_/.test(n)).sort()) {
     await sql.unsafe(await readFile(new URL(name,dir),'utf8'));
   }
 });
