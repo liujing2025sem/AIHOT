@@ -1,4 +1,4 @@
-import { compareNoticeHistory, compareTenderNoticeVersions, noticeVersionsSchema, parseNoticeClauses } from '@aihot/contracts/tender-notice';
+import { compareNoticeHistory, compareTenderNoticeVersions, noticeDeadlineLabel, noticeVersionsSchema, parseNoticeClauses } from '@aihot/contracts/tender-notice';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
@@ -1038,4 +1038,66 @@ test('notice ordering uses the printed day for mixed precision and instants for 
     }
     assert.match(buildPreBidChecklistEn({context}),/25 Nov 14:00 EST/);
   }
+});
+
+test('wave-20 hardening: deduplicates activeRequirements, clears omitted clauses on superseding notice, and prevents parenthesized timezone ghosting', () => {
+  // 1. Parenthesized timezone de-ghosting + IANA formatting
+  assert.equal(noticeDeadlineLabel('2026-12-15 15:00 (PST)', 'PST'), '2026-12-15 15:00 (PST)');
+  assert.equal(noticeDeadlineLabel('2026-12-15 15:00 (PST, UTC-08:00)', 'PST'), '2026-12-15 15:00 (PST, UTC-08:00)');
+  assert.equal(noticeDeadlineLabel('15:00 (PST)', 'America/Los_Angeles (PST, UTC-08:00)'), '15:00 (PST) (America/Los_Angeles, UTC-08:00)');
+
+  // 2. activeRequirements Set deduplication + superseding clause reset contract
+  const versions = noticeVersionsSchema.parse([
+    {
+      issuedAt: '2026-11-20',
+      relation: 'original',
+      clauses: { deadline: '2026-12-10 15:00', timezone: 'PST', lot: 'Lot-A', scope: 'LED display', electrical: '120V', structural: '10 kPa', ul: 'UL 48' },
+    },
+    {
+      issuedAt: '2026-11-21',
+      relation: 'addendum',
+      clauses: { electrical: null },
+    },
+    {
+      issuedAt: '2026-11-22',
+      relation: 'superseding',
+      clauses: { deadline: '2026-12-15 15:00 (PST)', timezone: 'PST' },
+    },
+  ]);
+  const diffs = compareNoticeHistory(versions);
+
+  // Addendum deduplicates multiple clauses mapping to the same requirement & retains structural -> power_structural_interface
+  assert.equal(diffs[0]?.relation, 'addendum');
+  assert.deepEqual(diffs[0]?.activeRequirements, ['addenda_and_submittal_alignment', 'power_structural_interface', 'ul_safety_certification']);
+  const afterAddendum = evaluateProjectBidMaterialCheck({
+    context: { jurisdiction: 'UNKNOWN', tenderNoticeVersions: versions.slice(0, 2) },
+  });
+  assert.equal(afterAddendum.items.find(i => i.id === 'ul_safety_certification')?.applicability, 'applicable');
+
+  // Superseding replacement clears omitted prior clauses (lot, scope, structural, ul) instead of leaking them forward
+  assert.equal(diffs[1]?.relation, 'superseding');
+  assert.deepEqual(diffs[1]?.activeRequirements, ['addenda_and_submittal_alignment']);
+  assert.equal(diffs[1]?.changes.find(c => c.field === 'structural')?.after, null);
+  assert.equal(diffs[1]?.changes.find(c => c.field === 'ul')?.after, null);
+
+  // 3. studio-geo-revenue.ts wires noticeDeadlineLabel & superseding state into checklist and requirement applicability
+  const supersededContext = { jurisdiction: 'UNKNOWN' as const, tenderNoticeVersions: versions };
+  const check = evaluateProjectBidMaterialCheck({ context: supersededContext });
+  assert.equal(check.items.find(i => i.id === 'ul_safety_certification')?.applicability, 'unknown');
+  assert.equal(check.items.find(i => i.id === 'addenda_and_submittal_alignment')?.deadlineEn, 'Before 2026-12-15 15:00 (PST)');
+  const checklist = buildPreBidChecklistEn({ context: supersededContext });
+  assert.match(checklist, /2026-12-15 15:00 \(PST\)/);
+  assert.doesNotMatch(checklist, /\(PST\)\s+PST/);
+
+  // IANA timezone formatting via noticeDeadlineLabel in studio-geo-revenue.ts
+  const ianaChecklist = buildPreBidChecklistEn({
+    context: {
+      jurisdiction: 'US',
+      tenderNoticeVersions: [
+        { issuedAt: '2026-11-20', relation: 'original', clauses: { deadline: '2026-12-18 14:00', timezone: 'America/Los_Angeles' } },
+        { issuedAt: '2026-11-21', relation: 'revision', clauses: { scope: 'Indoor lobby wall' } },
+      ],
+    },
+  });
+  assert.match(ianaChecklist, /2026-12-18 14:00 \(America\/Los_Angeles\)/);
 });

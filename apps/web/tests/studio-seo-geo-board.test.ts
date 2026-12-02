@@ -484,4 +484,21 @@ test('preflight compares tender revisions offline and applies only the selected 
   assert.deepEqual((await saved).postDataJSON().project_context.tenderNoticeVersions,[
     {issuedAt:'2026-11-20',clauses:{electrical:'120 V',timezone:'PST'}},{issuedAt:'2026-11-22',clauses:{electrical:'240 V'}}]);
   assert.equal(posts.length,1);
+
+  // Wave-20 hardening: relation selector (superseding) + noticeDeadlineLabel parenthesized de-ghosting
+  const relations=page.getByLabel('版本关系');
+  await relations.nth(0).selectOption('original');
+  await relations.nth(1).selectOption('superseding');
+  await clauses.nth(1).fill('截标时间：2026-12-15 15:00 (PST)\n原始时区：PST');
+  await page.getByRole('button',{name:'离线比较'}).click();
+  await expect(page.getByText('当前有效截标：2026-12-15 15:00 (PST)')).toBeVisible();
+  await expect(page.getByText('2026-11-22（全面替代重发）')).toBeVisible();
+  await expect(page.getByText('电气要求：120 V → 已撤回')).toBeVisible();
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));
+  const savedSuperseding=page.waitForRequest(r=>r.method()==='POST' && r.url().endsWith('/tasks/task/materials'));
+  await page.getByRole('button',{name:'应用到当前项目'}).click();
+  assert.deepEqual((await savedSuperseding).postDataJSON().project_context.tenderNoticeVersions,[
+    {issuedAt:'2026-11-20',relation:'original',clauses:{electrical:'120 V',timezone:'PST'}},
+    {issuedAt:'2026-11-22',relation:'superseding',clauses:{deadline:'2026-12-15 15:00 (PST)',timezone:'PST'}},
+  ]);
 });

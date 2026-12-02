@@ -18,6 +18,29 @@ const clauseValue = z.string().trim().min(1).max(1200).nullable();
 export const noticeClauses = z.partialRecord(z.enum(fields), clauseValue)
   .refine(value => Object.keys(value).length > 0, '未识别到可核对的条款');
 export type NoticeClauses = z.infer<typeof noticeClauses>;
+
+export function noticeDeadlineLabel(deadline: string, timezone?: string | null) {
+  const time = deadline.trim(), zone = timezone?.trim();
+  if (!time || !zone) return time;
+  const lowerTime = time.toLowerCase(), lowerZone = zone.toLowerCase();
+  if (
+    lowerTime.endsWith(lowerZone)
+    || lowerTime.endsWith(`(${lowerZone})`)
+    || lowerTime.endsWith(`[${lowerZone}]`)
+  ) {
+    return time;
+  }
+  const trailingParens = time.match(/\(([^()]+)\)$/)?.[1];
+  if (trailingParens && trailingParens.split(/[,;/\s]+/).some(tok => tok.toLowerCase() === lowerZone)) {
+    return time;
+  }
+  const abbreviation = time.match(/(?:\b|\()([A-Z]{2,5})\)?$/)?.[1];
+  if (abbreviation && abbreviation.toLowerCase() === lowerZone) return time;
+  if (abbreviation && zone.includes('(' + abbreviation + ',')) {
+    return time + ' (' + zone.replace(' (' + abbreviation + ',', ',').replace(/\)$/, '') + ')';
+  }
+  return time + (/^[A-Za-z_]+\//.test(zone) ? ' (' + zone + ')' : ' ' + zone);
+}
 // Date-only entries denote the original calendar day, before an explicitly timed entry that day.
 export function compareNoticeTime(a: string, b: string): number {
   if (a.length === 10 || b.length === 10) {
@@ -48,12 +71,34 @@ export function compareTenderNoticeVersions(baseline: NoticeClauses, revision: N
   return {changes, impactedRequirementIds:[...new Set(changes.map(change => change.requirement))]};
 }
 
+// A superseding notice supplying replacement clause values replaces the prior notice in full (clearing omitted prior clauses);
+// structured explicit-null-only patches withdraw only the explicitly nulled clauses.
+function effectiveStepClauses(current: NoticeClauses, version: NoticeVersions[number]): NoticeClauses {
+  if (version.relation === 'superseding' && Object.values(version.clauses).some(v => v !== null)) {
+    return {
+      ...Object.fromEntries(fields.filter(f => current[f] != null).map(f => [f, null])),
+      ...version.clauses,
+    };
+  }
+  return version.clauses;
+}
+
+export function resolveCurrentNoticeClauses(versions: NoticeVersions): NoticeClauses {
+  const current: NoticeClauses = {...versions[0].clauses};
+  for (const version of versions.slice(1)) {
+    Object.assign(current, effectiveStepClauses(current, version));
+  }
+  return current;
+}
+
 export function compareNoticeHistory(versions: NoticeVersions) {
-  const current = {...versions[0].clauses};
+  const current: NoticeClauses = {...versions[0].clauses};
   return versions.slice(1).map(version => {
-    const diff = compareTenderNoticeVersions(current,version.clauses);
-    Object.assign(current,version.clauses);
-    return {issuedAt:version.issuedAt,...diff};
+    const step = effectiveStepClauses(current, version);
+    const diff = compareTenderNoticeVersions(current, step);
+    Object.assign(current, step);
+    const activeRequirements = [...new Set(fields.filter(field => current[field] != null).map(field => clauses[field].requirement))];
+    return {issuedAt:version.issuedAt, relation:version.relation, activeRequirements, ...diff};
   });
 }
 

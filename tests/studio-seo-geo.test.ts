@@ -3,6 +3,7 @@ import { after, test } from 'node:test';
 import { tag } from './setup.ts';
 import { CHIPSHOW_DEFAULT_GEO_PERSONAS } from '@aihot/contracts/studio-seo-geo';
 import { recordStudioPersonaPreflight, saveStudioGeoPersonas } from '@aihot/backend/studio/studio-seo-geo';
+import { bindStudioTaskMaterials, changeProjectCard, createStudioTask } from '@aihot/backend/studio/studio';
 import { closeDb, sql } from '@aihot/backend/db';
 import { audit } from '@aihot/backend/audit';
 import { questionSchema } from '@aihot/backend/admin/studio-questions';
@@ -472,5 +473,90 @@ test('preflight board blocks negated false-positives and wires server-evaluated 
     await sql`DELETE FROM articles WHERE id=${base}`;
     await sql`DELETE FROM sources WHERE id=${base}`;
     await sql`DELETE FROM audit_log WHERE actor=${actor}`;
+  }
+});
+
+test('wave-20 pg 17.12 regression: changeProjectCard with zero attachments completes preflight check and preserves superseding notice state', async () => {
+  const w20Actor = 'test:wave20-pg:' + tag();
+  const srcId = 'src-w20-' + tag();
+  const artId = 'art-w20-' + tag();
+  const draftId = 'draft-w20-' + tag();
+  const card = {
+    id: 'reply-w20-1',
+    kind: 'reply' as const,
+    title: 'Architectural CAD submittal clearance reference',
+    evidenceIds: ['dangling-evidence-1'],
+  };
+  let taskId = '';
+
+  await sql`INSERT INTO sources(id,name,kind,config,enabled)
+    VALUES(${srcId},'Wave20 Test Source','rss','{"url":"https://www.chipshow.com/feed.xml"}'::jsonb,false)`;
+  await sql`INSERT INTO articles(id,source_id,identity_key,url,title,body_status,body_text,content_hash,published_at,discovered_at,timeline_at)
+    VALUES(${artId},${srcId},${artId},'https://www.chipshow.com/led-submittal/','LED Architectural Submittal Guide','ok',
+      'Commercial indoor LED display architectural submittal requires front service access clearance verification.','hash-w20',now(),now(),now())`;
+
+  try {
+    const created = await createStudioTask({
+      article_ids: [artId],
+      project_context: {
+        jurisdiction: 'US',
+        scenario: 'commercial_indoor',
+        serviceAccessSide: 'front',
+      },
+    }, w20Actor);
+    taskId = created.id;
+
+    await sql`INSERT INTO studio_drafts(id,task_id,article_id,document,status,updated_by)
+      VALUES(${draftId},${taskId},${artId},${sql.json({
+        title_en: '24-Hour LED Video Wall Architectural CAD Submittal Checklist',
+        title_zh: '室内商显建筑 CAD 提资核对清单',
+        body_en: 'Verify front service access clearance and UL 48 full-display listing before submittal.',
+        meta_description_en: 'Architectural CAD submittal checklist for US indoor LED video walls.',
+        keyword_hypothesis: 'led video wall architectural submittal checklist',
+        source: { url: 'https://www.chipshow.com/led-submittal/', published_at: '2026-12-01' },
+        evidence: [{ claim: 'Service access', quote: 'front service access clearance verification' }],
+        figures: [],
+      })},'draft',${w20Actor})`;
+
+    // Bind knowledge card with ZERO project_materials in PG transaction
+    const bound = await changeProjectCard(taskId, card, false, w20Actor);
+    assert.deepEqual(bound?.knowledgeCards, [card]);
+
+    // Preflight REPEATABLE READ READ ONLY snapshot must NOT throw ReferenceError: boundReferences is not defined
+    const preflight = await getSeoGeoCommandBoard({ view: 'preflight', draftId });
+    assert.ok('projectMaterialCheck' in preflight && preflight.projectMaterialCheck);
+    assert.equal(preflight.projectMaterialCheck.tier, 'requirements_without_materials');
+    assert.equal(preflight.projectMaterialCheck.counts.ready, 0);
+    assert.deepEqual(preflight.projectMaterialCheck.knowledgeCards, [card]);
+    assert.equal(preflight.projectMaterialCheck.replyCardId, card.id);
+    assert.equal(preflight.projectMaterialCheck.items.find(i => i.id === 'service_access_clearance')?.evidence, 'missing');
+
+    // Bind superseding notice with parenthesized timezone & verify knowledgeCards survive partial project_context update
+    await bindStudioTaskMaterials(taskId, {
+      project_context: {
+        tenderNoticeVersions: [
+          { issuedAt: '2026-11-20', relation: 'original', clauses: { deadline: '2026-12-10 15:00', timezone: 'PST', ul: 'UL 48' } },
+          { issuedAt: '2026-11-22', relation: 'superseding', clauses: { deadline: '2026-12-15 15:00 (PST)', timezone: 'PST' } },
+        ],
+      },
+    }, w20Actor);
+
+    const afterSupersede = await getSeoGeoCommandBoard({ view: 'preflight', draftId });
+    assert.ok('projectMaterialCheck' in afterSupersede && afterSupersede.projectMaterialCheck);
+    assert.deepEqual(afterSupersede.projectMaterialCheck.knowledgeCards, [card]);
+    assert.match(afterSupersede.preBidChecklistEn ?? '', /2026-12-15 15:00 \(PST\)/);
+    assert.doesNotMatch(afterSupersede.preBidChecklistEn ?? '', /\(PST\)\s+PST/);
+
+    const unbound = await changeProjectCard(taskId, { ...card, title: '', evidenceIds: [] }, true, w20Actor);
+    assert.deepEqual(unbound?.knowledgeCards, []);
+
+    const actions = (await sql<{ action: string }[]>`SELECT action FROM audit_log WHERE actor=${w20Actor} ORDER BY id`).map(r => r.action);
+    assert.deepEqual(actions, ['studio.task.create', 'studio.card.bind', 'studio.task.bind-materials', 'studio.card.unbind']);
+  } finally {
+    await sql`DELETE FROM studio_drafts WHERE id=${draftId}`;
+    if (taskId) await sql`DELETE FROM studio_tasks WHERE id=${taskId}`;
+    await sql`DELETE FROM articles WHERE id=${artId}`;
+    await sql`DELETE FROM sources WHERE id=${srcId}`;
+    await sql`DELETE FROM audit_log WHERE actor=${w20Actor}`;
   }
 });

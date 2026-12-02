@@ -1,5 +1,5 @@
-import { compareNoticeTime, compareNoticeHistory, noticeVersionsSchema, type NoticeVersions, type NoticeClauses } from './tender-notice.ts';
-export { compareTenderNoticeVersions } from './tender-notice.ts';
+import { compareNoticeTime, compareNoticeHistory, noticeDeadlineLabel, noticeVersionsSchema, resolveCurrentNoticeClauses, type NoticeVersions, type NoticeClauses } from './tender-notice.ts';
+export { compareTenderNoticeVersions, noticeDeadlineLabel } from './tender-notice.ts';
 import { z } from 'zod';
 import {
   D6_SERIES_BOM_GUARD,
@@ -823,15 +823,25 @@ function parseTimestampMs(value: string | null | undefined): number | null {
 
 function currentNoticeContext(ctx: ProjectContextInput | null): ProjectContextInput | null {
   if (!ctx?.tenderNoticeVersions?.length) return ctx;
-  const current: NoticeClauses = Object.assign({}, ...ctx.tenderNoticeVersions.map(v=>v.clauses));
+  const current = resolveCurrentNoticeClauses(ctx.tenderNoticeVersions);
   const base = current.deadline === undefined ? ctx.submissionDeadline : current.deadline;
   const oldZone = ctx.tenderNoticeVersions.flatMap(v => v.clauses.timezone ? [v.clauses.timezone] : [])
-    .find(zone => base?.endsWith(' '+zone));
+    .find(zone => base?.endsWith(' '+zone) || base?.endsWith(' ('+zone+')'));
   let deadline = base?.trim();
   if (deadline && current.timezone !== undefined) {
-    if (oldZone) deadline = deadline.slice(0, -(oldZone.length+1));
-    else deadline = deadline.replace(/\s+(?:UTC|GMT|[EPCM][DS]T|CET|CEST)$/i,'');
-    deadline = [deadline,current.timezone].filter(Boolean).join(' ');
+    const nextZone = current.timezone?.trim() ?? '';
+    if (!nextZone || (oldZone && oldZone.toLowerCase() !== nextZone.toLowerCase())) {
+      if (oldZone) {
+        deadline = deadline.endsWith(' ('+oldZone+')')
+          ? deadline.slice(0, -(oldZone.length+3))
+          : deadline.slice(0, -(oldZone.length+1));
+      } else if (!nextZone) {
+        deadline = deadline.replace(/\s+\(?(?:UTC|GMT|[EPCM][DS]T|CET|CEST)\)?$/i,'');
+      }
+    } else if (!oldZone && !deadline.endsWith(')')) {
+      deadline = deadline.replace(/\s+(?:UTC|GMT|[EPCM][DS]T|CET|CEST)$/i,'');
+    }
+    deadline = nextZone ? noticeDeadlineLabel(deadline, nextZone) : deadline;
   }
   return {...ctx,
     submissionDeadline: deadline || null,
@@ -853,12 +863,23 @@ function latestClauseUpdates(ctx: ProjectContextInput) {
     for (const id of ctx.addendumAffectedCategories?.length ? ctx.addendumAffectedCategories : PROJECT_REQUIREMENT_CATEGORIES)
       updates.set(id,{issuedAt:ctx.addendumUpdatedAt,summary:ctx.addendumSummary?.trim() ?? ''});
   }
-  for (const diff of ctx.tenderNoticeVersions ? compareNoticeHistory(ctx.tenderNoticeVersions) : []) {
+  const history = ctx.tenderNoticeVersions ? compareNoticeHistory(ctx.tenderNoticeVersions) : [];
+  const finalActive = history.length ? new Set(history.at(-1)!.activeRequirements) : null;
+  for (const diff of history) {
+    const active = new Set(diff.activeRequirements);
     for (const id of diff.impactedRequirementIds) {
       const prior=updates.get(id);
       if (prior && compareNoticeTime(prior.issuedAt,diff.issuedAt)>0) continue;
       const summary=diff.changes.filter(c=>c.requirement===id).map(c=>c.label+'：'+(c.after??'已撤回')).join('；');
-      updates.set(id,{issuedAt:diff.issuedAt,summary,revised:true,required:diff.changes.some(c=>c.requirement===id && c.after!==null)});
+      updates.set(id,{issuedAt:diff.issuedAt,summary,revised:true,required:active.has(id)});
+    }
+  }
+  if (finalActive && ctx.tenderNoticeVersions?.length) {
+    const baseIssuedAt = ctx.tenderNoticeVersions[0].issuedAt;
+    for (const id of finalActive) {
+      if (!updates.has(id)) {
+        updates.set(id,{issuedAt:baseIssuedAt,summary:'当前有效公告条款明确要求。',revised:false,required:true});
+      }
     }
   }
   return updates;
@@ -1812,7 +1833,7 @@ export function evaluateProjectBidMaterialCheck(input: ProjectBidCheckInput = {}
     };
   }
 
-  const tier: BidEvaluationTier = materials.length > 0 || boundReferences.size > 0 || boundEvidence.size > 0
+  const tier: BidEvaluationTier = materials.length > 0
     ? 'requirements_with_materials'
     : 'requirements_without_materials';
 
