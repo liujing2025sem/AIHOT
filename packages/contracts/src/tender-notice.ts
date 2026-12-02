@@ -124,3 +124,30 @@ export function parseNoticeClauses(text: string): NoticeClauses {
   if (!Object.keys(result).length) throw Error('未识别到公告条款。请按“截标时间：原文”逐行粘贴。');
   return noticeClauses.parse(result);
 }
+
+export function tryParseLocalNoticeClauses(text: string, lot = ''): NoticeClauses | null {
+  const trimmed = text.trim();
+  if (!trimmed || lot.trim() || trimmed.startsWith('<') || /^"?NoticeId"?,/i.test(trimmed) || /\bLot\s+\d+/i.test(trimmed)) return null;
+  if (trimmed.startsWith('{')) {
+    const doc = JSON.parse(trimmed);
+    if (Array.isArray(doc?.releases) || Array.isArray(doc?.notices)) return null;
+    const parsed = noticeClauses.safeParse(doc);
+    return parsed.success ? parsed.data : null;
+  }
+  const result: NoticeClauses = {};
+  const lines = trimmed.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const split = line.search(/[:：]/);
+    const label = (split < 0 ? line : line.slice(0, split)).trim().toLowerCase();
+    const field = fieldByLabel.get(label);
+    if (!field) continue;
+    let value = split < 0 ? '' : line.slice(split + 1).trim();
+    if (!value && lines[i + 1] && !fieldByLabel.has(lines[i + 1].split(/[:：]/)[0].trim().toLowerCase())) value = lines[++i];
+    if (!value) continue;
+    if (result[field] && result[field] !== value) return null;
+    result[field] = value;
+  }
+  const checked = noticeClauses.safeParse(result);
+  return checked.success ? checked.data : null;
+}

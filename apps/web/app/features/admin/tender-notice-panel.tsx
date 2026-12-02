@@ -1,7 +1,8 @@
 import { useId, useState } from 'react';
 import {
-  compareNoticeHistory, noticeDeadlineLabel, noticeVersionsSchema, parseNoticeClauses,
-  resolveCurrentNoticeClauses, tenderPortals, type NoticeClauses, type NoticeVersions,
+  compareNoticeHistory, noticeDeadlineLabel, noticeVersionsSchema,
+  resolveCurrentNoticeClauses, tenderPortals, tryParseLocalNoticeClauses,
+  type NoticeClauses, type NoticeVersions,
 } from '@aihot/contracts/tender-notice';
 import { useAdminAction } from './action';
 import { Button, Input, Select } from './ui';
@@ -16,17 +17,6 @@ const relationLabels: Record<NoticeRelation, string> = {
   superseding: '全面替代重发',
 };
 function blankVersion() { return {issuedAt:'',text:'',lot:'',relation:'' as RelationChoice}; }
-function tryLocalClauses(text: string, lot: string): NoticeClauses | null {
-  const trimmed = text.trim();
-  if (!trimmed || lot.trim() || trimmed.startsWith('<') || /^"?NoticeId"?,/i.test(trimmed) || /\bLot\s+\d+/i.test(trimmed)) return null;
-  if (trimmed.startsWith('{')) {
-    try {
-      const doc = JSON.parse(trimmed);
-      if (Array.isArray(doc?.releases) || Array.isArray(doc?.notices)) return null;
-    } catch { return null; }
-  }
-  try { return parseNoticeClauses(trimmed); } catch { return null; }
-}
 export function TenderNoticePanel({taskId, versions}: {taskId?:string; versions?:NoticeVersions}) {
   const id=useId();
   const command=useAdminAction();
@@ -50,7 +40,7 @@ export function TenderNoticePanel({taskId, versions}: {taskId?:string; versions?
       for (const [i,row] of rows.entries()) {
         const versionLabel=i===0?'原公告':'补遗或修订 '+i;
         if(!row.text.trim()) throw Error(versionLabel+'还未粘贴公告条款。');
-        let clauses = tryLocalClauses(row.text, row.lot);
+        let clauses = tryParseLocalNoticeClauses(row.text, row.lot);
         if (!clauses) {
           const result=await command.run<{clauses:NoticeClauses}>('POST',probePath,
             {mode:'offline',text:row.text,...(row.lot.trim() && {lot:row.lot.trim()})},
