@@ -1,5 +1,6 @@
 import type postgres from 'postgres';
 import { QUARANTINED_MEDIA_RE } from '../geo-gate/media.ts';
+import { storeDerivativePreview } from './media-preview.ts';
 
 const SHA256_RE = /^[0-9a-f]{64}$/;
 
@@ -26,7 +27,7 @@ export interface ArtifactMediaBindingInput {
   jsonld_sha256: string;
 }
 
-export async function registerMediaLineageAsset(db: postgres.Sql, asset: MediaLineageAssetInput) {
+export async function registerMediaLineageAsset(db: postgres.Sql, asset: MediaLineageAssetInput, localJpg?: Uint8Array) {
   if (
     !SHA256_RE.test(asset.source_sha256)
     || !SHA256_RE.test(asset.derivative_sha256)
@@ -37,6 +38,7 @@ export async function registerMediaLineageAsset(db: postgres.Sql, asset: MediaLi
   if (asset.publishable && QUARANTINED_MEDIA_RE.test(asset.asset_id)) {
     throw Error('Quarantined asset cannot be marked publishable: ' + asset.asset_id);
   }
+  if (localJpg) await storeDerivativePreview(asset.derivative_sha256, localJpg);
   const [row] = await db`
     INSERT INTO media_lineage_assets
       (asset_id, source_origin, source_sha256, derivative_sha256, webp_sha256,

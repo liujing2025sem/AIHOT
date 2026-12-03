@@ -1,8 +1,15 @@
 export type DraftStatus = 'draft' | 'in_review' | 'approved';
+export type StudioFigureLineage = {
+  figureIndex: number; adoptedVersion: number; artifactId: string; assetId: string;
+  sourceSha256: string; derivativeSha256: string;
+} & (
+  | { state: 'bound'; ocrPixelCjkClean: boolean; localPreviewPath: string }
+  | { state: 'binding_changed'; ocrPixelCjkClean: null; localPreviewPath: null }
+);
 export type StudioDeliverablesSummary = {
   prose: { version: number; status: DraftStatus; approvedVersion: number | null; currentApproved: boolean };
   cover: { revision: number; candidateCount: number; selectedHash: string | null; state: 'adopted_confirmed' | 'adopted_unconfirmed' | 'none_confirmed' | 'none_unconfirmed' };
-  figures: { configuredCount: number; boundVersion: number };
+  figures: { configuredCount: number; boundVersion: number; items: StudioFigureLineage[] };
   bundle: { state: 'ready' | 'needs_approval' | 'needs_confirmation'; confirmedVersion: number | null; coverRevision: number };
   wordpress: { state: 'synced_current' | 'synced_stale' | 'pending_recovery' | 'mismatch' | 'blocked' | 'not_sent'; syncedVersion: number | null };
   social: { total: number; currentVersionCount: number; staleVersionCount: number };

@@ -300,11 +300,19 @@ export function evaluateDraft(packet: Packet, draft: Draft, context: GateContext
     // Each language body is compared separately with each historical text. Unicode code-point
     // 5-grams, lowercase, letters/digits only; unique-set containment (intersection/draft grams).
     // Never join history records or languages: no artificial cross-document n-grams.
-    const grams = (t: string) => {
-      const chars = [...t.toLowerCase().replace(/https?:\/\/\S+/g, '').replace(/[^\p{L}\p{N}]/gu, '')];
-      return new Set(Array.from({ length: Math.max(0, chars.length - 4) }, (_, i) => chars.slice(i, i + 5).join('')));
+    const grams = (text: string) => {
+      const normalized = text.toLowerCase().replace(/https?:\/\/\S+/g, '').replace(/[^\p{L}\p{N}]/gu, '');
+      const result = new Set<string>();
+      let start = 0, end = 0, count = 0;
+      for (const char of normalized) {
+        end += char.length;
+        if (++count < 5) continue;
+        result.add(normalized.slice(start, end));
+        start += normalized.codePointAt(start)! > 0xffff ? 2 : 1;
+      }
+      return result;
     };
-    const histories = context.publishedTexts.map(grams);
+    let histories: Set<string>[] | undefined;
     for (const field of ['review_zh', 'body_en'] as const) {
       if(field==='review_zh'&&context.reviewLanguage==='en')continue;
       const draftGrams = grams(draft[field]);
@@ -312,8 +320,11 @@ export function evaluateDraft(packet: Packet, draft: Draft, context: GateContext
         add('W8', 'WARN', field, draft[field], 0, draft[field].length, '正文不足20个不同5-gram，重复度样本太短，转人工判断。');
         continue;
       }
+      histories ??= context.publishedTexts.map(grams);
       histories.forEach((h, i) => {
-        const overlap = [...draftGrams].filter(g => h.has(g)).length;
+        let overlap = 0;
+        const [smaller, larger] = h.size < draftGrams.size ? [h, draftGrams] : [draftGrams, h];
+        for (const gram of smaller) if (larger.has(gram)) overlap++;
         if (overlap / draftGrams.size > 0.6) add('W8', 'WARN', field, draft[field], 0, draft[field].length, `与publishedTexts[${i}]重合${overlap}/${draftGrams.size}个不同字符5-gram（${(overlap / draftGrams.size * 100).toFixed(2)}%），超过60%；分母为当前单语正文，非语义抄袭判断。`);
       });
     }

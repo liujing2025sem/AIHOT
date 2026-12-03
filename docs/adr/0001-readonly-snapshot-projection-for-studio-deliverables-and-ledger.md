@@ -21,6 +21,12 @@ date: 2026-11-21
 
 `evaluateStudioDeliverables` 和 `summarizeStudioLedger` 在内存中处理同一快照的记录。另一种方案是在保存、送审、选封面、交付、离线导入和计费时同步维护汇总表。这会增加写入方，并要求处理原始记录写入成功、汇总写入失败时的恢复。保留现有模块的写入归属，新增写表为 0，表结构迁移为 0。
 
+## 正文逐张配图的采用记录
+
+S21-01 在上述历史基线上增加一条快照查询。管理员在 `POST /api/admin/studio/drafts/:id/figure-selection` 提交稿件 `version`、从零开始的 `figureIndex`、`artifactId`、`assetId`、`sourceSha256` 和 `derivativeSha256`。采用动作核对图位、绑定和本机 JPG 字节，与稿件递增版本、回到草稿及一条 `studio.figure.select` 审计记录共同提交。离线导入方可用 `registerMediaLineageAsset(db, asset, localJpg)` 保存与登记摘要匹配的预览。已有纯元数据登记仍可用于 GEO 检查。
+
+详情和账本沿用同一只读查询。每个图位取最近一次采用记录，核对该位当前的配图配置，再用产物、资产和两个 SHA-256 关联 `artifact_media_bindings` 与 `media_lineage_assets`。`deliverables.figures.items` 按正文图位排列，含采用时的稿件版本、F7 布尔值和内容寻址的本机 JPG 路径。绑定撤销或哈希变化后保留原采用身份，标为 `binding_changed`，此时 OCR 和路径均为空。旧稿只有配置时保留原计数，采用列表为空。本机路径指已在采用时核验的文件，详情读取不重新渲染或读取图片字节。
+
 ## 在线索引与读取耗时
 
 本次有 1 个服务于只读查询的在线索引迁移。`0106` 在只读请求之外执行，使用独立语句为回执主体建立前缀索引。[数据库迁移](../../database/migrations/0106_receipts_subject_pattern_idx.sql)

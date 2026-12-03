@@ -4,7 +4,7 @@ import { evaluateStudioDeliverables, parseCostMicros, summarizeStudioLedger,
   type DeliverablesInput, type LedgerAttemptInput, type LedgerAuditInput, type StudioLedgerInput } from '@aihot/backend/studio/studio-ledger';
 
 const draft: DeliverablesInput = {
-  draftId: 'article', taskId: 'task', version: 3, status: 'approved', approvedVersion: 3, figureSpecsCount: 2,
+  draftId: 'article', taskId: 'task', version: 3, status: 'approved', approvedVersion: 3, figureSpecsCount: 2, figureItems: [],
   cover: { revision: 4, candidateCount: 2, selectedHash: 'cover', confirmed: true, confirmedVersion: 3 },
   wordpress: { syncedVersion: 3, receiptState: 'pushed', recoveryReady: false },
   socialDrafts: [
@@ -28,7 +28,7 @@ test('a factual edit rebinds figures, preserves cover choices and invalidates cu
   const change = evaluateStudioDeliverables(edited);
   assert.deepEqual(change, {
     prose: { status: 'draft', currentApproved: false, version: 4, approvedVersion: 3 },
-    figures: { configuredCount: 2, boundVersion: 4 }, social: { total: 2, currentVersionCount: 0, staleVersionCount: 2 },
+    figures: { configuredCount: 2, boundVersion: 4, items: [] }, social: { total: 2, currentVersionCount: 0, staleVersionCount: 2 },
     cover: { ...approved.cover, state: 'adopted_unconfirmed' }, bundle: { state: 'needs_approval', confirmedVersion: null, coverRevision: 4 },
     wordpress: { syncedVersion: 3, state: 'synced_stale' },
   });

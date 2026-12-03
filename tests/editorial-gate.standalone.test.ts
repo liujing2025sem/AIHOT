@@ -526,6 +526,12 @@ test('W8 absent history differs from an explicitly empty history; no pooling acr
   assert.equal(has(r, 'W8'), false);
 });
 
+test('W8 counts supplementary letters as single Unicode code points', () => {
+  const body = Array.from({ length: 28 }, (_, i) => String.fromCodePoint(0x20000 + i)).join('');
+  const result = check(withBody(body), packet, { publishedTexts: [body] });
+  assert.ok(result.findings.some(f => f.ruleId === 'W8' && f.field === 'body_en' && f.reason.includes('24/24')));
+});
+
 test('all findings slice exactly, including emoji, CRLF and aggregate draft prefixes; input stays untouched', () => {
   const p = old(80); p.articles[0].body_text = '😀 厂商转引Research and Markets。';
   const d = withBody('😀 Latest: the best COB is obsolete.\r\n\r\n5000 nits; market share 30%.\r\nOur customer case study. ![image](https://cdn.example/a.jpg)');

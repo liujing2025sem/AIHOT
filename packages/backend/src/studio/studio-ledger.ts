@@ -1,6 +1,7 @@
 import { sql, type Tx } from '../db.ts';
 import { storedStudioCovers, studioDeliveryConfirmed } from './studio-covers.ts';
 import { studioDraft } from './studio.ts';
+import { studioFigureLineage } from './studio-figure-lineage.ts';
 import { reviewObservationCategorySchema } from './studio-review.ts';
 import { studioWordPressDetail } from './studio-wordpress.ts';
 import type { DraftStatus, ReviewObservationCategory, StudioCostBucket, StudioCostStatus, StudioDeliverablesSummary, StudioLedgerSummary } from '@aihot/contracts/studio-ledger';
@@ -9,6 +10,7 @@ export type { StudioDeliverablesSummary, StudioLedgerSummary } from '@aihot/cont
 export type DeliverablesInput = {
   draftId: string; taskId: string; version: number; status: DraftStatus; approvedVersion: number | null;
   figureSpecsCount: number;
+  figureItems: StudioDeliverablesSummary['figures']['items'];
   cover: { revision: number; candidateCount: number; selectedHash: string | null; confirmed: boolean; confirmedVersion: number | null };
   wordpress: { syncedVersion: number | null; receiptState: 'pushed' | 'unknown' | 'mismatch' | 'blocked' | 'pending' | 'not_sent' | null; recoveryReady: boolean };
   socialDrafts: { id: string; platform: 'facebook' | 'linkedin'; language: 'en' | 'zh'; parentVersion: number; status: 'draft' | 'approved' }[];
@@ -30,7 +32,7 @@ export function evaluateStudioDeliverables(input: DeliverablesInput): StudioDeli
     prose: { version, status, approvedVersion, currentApproved },
     cover: { revision: cover.revision, candidateCount: cover.candidateCount, selectedHash: cover.selectedHash,
       state: cover.selectedHash ? (confirmed ? 'adopted_confirmed' : 'adopted_unconfirmed') : (confirmed ? 'none_confirmed' : 'none_unconfirmed') },
-    figures: { configuredCount: input.figureSpecsCount, boundVersion: version },
+    figures: { configuredCount: input.figureSpecsCount, boundVersion: version, items: input.figureItems },
     bundle: { state: !currentApproved ? 'needs_approval' : confirmed ? 'ready' : 'needs_confirmation',
       confirmedVersion: cover.confirmedVersion, coverRevision: cover.revision },
     wordpress: { state: wordpressState(wordpress, version), syncedVersion: wordpress.syncedVersion },
@@ -116,7 +118,7 @@ function ledgerCosts({ attempts, taskId, siblingDraftCount: count }: StudioLedge
 
 // Worker completions also carry the initiating operator's actor.
 const operatorActions = new Set([
-  'studio.review.observation', 'studio.cover.upload', 'studio.cover.select', 'studio.cover.remove', 'studio.delivery.confirm',
+  'studio.review.observation', 'studio.cover.upload', 'studio.cover.select', 'studio.cover.remove', 'studio.figure.select', 'studio.delivery.confirm',
   'studio.draft.save', 'studio.draft.apply-edit', 'studio.draft.approve', 'studio.draft.submit', 'studio.draft.return',
   'studio.draft.confirm', 'studio.draft.revision-cancelled', 'studio.draft.revision-recover', 'studio.task.create', 'studio.task.bind-materials',
 ]);
@@ -223,7 +225,8 @@ async function readReport(id: string, db: Tx) {
   if (!draft) return null;
   const { taskId, version, status, figureSpecsCount, pitchId } = draft;
   const draftSubject = 'studio-draft:' + id, taskSubject = 'studio-task:' + taskId;
-  const [cover, wordpress, socialDrafts, audits, attempts] = await Promise.all([
+  const [figureItems, cover, wordpress, socialDrafts, audits, attempts] = await Promise.all([
+    studioFigureLineage(id, db),
     storedStudioCovers(id, db), studioWordPressDetail(id, db),
     db<DeliverablesInput['socialDrafts']>`SELECT id, document->>'platform' AS platform, document->>'language' AS language,
       parent_version AS "parentVersion", status FROM studio_social_drafts WHERE draft_id=${id}`,
@@ -241,7 +244,7 @@ async function readReport(id: string, db: Tx) {
   ]);
   return {
     wordpress,
-    deliverables: evaluateStudioDeliverables({ draftId: id, taskId, version, status, approvedVersion: wordpress.approvedVersion, figureSpecsCount,
+    deliverables: evaluateStudioDeliverables({ draftId: id, taskId, version, status, approvedVersion: wordpress.approvedVersion, figureSpecsCount, figureItems,
       cover: { revision: cover.revision, candidateCount: cover.candidates.length, selectedHash: cover.selectedHash,
         confirmed: studioDeliveryConfirmed(cover, version), confirmedVersion: cover.confirmation?.version ?? null },
       wordpress: { syncedVersion: wordpress.syncedVersion, receiptState: wordpress.receipt?.state ?? null, recoveryReady: wordpress.recoveryReady }, socialDrafts }),
