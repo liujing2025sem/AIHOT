@@ -4,6 +4,7 @@ import { CATEGORIES } from '@aihot/industry/taxonomy';
 import type { NewsEligibility } from '@aihot/industry/news-eligibility';
 import { pitchSchema, figureSpecSchema } from './studio-pitch.ts';
 import { catalogRefSchema } from './source-catalog.ts';
+import { studioInterlockReview } from './studio-interlock.ts';
 import { boundProjectMaterialSchema, projectContextInputSchema } from './studio-geo-revenue.ts';
 
 export const safeId = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$/);
@@ -98,6 +99,7 @@ export const responseSchema = z.object({
   producer: z.object({ agent_id: z.string().min(1), model: z.string().nullable(), input_files: z.array(z.string()).min(1) }).strict(),
   decisions: z.array(z.object({ article_id: safeId, decision: z.enum(['KEEP', 'SKIP', 'HOLD']), reason_zh: z.string().min(1) }).strict()),
   drafts: z.array(z.object({
+    interlock: studioInterlockReview.optional(),
     news_status: z.enum(['reported','unconfirmed','confirmed','denied','corrected']).optional(),
     camos_rule_ids: z.array(z.string().min(1)).optional(),
     figures: z.array(figureSpecSchema).max(3).optional().catch(undefined),

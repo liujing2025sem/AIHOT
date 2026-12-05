@@ -32,6 +32,7 @@ export interface AdminActionOutcome {
 }
 
 export interface AdminActionOptions {
+  onUnprocessable?: (data: unknown) => void;
   success?: string;
   label?: string;
   revalidate?: boolean;
@@ -50,7 +51,7 @@ export interface ResponseLike {
 
 export type ParsedAdminResponse =
   | { outcome: "saved"; data: unknown; httpStatus: number }
-  | { outcome: "rejected"; reason: "unauthorized" | "html_response" | "http_error"; httpStatus: number; message: string; authExpired?: boolean }
+  | { outcome: "rejected"; reason: "unauthorized" | "html_response" | "http_error"; httpStatus: number; message: string; authExpired?: boolean; validation?: unknown }
   | { outcome: "unknown"; reason: "truncated_json" | "gateway_error"; httpStatus: number; message: string };
 
 export interface AdminActionRunnerDeps {
@@ -125,7 +126,7 @@ export function newIdempotencyKey(): string {
 function extractProblemDetail(parsed: unknown): string | null {
   if (!parsed || typeof parsed !== "object") return null;
   const record = parsed as Record<string, unknown>;
-  for (const field of ["detail", "message", "error"] as const) {
+  for (const field of ["detail", "message", "error", "errorCode"] as const) {
     const value = record[field];
     if (typeof value === "string" && value.trim()) return value.trim();
   }
@@ -188,10 +189,11 @@ export function parseAdminResponse(res: ResponseLike, rawText: string): ParsedAd
       const parsed = JSON.parse(trimmed);
       const detail = extractProblemDetail(parsed);
       if (detail) {
-        return { outcome: "rejected", reason: "http_error", httpStatus: res.status, message: detail };
+        return { outcome: "rejected", reason: "http_error", httpStatus: res.status, message: detail,
+          ...(res.status === 422 && { validation: parsed }) };
       }
-    } catch {
-      // Fall through to status-based plain-Chinese error without throwing raw SyntaxError.
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
     }
   }
 
@@ -252,8 +254,9 @@ export function createAdminActionRunner(deps: AdminActionRunnerDeps): AdminActio
         needsSessionRefresh = false;
         return csrfOverride;
       }
-    } catch {
-      // Fall back to existing token if session refresh cannot complete.
+    } catch (error) {
+      // Network and malformed refresh responses leave the original CSRF rejection available.
+      if (signal.aborted || !(error instanceof TypeError || error instanceof SyntaxError)) throw error;
     }
     return null;
   };
@@ -367,6 +370,7 @@ export function createAdminActionRunner(deps: AdminActionRunnerDeps): AdminActio
         return null;
       }
 
+      if (parsed.validation !== undefined) opts.onUnprocessable?.(parsed.validation);
       if (parsed.authExpired) {
         needsSessionRefresh = true;
         csrfOverride = null;

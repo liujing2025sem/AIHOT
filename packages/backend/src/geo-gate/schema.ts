@@ -20,7 +20,7 @@ export function extractSchema(markdown:string, sidecarJson?:string): unknown {
   return match && JSON.parse(match[1]);
 }
 
-function visibleFaqs(body: string) {
+export function visibleFaqs(body: string) {
   const section = body.split(/^## Frequently Asked Questions[^\n]*$/m)[1]?.split(/^## /m)[0] ?? '';
   const pairs = /\*\*\d+\.\s*([^\n]+?)\*\*\s*\n+([^\n][\s\S]*?)(?=\n\*\*\d+\.|\s*$)/g;
   return [...section.matchAll(pairs)].map(m => ({

@@ -10,6 +10,7 @@ import type {
 export * from './studio-geo-personas.ts';
 export * from './studio-persona-ssr.ts';
 export * from './studio-geo-revenue.ts';
+export * from './studio-interlock.ts';
 
 export const CHIPSHOW_OWNED_DOMAINS = ['chipshow.com', 'chipshowledusa.com', 'chipshow.eu'] as const;
 export const CHIPSHOW_STRATEGIC_LANES = [

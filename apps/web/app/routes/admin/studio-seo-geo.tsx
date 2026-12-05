@@ -14,6 +14,7 @@ import { WorkflowStepper } from '../../features/admin/workflow-stepper';
 import { BuyerPersonaPreflightCard, CommercialKnowledgePanel } from '../../features/admin/geo-persona-ssr-card';
 import { GeoConversionKitCard } from '../../features/admin/geo-conversion-kit-card';
 import { GeoOutcomesPanel } from '../../features/admin/geo-outcomes-panel';
+import { InterlockPreflightPanel } from '../../features/admin/interlock-preflight-panel';
 import type { Route } from './+types/studio-seo-geo';
 import { adminGet } from '../../lib/admin.server';
 import { useAdminAction } from '../../features/admin/action';
@@ -58,7 +59,11 @@ export async function loader({ request }: Route.LoaderArgs) {
     } as const;
   }
   if (board.view === 'outcomes') {
-    return { view: board.view, funnel, outcomesPanel: board.outcomesPanel ?? emptyOutcomesPanel, draftOptions: board.draftOptions ?? [] } as const;
+    const selected = board.draftOptions?.find(d => d.draftId === draftId);
+    const version = params.has('draftVersion') ? Number(params.get('draftVersion')) : selected?.version;
+    const unpublished = selected && version && Number.isSafeInteger(version) && version > 0 && version <= selected.version
+      && !board.outcomesPanel?.outcomes.some(o => o.draftId === draftId && o.draftVersion === version) ? {titleEn:selected.titleEn, version} : null;
+    return { view: board.view, funnel, outcomesPanel: board.outcomesPanel ?? emptyOutcomesPanel, draftOptions: board.draftOptions ?? [], unpublished } as const;
   }
   if (board.view === 'ops') {
     const {gscBatches, semrushBatches, connectors, baselineSeedPresent, receiptLedger} = board;
@@ -318,6 +323,8 @@ export default function SeoGeoBoard({loaderData: data}: Route.ComponentProps) {
           <SemrushPanel panel={data.semrushPanel} command={command} laneNames={data.laneNames}/>
         </>}
         {data.view === 'preflight' && <>
+          <InterlockPreflightPanel key={data.personas.selectedDraftPersonaInput?.draftId+'@'+data.personas.selectedDraftPersonaInput?.version}
+            draft={data.personas.selectedDraftPersonaInput} command={command}/>
           <div className="grid min-w-0 grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1.2fr)_minmax(380px,1fr)]">
             <AuditTable rows={data.draftAudits} rubric={data.rubric}/>
             <GeoConversionKitCard
@@ -338,9 +345,10 @@ export default function SeoGeoBoard({loaderData: data}: Route.ComponentProps) {
               {label:'知识卡 '+card.id,success:remove?'已解除关联。':'已关联为内部参考，可在项目资料体检中回读。'});
           } : undefined}/>
         </>}
-        {data.view === 'outcomes' && (
+        {data.view === 'outcomes' && <>
+          {data.unpublished && <p className="rounded-panel bg-surface p-4 text-sm">{data.unpublished.titleEn} · v{data.unpublished.version} · 本版未登记发布 · AI 引用未测 · 有效询盘未测</p>}
           <GeoOutcomesPanel panel={data.outcomesPanel} draftOptions={data.draftOptions} command={command}/>
-        )}
+        </>}
         {data.view === 'ops' && <>
           <Connectors data={data} command={command}/>
           <Card title="导入快照与撤回批次">

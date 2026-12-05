@@ -1,6 +1,9 @@
 import { createHash } from 'node:crypto';
 import { crc32 } from 'node:zlib';
 import { z } from 'zod';
+import { load } from 'cheerio';
+import type { LocalSiteDraftPack } from '@aihot/contracts/studio-interlock';
+import { compileLocalSiteDraftPack } from './site-draft-pack.ts';
 import { sql } from '../db.ts';
 import { Conflict } from '../audit.ts';
 import { lockStudioPublication } from './studio.ts';
@@ -35,16 +38,43 @@ function zip(files: Record<string, Buffer>) {
   return Buffer.concat([...local, dir, end]);
 }
 
+export function zipLocalSiteDraftPack(pack: LocalSiteDraftPack) {
+  const article = load(pack.html);
+  const files: Record<string, Buffer> = {
+    'project-rfq.html': Buffer.from(pack.rfqDraftHtml),
+    'media-lineage.json': Buffer.from(JSON.stringify(pack.adoptedMedia, null, 2)),
+    'four-channel-manifest.json': Buffer.from(JSON.stringify(pack.fourChannelManifest, null, 2)),
+    'receipt.json': Buffer.from(JSON.stringify(pack.receipt, null, 2)),
+  };
+  for (const figure of pack.adoptedMedia) {
+    const image = article('#figure-' + figure.slot + ' img');
+    const src = image.attr('src');
+    if (!src?.startsWith('data:image/jpeg;base64,')) throw Error('Missing adopted JPG for slot ' + figure.slot);
+    const file = 'figures/' + figure.derivedJpgSha256 + '.jpg';
+    files[file] = Buffer.from(src.slice('data:image/jpeg;base64,'.length), 'base64');
+    image.attr('src', file);
+  }
+  files['index.html'] = Buffer.from(article.html());
+  return zip(files);
+}
+
 /** Snapshot under the same draft lock as approval. Download never changes publication or delivery receipts. */
 export async function exportStudioManualPackage(id: string, input: unknown) {
   const b = requestSchema.parse(input);
-  return sql.begin(async tx => {
+  const confirmed = await sql.begin(async tx => {
     const publication = await lockStudioPublication(id, b.version, tx);
     if (!publication) return null;
     const covers = await storedStudioCovers(id, tx);
     if (covers.revision !== b.coverRevision || !studioDeliveryConfirmed(covers, b.version)) {
       throw new Conflict('成品确认已过期，请核对当前正文和封面后重新确认。');
     }
+    if (publication.draft.interlock) return 'site-draft' as const;
+    // A prior B014 adoption still owns the export when a subsequent handoff omits its review.
+    const [adoption] = await tx`SELECT 1 FROM audit_log l
+      JOIN interlock_artifacts a ON a.id=l.after->>'artifactId'
+      JOIN topic_bridge_322 topic ON topic.work_item_id=a.work_item_id
+      WHERE l.subject=${'studio-draft:'+id} AND l.action='studio.figure.select' AND topic.question_id='CS-GEO-041' LIMIT 1`;
+    if (adoption) return 'site-draft' as const;
     const selected = selectedStudioCover(covers);
     const files: Record<string, Buffer> = {};
     if (selected) files['cover.png'] = await readStudioCover(selected.contentHash);
@@ -75,4 +105,8 @@ export async function exportStudioManualPackage(id: string, input: unknown) {
     files['操作说明.txt'] = Buffer.from(`这份交付包对应已批准正文版本 ${b.version} 和已确认封面。\n\narticle.html 用于完整预览。content.html 为英文正文，article.md 为 Markdown。SEO 标题、描述、封面 ALT 与图注见 seo.json。封面和配图需要由运营上传。\n\n下载不会发布文章，也不会标记已经送达。${upgrade ? `\n此稿用于更新已有页面：${upgrade.target_existing_url}。请核对原网址，避免另建重复页面。原页覆盖仍须用户确认。\n` : ''}${selected ? '' : '\n本包未采用封面。\n'}${preview.issues.map(issue => '\n配图提示：' + issue.message).join('')}\n`);
     return { type: 'application/zip', extension: `v${b.version}.zip`, body: zip(files) };
   });
+  if (confirmed !== 'site-draft') return confirmed;
+  const result = await compileLocalSiteDraftPack(sql, {draftId:id, draftVersion:b.version});
+  if (!result.ok) throw new Conflict(result.verdict.failures.join(', '));
+  return {type:'application/zip', extension:`v${b.version}.zip`, body:zipLocalSiteDraftPack(result.pack)};
 }

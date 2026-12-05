@@ -1,7 +1,11 @@
 import type { FastifyInstance } from 'fastify';
 import path from 'node:path';
 import { z } from 'zod';
-import { commercialKbQuery, seoGeoBoardOptions } from '@aihot/contracts/studio-seo-geo';
+import { commercialKbQuery, interlockDraftRequest, seoGeoBoardOptions } from '@aihot/contracts/studio-seo-geo';
+import { sql } from '@aihot/backend/db';
+import { dryRunInterlockPreflight } from '@aihot/backend/interlock/release';
+import { compileLocalSiteDraftPack } from '@aihot/backend/studio/site-draft-pack';
+import { zipLocalSiteDraftPack } from '@aihot/backend/studio/studio-manual-package';
 import { createCommercialKbReader } from '@aihot/backend/studio/commercial-kb';
 import { verifyTenderNotice } from '@aihot/backend/sources/tender-probe';
 import { actorOf } from '@aihot/backend/admin/auth';
@@ -31,6 +35,26 @@ export function registerAdminStudioSeoGeo(app: FastifyInstance, readKnowledge = 
   }));
   app.post(base + '/tender-probe', adminHandler(async req => verifyTenderNotice(body(req))));
   app.get(base + '/outcomes', adminHandler(async () => listPublishedGeoOutcomes()));
+  app.post(base + '/interlock-preflight', adminHandler(async (req, reply) => {
+    const {page: _page, ...result} = await dryRunInterlockPreflight(sql, interlockDraftRequest.parse(body(req)));
+    if (result.verdict.status === 'FAIL') return reply.code(422).send({...result, ok:false, errorCode:result.verdict.failures[0], pack:null});
+    return result;
+  }));
+  app.post(base + '/local-draft-pack', adminHandler(async (req, reply) => {
+    const result = await compileLocalSiteDraftPack(sql, interlockDraftRequest.parse(body(req)));
+    return reply.code(result.ok ? 200 : 422).send(result);
+  }));
+  // Native links work without JS and recheck the current version before serving any bytes.
+  app.get(base + '/local-draft-pack/:file', adminHandler(async (req, reply) => {
+    const file = z.enum(['index.html', 'project-rfq.html', 'draft.zip']).parse(param(req, 'file'));
+    const input = interlockDraftRequest.extend({draftVersion:z.coerce.number().int().positive()}).strip().parse(req.query);
+    const result = await compileLocalSiteDraftPack(sql, input);
+    if (!result.ok) return reply.code(422).send(result);
+    if (file === 'draft.zip') return reply.header('Content-Disposition', 'attachment; filename="site-draft-v'+input.draftVersion+'.zip"')
+      .type('application/zip').send(zipLocalSiteDraftPack(result.pack));
+    return reply.header('X-Robots-Tag', 'noindex, nofollow').type('text/html; charset=utf-8')
+      .send(file === 'index.html' ? result.pack.html : result.pack.rfqDraftHtml);
+  }));
   app.post(base + '/outcomes', adminHandler(async (req, _reply, admin) => saveStudioGeoOutcome(body(req), actorOf(admin))));
   app.post(base + '/outcomes/:id/citation', adminHandler(async (req, reply, admin) => {
     const idempotencyKey = typeof req.headers['idempotency-key'] === 'string'
