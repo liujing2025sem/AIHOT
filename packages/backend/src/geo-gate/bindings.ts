@@ -34,13 +34,13 @@ export async function readBoundMediaAssets(
 export async function readTopicBridge(
   db: postgres.Sql | postgres.TransactionSql,
   workItemId: string, questionId?: string,
-): Promise<TopicBridgeBinding | undefined> {
-  const [row] = await db<TopicBridgeBinding[]>`
-    SELECT question_id, slug, owner_site, source_sqlite_sha256, bridge_mode,
+) {
+  type TopicRow = TopicBridgeBinding & {work_item_id:string|null};
+  const [row] = await db<TopicRow[]>`
+    SELECT work_item_id, question_id, slug, owner_site, source_sqlite_sha256, bridge_mode,
            topic_status, is_vms_topic, community_signal_scope
     FROM topic_bridge_322
-    WHERE work_item_id = ${workItemId}
-      ${questionId === undefined ? db`` : db`AND question_id = ${questionId}`}
+    WHERE ${questionId === undefined ? db`work_item_id = ${workItemId}` : db`question_id = ${questionId}`}
     LIMIT 1`;
   return row;
 }

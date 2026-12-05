@@ -3,12 +3,36 @@ import { evidenceIdentitySchema, VERIFICATION_STATUSES } from './d6-bridge.ts';
 
 const id = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$/);
 const hash = z.string().regex(/^[0-9a-f]{64}$/);
-const site = z.enum(['GLOBAL', 'US', 'EU']);
+export const site = z.enum(['GLOBAL', 'US', 'EU']);
 const version = z.number().int().positive();
 const text = z.string().trim().min(1);
 const faq = z.strictObject({ q: text, a: text });
 export const interlockDraftRequest = z.strictObject({ draftId: id, draftVersion: version });
 export type InterlockDraftRequest = z.infer<typeof interlockDraftRequest>;
+
+const jurisdiction = z.enum(['GLOBAL','US','EU','UK']);
+const templateSlot = z.enum(['wp_acf_article','wp_beaver_youfind']);
+export const siteRouting = {
+  GLOBAL:{canonicalHost:'www.chipshow.com', templateSlot:'wp_acf_article'},
+  US:{canonicalHost:'www.chipshowledusa.com', templateSlot:'wp_beaver_youfind'},
+  EU:{canonicalHost:'chipshow.eu', templateSlot:'wp_beaver_youfind'},
+} as const;
+const relatedLink = z.strictObject({label:text, url:z.httpUrl(), rel:z.literal('related').optional()});
+const alternate = z.strictObject({locale:text, url:z.httpUrl()});
+const localizedPage = z.strictObject({
+  site, canonicalUrl:z.httpUrl(), locale:text, questionId:id, intentKey:id, ownershipApproved:z.boolean(),
+  alternates:z.array(alternate).max(64),
+});
+export type LocalizedPage = z.infer<typeof localizedPage>;
+export const threeSitePreflightRequest = z.strictObject({drafts:z.array(z.union([
+  interlockDraftRequest.extend({site}), z.strictObject({site, missingReason:text.optional()}),
+])).max(3).refine(rows => new Set(rows.map(r => r.site)).size === rows.length, 'Duplicate target site')});
+export type ThreeSiteRequests = z.infer<typeof threeSitePreflightRequest>['drafts'];
+const routingManifest = z.strictObject({
+  siteKey:site, contentScope:site, projectJurisdiction:jurisdiction, canonicalHost:text, templateSlot,
+  robots:z.literal('noindex, nofollow'), hreflangFile:z.literal('hreflang-candidates.json'),
+  csmStatus:z.enum(['CLEAR','BLOCKED']),
+});
 
 // The registered per-figure sidecar binds rights and evidence scope to these exact pixels.
 export const reviewedFigureSchema = z.strictObject({
@@ -18,7 +42,11 @@ export const reviewedFigureSchema = z.strictObject({
 });
 export type ReviewedFigure = z.infer<typeof reviewedFigureSchema>;
 export const studioInterlockReview = z.strictObject({
-  workItemId: id, artifactId: id, draftVersion: version, questionId: id, site, canonicalUrl: z.url(),
+  workItemId: id, artifactId: id, draftVersion: version, questionId: id, site, canonicalUrl: z.httpUrl(),
+  contentScope:site.optional(), projectJurisdiction:jurisdiction.optional(),
+  engineeringBasis:text.optional(), relatedLinks:z.array(relatedLink).max(32).optional(), intentKey:id.optional(),
+  hreflangPages:z.array(localizedPage).max(64).optional(), changedPaths:z.array(text).max(128).optional(),
+  csmManagedPaths:z.array(text).max(256).optional(), touchesSharedTemplate:z.boolean().optional(),
   claimIds: z.array(id).max(256), proposedClaims: z.array(text.max(2000)).max(256),
   faqs: z.array(faq).max(32), figures: z.array(reviewedFigureSchema).max(3),
   structuredEvidenceRefs: z.array(z.strictObject({
@@ -46,21 +74,22 @@ const verdict = z.strictObject({
 });
 const localOnly = { releaseWritten: z.literal(false), externalWrites: z.literal(0) };
 export const interlockPreflightDryRunResult = z.strictObject({
-  verdict, downgradedClaims: z.array(downgraded), adoptedMedia: z.array(adopted),
+  routing:routingManifest.nullable(), verdict, downgradedClaims: z.array(downgraded), adoptedMedia: z.array(adopted),
   topicBridge: z.strictObject({ questionId:id, ownerSite:site, sourceSnapshotSha256:hash, reviewStatus:text }).nullable(), ...localOnly,
 });
 export type InterlockPreflightDryRunResult = z.infer<typeof interlockPreflightDryRunResult>;
 export const interlockPreflightFailure = interlockPreflightDryRunResult.extend({ok:z.literal(false), errorCode:text, pack:z.null()})
   .refine(result => result.verdict.status === 'FAIL' && result.errorCode === result.verdict.failures[0], 'Expected the first gate failure');
-const planned = z.strictObject({ status: z.literal('PLANNED_TICKET_05'), source: z.literal('B014 / A01'),
+const planned = z.strictObject({ status: z.literal('PLANNED_TICKET_05'), source: text,
   draftVersion: version, owner: text, footage: z.literal('NEED_FOOTAGE'), physicalSignOff: z.literal('PENDING') });
 const packIdentity = { ...interlockDraftRequest.shape, artifactId: id, contentHash: hash };
 export const localSiteDraftPack = z.strictObject({
   ...packIdentity, site, canonicalUrl: z.url(), workItemId: id, questionId: id,
-  adoptedMedia: z.array(adopted), html: text, rfqDraftHtml: text,
+  siteManifest:routingManifest.extend({canonicalUrl:z.httpUrl(), questionId:id, relatedLinks:z.array(relatedLink)}),
+  hreflangCandidates:z.array(alternate), adoptedMedia: z.array(adopted), html: text, rfqDraftHtml: text,
   fourChannelManifest: z.strictObject({ web: z.strictObject({ status: z.literal('READY_LOCAL_DRAFT'),
     file: z.literal('index.html'), draftVersion: version }), studio_configurator: planned, linkedin_sales_pdf: planned, video_16x9_9x16: planned }),
-  receipt: z.strictObject({ ...packIdentity, sourceQuestionId: id, ownerSite: site,
+  receipt: z.strictObject({ ...packIdentity, sourceQuestionId: id, ownerSite: site, siteKey:site, projectJurisdiction:jurisdiction, templateSlot,
     verdict: z.literal('PASS'), ...localOnly, deliveryMode: z.literal('manual') }),
 });
 export type LocalSiteDraftPack = z.infer<typeof localSiteDraftPack>;

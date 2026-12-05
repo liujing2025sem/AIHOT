@@ -45,14 +45,15 @@ export async function readStudioInterlockDocument(tx: Tx, request: InterlockDraf
     FROM studio_drafts d JOIN studio_tasks t ON t.id=d.task_id
     WHERE d.id=${request.draftId}`;
   if (!row) return {error:'DRAFT_MISSING'} as const;
-  const draft = draftFields.parse(row.document);
+  const parsed = draftFields.safeParse(row.document);
+  if (!parsed.success) return {error:'INVALID_DRAFT_DOCUMENT'} as const;
+  const draft = parsed.data;
   if (!draft.interlock) return {error:'INTERLOCK_REVIEW_MISSING'} as const;
   const review = draft.interlock;
   const failures: string[] = [];
   if (studioDeliveryCapabilities().mode !== 'manual') failures.push('DELIVERY_MODE');
   if (request.draftVersion !== row.version || review.draftVersion !== row.version) failures.push('DRAFT_VERSION');
   if (row.targetUrl && row.targetUrl !== review.canonicalUrl) failures.push('DRAFT_SITE_URL');
-  if (review.questionId !== 'CS-GEO-041' || review.site !== 'GLOBAL') failures.push('DRAFT_TOPIC_SCOPE');
   return {draft, review, failures, request, doc:studioReleaseDocument(request.draftId, draft, review)} as const;
 }
 export type StudioInterlockDocument = Extract<Awaited<ReturnType<typeof readStudioInterlockDocument>>, { doc: CandidateDocument }>;

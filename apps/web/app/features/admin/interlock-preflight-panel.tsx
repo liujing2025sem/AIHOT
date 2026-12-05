@@ -37,6 +37,11 @@ export function InterlockPreflightPanel({draft, command}: Props) {
     </div>
     {check && <div aria-live="polite" className="grid min-w-0 gap-2 text-sm">
       <p><strong>{check.verdict.status}</strong> {check.verdict.failures.join(' · ')} · 正式放行 0 · 外写 {check.externalWrites}</p>
+      {check.routing && <div className="min-w-0 space-y-1 break-words">
+        <p><strong className="rounded border px-1.5">{check.routing.siteKey}</strong> {check.routing.canonicalHost}</p>
+        <p>模板槽 <code>{check.routing.templateSlot}</code> · 内容适用 {check.routing.contentScope} · 项目法域 {check.routing.projectJurisdiction}</p>
+        <p>草稿 noindex · hreflang 仅写入清单 · CSM 4edaa026 {check.routing.csmStatus === 'CLEAR' ? '通过' : '已拦截'}</p>
+      </div>}
       {check.topicBridge && <details className="break-all"><summary>{check.topicBridge.questionId} · {check.topicBridge.ownerSite} · PG {check.topicBridge.reviewStatus}</summary>
         <p>322 题源快照 SHA-256 · {check.topicBridge.sourceSnapshotSha256}</p></details>}
       {check.downgradedClaims.map(c => <p key={c.originalText}><strong>{c.evidenceLevel} / {c.status}</strong> · {c.originalText}<br/>{c.reason}</p>)}

@@ -1,9 +1,9 @@
 import type { FastifyInstance } from 'fastify';
 import path from 'node:path';
 import { z } from 'zod';
-import { commercialKbQuery, interlockDraftRequest, seoGeoBoardOptions } from '@aihot/contracts/studio-seo-geo';
+import { commercialKbQuery, interlockDraftRequest, threeSitePreflightRequest, seoGeoBoardOptions } from '@aihot/contracts/studio-seo-geo';
 import { sql } from '@aihot/backend/db';
-import { dryRunInterlockPreflight } from '@aihot/backend/interlock/release';
+import { dryRunInterlockPreflight, dryRunThreeSitePreflight } from '@aihot/backend/interlock/release';
 import { compileLocalSiteDraftPack } from '@aihot/backend/studio/site-draft-pack';
 import { zipLocalSiteDraftPack } from '@aihot/backend/studio/studio-manual-package';
 import { createCommercialKbReader } from '@aihot/backend/studio/commercial-kb';
@@ -40,6 +40,8 @@ export function registerAdminStudioSeoGeo(app: FastifyInstance, readKnowledge = 
     if (result.verdict.status === 'FAIL') return reply.code(422).send({...result, ok:false, errorCode:result.verdict.failures[0], pack:null});
     return result;
   }));
+  app.post(base + '/three-site-preflight', adminHandler(async req =>
+    dryRunThreeSitePreflight(sql, threeSitePreflightRequest.parse(body(req)).drafts)));
   app.post(base + '/local-draft-pack', adminHandler(async (req, reply) => {
     const result = await compileLocalSiteDraftPack(sql, interlockDraftRequest.parse(body(req)));
     return reply.code(result.ok ? 200 : 422).send(result);

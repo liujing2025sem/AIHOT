@@ -202,7 +202,7 @@ test('B014 · isolated GSC signal to adopted GLOBAL draft, local RFQ and indepen
   assert.ok(built.ok);
   const {pack} = built;
   assert.deepEqual(built.downgradedClaims, preflight.downgradedClaims);
-  assert.deepEqual(pack.receipt, {sourceQuestionId:'CS-GEO-041',ownerSite:'GLOBAL',...input,artifactId:doc.artifactId,
+  assert.deepEqual(pack.receipt, {siteKey:'GLOBAL',templateSlot:'wp_acf_article',projectJurisdiction:'GLOBAL',sourceQuestionId:'CS-GEO-041',ownerSite:'GLOBAL',...input,artifactId:doc.artifactId,
     contentHash,verdict:'PASS',releaseWritten:false,externalWrites:0,deliveryMode:'manual'});
   assert.equal(pack.workItemId, review.workItemId);
   assert.deepEqual(Object.values(pack.fourChannelManifest).map(c => c.status), ['READY_LOCAL_DRAFT',...Array(3).fill('PLANNED_TICKET_05')]);
@@ -234,7 +234,7 @@ test('B014 · isolated GSC signal to adopted GLOBAL draft, local RFQ and indepen
   assert.equal(replay.body, pack.rfqDraftHtml);
   const form = $('#project-rfq form').has('input[name=drawing][value=available]'), values = new URLSearchParams();
   form.find('input[type=hidden]').each((_, element) => { values.set($(element).attr('name')!, $(element).val()!.toString()); });
-  assert.deepEqual(Object.fromEntries(values), {site:'GLOBAL',questionId:'CS-GEO-041',draftId:row.id,draftVersion:'2',artifactId:doc.artifactId,drawing:'available'});
+  assert.deepEqual(Object.fromEntries(values), {site:'GLOBAL',siteKey:'GLOBAL',projectJurisdiction:'GLOBAL',questionId:'CS-GEO-041',draftId:row.id,draftVersion:'2',artifactId:doc.artifactId,drawing:'available'});
   const button = form.find('button[value=receiving-card]');
   const submit = new URL(button.attr('formaction')!,base);
   values.set('component','receiving-card');

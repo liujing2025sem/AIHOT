@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type postgres from 'postgres';
-import type { InterlockDraftRequest, InterlockPreflightDryRunResult } from '@aihot/contracts/studio-interlock';
+import { site, type ThreeSiteRequests, type InterlockDraftRequest, type InterlockPreflightDryRunResult } from '@aihot/contracts/studio-interlock';
 import { readBoundClaims, readBoundMediaAssets, readTopicBridge } from '../geo-gate/bindings.ts';
 import { artifactHash, evaluateRelease, type ReleaseCandidate } from '../geo-gate/index.ts';
 import { publicBody } from '../geo-gate/schema.ts';
@@ -60,7 +60,7 @@ export async function releaseReviewedArtifact(db:postgres.Sql, workItemId:string
   });
 }
 
-type PublicDraft = Pick<ReturnType<typeof projectSiteCopy>, 'articleHtml'|'faqs'|'graph'|'figures'> & {
+type PublicDraft = Pick<ReturnType<typeof projectSiteCopy>, 'articleHtml'|'faqs'|'graph'|'figures'|'routing'|'candidates'> & {
   studio: StudioInterlockDocument; contentHash: string;
 };
 type Snapshot = InterlockPreflightDryRunResult & {page: PublicDraft | null};
@@ -68,38 +68,57 @@ export function dryRunInterlockPreflight(db: postgres.Sql, workItemId: string, d
 export function dryRunInterlockPreflight(db: postgres.Sql, draft: InterlockDraftRequest): Promise<Snapshot>;
 export async function dryRunInterlockPreflight(db: postgres.Sql, source: string | InterlockDraftRequest,
   suppliedDoc?: CandidateDocument, config: GateConfig = wave12InterlockPreset): Promise<Snapshot> {
+  return db.begin('isolation level repeatable read read only', tx => readPreflight(tx, source, suppliedDoc, config));
+}
+
+async function readPreflight(tx:postgres.TransactionSql, source:string | InterlockDraftRequest, suppliedDoc?:CandidateDocument,
+  config:GateConfig = wave12InterlockPreset, targetSite?:StudioInterlockDocument['review']['site']):Promise<Snapshot> {
   const policy = {...config, requireMediaLineage:true};
-  return db.begin('isolation level repeatable read read only', async (tx): Promise<Snapshot> => {
-    const loaded = typeof source === 'string' ? undefined : await readStudioInterlockDocument(tx, source);
-    if (loaded && !loaded.doc) return {
-      verdict:{status:'FAIL', failures:[loaded.error], site:null, artifactId:null, contentHash:null, seoScore:null, conversion:null},
-      downgradedClaims:[], adoptedMedia:[], topicBridge:null, page:null, releaseWritten:false, externalWrites:0,
-    };
-    const studio = loaded?.doc ? loaded : undefined;
-    const doc = studio?.doc ?? suppliedDoc;
-    if (!doc) throw Error('A reviewed release document is required');
-    const workItemId = typeof source === 'string' ? source : studio!.review.workItemId;
-    const item = await readItem(tx, workItemId, doc.artifactId, false);
-    const bound = await readBindings(tx, workItemId, doc, studio?.review.questionId);
-    const failures = [...(studio?.failures ?? [])];
-    if (!item) failures.push('ARTIFACT_MISSING');
-    else if (item.state === 'BLOCKED' || item.state === 'DERAILED') failures.push('WORK_ITEM_'+item.state);
-    if (!bound.topicBridge) failures.push('TOPIC_BRIDGE_MISSING');
-    const adopted = studio ? await readAdoptedFigures(tx, studio, bound.mediaAssets) : undefined;
-    if (adopted) failures.push(...adopted.failures);
-    const copy = studio && adopted ? projectSiteCopy(doc, studio.review, adopted.figures, bound.claims, policy) : undefined;
-    const candidate = copy?.candidate ?? doc;
-    const gate = evaluateBoundArtifact(candidate, {...bound, claims:copy?.claims ?? bound.claims}, policy);
-    failures.push(...gate.failures, ...(copy?.failures ?? []));
-    if (item && !matchesArtifact(item, candidate)) failures.push('ARTIFACT_VERSION');
-    const verdict = {...gate, status:failures.length ? 'FAIL' as const : 'PASS' as const, failures:[...new Set(failures)]};
-    const downgradedClaims = copy?.downgradedClaims ?? downgradeUnverifiedPhysicalClaims(
-      [doc.titleEn, doc.metaDescriptionEn, ...publicBody(doc.markdown).split(/\n+|(?<=[.!?])\s+/),
-        ...bound.claims.map(c => c.text), ...(doc.proposedClaims ?? [])], bound.claims, doc.site, policy);
-    const topic = bound.topicBridge;
-    return {verdict, downgradedClaims, adoptedMedia:adopted?.figures.map(f => f.media) ?? [],
-      topicBridge:topic ? {questionId:topic.question_id, ownerSite:topic.owner_site, sourceSnapshotSha256:topic.source_sqlite_sha256, reviewStatus:topic.topic_status} : null,
-      page:verdict.status === 'PASS' && studio && copy ? {studio, contentHash:gate.contentHash, articleHtml:copy.articleHtml, graph:copy.graph, faqs:copy.faqs, figures:copy.figures} : null,
-      releaseWritten:false, externalWrites:0};
+  const loaded = typeof source === 'string' ? undefined : await readStudioInterlockDocument(tx, source);
+  if (loaded && !loaded.doc) return {
+    verdict:{status:'FAIL', failures:[loaded.error], site:null, artifactId:null, contentHash:null, seoScore:null, conversion:null},
+    downgradedClaims:[], adoptedMedia:[], topicBridge:null, routing:null, page:null, releaseWritten:false, externalWrites:0,
+  };
+  const studio = loaded?.doc ? loaded : undefined;
+  const doc = studio?.doc ?? suppliedDoc;
+  if (!doc) throw Error('A reviewed release document is required');
+  const workItemId = typeof source === 'string' ? source : studio!.review.workItemId;
+  const item = await readItem(tx, workItemId, doc.artifactId, false);
+  const bound = await readBindings(tx, workItemId, doc, studio?.review.questionId);
+  const failures = [...(studio?.failures ?? [])];
+  if (!item) failures.push('ARTIFACT_MISSING');
+  else if (item.state === 'BLOCKED' || item.state === 'DERAILED') failures.push('WORK_ITEM_'+item.state);
+  if (!bound.topicBridge || bound.topicBridge.work_item_id !== workItemId) failures.push('TOPIC_BRIDGE_MISSING');
+  if (studio && bound.topicBridge && (bound.topicBridge.question_id !== studio.review.questionId || bound.topicBridge.owner_site !== studio.review.site))
+    failures.unshift('TOPIC_BRIDGE_SITE');
+  if (targetSite && targetSite !== doc.site) failures.push('TOPIC_BRIDGE_SITE', 'SITE_OWNERSHIP_CONFLICT');
+  const adopted = studio ? await readAdoptedFigures(tx, studio, bound.mediaAssets) : undefined;
+  if (adopted) failures.push(...adopted.failures);
+  const copy = studio && adopted ? projectSiteCopy(doc, studio.review, adopted.figures, bound.claims, policy, bound.topicBridge?.is_vms_topic) : undefined;
+  const candidate = copy?.candidate ?? doc;
+  const gate = evaluateBoundArtifact(candidate, {...bound, claims:copy?.claims ?? bound.claims}, policy);
+  failures.push(...gate.failures, ...(copy?.failures ?? []));
+  if (item && !matchesArtifact(item, candidate)) failures.push('ARTIFACT_VERSION');
+  const verdict = {...gate, status:failures.length ? 'FAIL' as const : 'PASS' as const, failures:[...new Set(failures)]};
+  const downgradedClaims = copy?.downgradedClaims ?? downgradeUnverifiedPhysicalClaims(
+    [doc.titleEn, doc.metaDescriptionEn, ...publicBody(doc.markdown).split(/\n+|(?<=[.!?])\s+/),
+      ...bound.claims.map(c => c.text), ...(doc.proposedClaims ?? [])], bound.claims, doc.site, policy);
+  const topic = bound.topicBridge;
+  return {verdict, routing:copy?.routing ?? null, downgradedClaims, adoptedMedia:adopted?.figures.map(f => f.media) ?? [],
+    topicBridge:topic ? {questionId:topic.question_id, ownerSite:topic.owner_site, sourceSnapshotSha256:topic.source_sqlite_sha256, reviewStatus:topic.topic_status} : null,
+    page:verdict.status === 'PASS' && studio && copy ? {studio, routing:copy.routing, candidates:copy.candidates, contentHash:gate.contentHash, articleHtml:copy.articleHtml, graph:copy.graph, faqs:copy.faqs, figures:copy.figures} : null,
+    releaseWritten:false, externalWrites:0};
+}
+
+export function dryRunThreeSitePreflight(db:postgres.Sql, requests:ThreeSiteRequests) {
+  return db.begin('isolation level repeatable read read only', async tx => {
+    const sites = await Promise.all(site.options.map(async target => {
+      const request = requests.find(r => r.site === target);
+      if (!request || !('draftId' in request)) return {site:target, status:'MISSING_TOPIC' as const,
+        reason:request?.missingReason ?? 'No buyer question assigned to '+target};
+      const {page:_page, ...result} = await readPreflight(tx, request, undefined, wave12InterlockPreset, target);
+      return {site:target, status:result.verdict.status, ...result};
+    }));
+    return {sites, externalWrites:0, releaseWritten:false} as const;
   });
 }

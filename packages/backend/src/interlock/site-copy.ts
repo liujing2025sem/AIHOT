@@ -2,13 +2,14 @@ import { load } from 'cheerio';
 import sanitizeHtml from 'sanitize-html';
 import type { DowngradedClaim } from '@aihot/contracts/studio-interlock';
 import { artifactHash, type BoundClaim } from '../geo-gate/index.ts';
-import { hygieneFailures } from '../geo-gate/hygiene.ts';
+import { hasMarketBasis, hygieneFailures } from '../geo-gate/hygiene.ts';
 import { publicBody, schemaFailures, visibleFaqs } from '../geo-gate/schema.ts';
 import type { GateConfig } from '../kb-ingest/policy.ts';
 import { articleGraph, type AdoptedFigure, type CandidateDocument } from '../studio/studio-interlock-document.ts';
 import type { StudioInterlockReview } from '@aihot/contracts/studio-interlock';
 import { stableJson } from '../lib/ids.ts';
 import { renderReviewedBody } from '../studio/studio-reviewed-html.ts';
+import { checkSiteRouting } from './three-site-routing.ts';
 import { downgradeUnverifiedPhysicalClaims } from './physical-claims.ts';
 
 const faqHeading = /^## Frequently Asked Questions[^\n]*$/m;
@@ -16,7 +17,7 @@ const hedging = /for reference only|subject to actual|disclaimer|仅供参考|�
 const warehouse = /\b(?:warehouses?|the Netherlands|NL|US|U\.S\.)\b.{0,75}\b(?:in[ -]stock|stocks|stocked|ready to ship|ships? immediately|spot stock|available (?:now|immediately))\b|\b(?:in[ -]stock|stocked|ready to ship|ships? immediately|available now)\b.{0,75}\b(?:warehouses?|the Netherlands|NL|US)\b/i;
 
 /** Screen the actual title, paragraphs, FAQ and adopted caption independently of the proposed inventory. */
-export function projectSiteCopy(doc: CandidateDocument, review: StudioInterlockReview, figures: AdoptedFigure[], claims: BoundClaim[], config: GateConfig) {
+export function projectSiteCopy(doc: CandidateDocument, review: StudioInterlockReview, figures: AdoptedFigure[], claims: BoundClaim[], config: GateConfig, isVmsTopic = false) {
   const held = new Map<string, DowngradedClaim>();
   function eligible(text: string) {
     const [pending] = downgradeUnverifiedPhysicalClaims([text], claims, doc.site, config);
@@ -61,14 +62,24 @@ export function projectSiteCopy(doc: CandidateDocument, review: StudioInterlockR
   if (!lead.is('p') || wordCount < 45 || wordCount > 60) failures.push('DIRECT_ANSWER');
   lead.attr('id', 'direct-answer');
   const surface = [doc.titleEn, doc.metaDescriptionEn, articleDom.root().text(), ...faqs.flatMap(f => [f.q,f.a]),
-    ...publicFigures.flatMap(f => [f.alt,f.caption])].join('\n');
+    ...publicFigures.flatMap(f => [f.alt,f.caption]), ...(review.relatedLinks ?? []).map(l => l.label)].join('\n');
   if (publicClaims.some(claim => !surface.includes(claim.text))) failures.push('CLAIM_TEXT');
   if (hedging.test(surface)) failures.push('COMMERCIAL_DISCLAIMER');
   if (warehouse.test(surface)) failures.push('WAREHOUSE_STOCK');
-  failures.push(...hygieneFailures(surface, doc.site));
-  const canonical = new URL(doc.url);
-  if (canonical.protocol !== 'https:' || canonical.search || canonical.hash || canonical.port
-    || doc.site === 'GLOBAL' && /^\/[a-z]{2}(?:-[a-z]{2,8})*(?:\/|$)/i.test(canonical.pathname)) failures.push('CANONICAL_PATH');
-  return {candidate:{...publicDoc, inventory}, claims:publicClaims, failures, downgradedClaims:[...held.values()],
+  failures.push(...hygieneFailures(surface, doc.site, {isVmsTopic}));
+  if (hasMarketBasis(surface)) failures.push('ENGINEERING_BASIS_PLACEMENT');
+  const basis = review.engineeringBasis ?? '';
+  failures.push(...hygieneFailures(basis, doc.site, {isVmsTopic, ukProjectBasis:review.projectJurisdiction === 'UK'}));
+  const project = review.projectJurisdiction;
+  if ((project === 'US' || project === 'EU') && project !== doc.site)
+    failures.push(...hygieneFailures(basis, project, {isVmsTopic}));
+  if (warehouse.test(basis) || hedging.test(basis)) failures.push('ENGINEERING_BASIS');
+  if (review.contentScope === 'GLOBAL' && doc.site !== 'GLOBAL')
+    failures.push(...hygieneFailures(surface+'\n'+basis, 'GLOBAL', {isVmsTopic}));
+  const articleLinks = articleDom('a[href]').toArray().map(a => articleDom(a).attr('href')!);
+  const visibleUrls = (surface+'\n'+basis).match(/https?:\/\/[^\s<>"'()\]]+/gi) ?? [];
+  const routes = checkSiteRouting(review, [...articleLinks,...visibleUrls]);
+  failures.push(...routes.failures);
+  return {routing:routes.routing, candidates:routes.candidates, candidate:{...publicDoc, inventory}, claims:publicClaims, failures, downgradedClaims:[...held.values()],
     articleHtml:articleDom.html(), faqs, graph, figures:publicFigures};
 }

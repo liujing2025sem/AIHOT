@@ -44,6 +44,8 @@ export function zipLocalSiteDraftPack(pack: LocalSiteDraftPack) {
     'project-rfq.html': Buffer.from(pack.rfqDraftHtml),
     'media-lineage.json': Buffer.from(JSON.stringify(pack.adoptedMedia, null, 2)),
     'four-channel-manifest.json': Buffer.from(JSON.stringify(pack.fourChannelManifest, null, 2)),
+    'site-manifest.json': Buffer.from(JSON.stringify(pack.siteManifest, null, 2)),
+    'hreflang-candidates.json': Buffer.from(JSON.stringify(pack.hreflangCandidates, null, 2)),
     'receipt.json': Buffer.from(JSON.stringify(pack.receipt, null, 2)),
   };
   for (const figure of pack.adoptedMedia) {
@@ -69,11 +71,11 @@ export async function exportStudioManualPackage(id: string, input: unknown) {
       throw new Conflict('成品确认已过期，请核对当前正文和封面后重新确认。');
     }
     if (publication.draft.interlock) return 'site-draft' as const;
-    // A prior B014 adoption still owns the export when a subsequent handoff omits its review.
+    // A prior interlock adoption still owns the export when a subsequent handoff omits its review.
     const [adoption] = await tx`SELECT 1 FROM audit_log l
       JOIN interlock_artifacts a ON a.id=l.after->>'artifactId'
       JOIN topic_bridge_322 topic ON topic.work_item_id=a.work_item_id
-      WHERE l.subject=${'studio-draft:'+id} AND l.action='studio.figure.select' AND topic.question_id='CS-GEO-041' LIMIT 1`;
+      WHERE l.subject=${'studio-draft:'+id} AND l.action='studio.figure.select' LIMIT 1`;
     if (adoption) return 'site-draft' as const;
     const selected = selectedStudioCover(covers);
     const files: Record<string, Buffer> = {};
