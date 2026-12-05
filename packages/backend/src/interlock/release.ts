@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type postgres from 'postgres';
 import { site, type ThreeSiteRequests, type InterlockDraftRequest, type InterlockPreflightDryRunResult } from '@aihot/contracts/studio-interlock';
 import { readBoundClaims, readBoundMediaAssets, readTopicBridge } from '../geo-gate/bindings.ts';
-import { artifactHash, evaluateRelease, type ReleaseCandidate } from '../geo-gate/index.ts';
+import { artifactHash, evaluateRelease, type BoundClaim, type ReleaseCandidate } from '../geo-gate/index.ts';
 import { publicBody } from '../geo-gate/schema.ts';
 import { strictPolicy, wave12InterlockPreset, type GateConfig } from '../kb-ingest/policy.ts';
 import { readAdoptedFigures, readStudioInterlockDocument, type CandidateDocument, type StudioInterlockDocument } from '../studio/studio-interlock-document.ts';
@@ -61,7 +61,7 @@ export async function releaseReviewedArtifact(db:postgres.Sql, workItemId:string
 }
 
 type PublicDraft = Pick<ReturnType<typeof projectSiteCopy>, 'articleHtml'|'faqs'|'graph'|'figures'|'routing'|'candidates'> & {
-  studio: StudioInterlockDocument; contentHash: string;
+  studio: StudioInterlockDocument; contentHash: string; claims: BoundClaim[];
 };
 type Snapshot = InterlockPreflightDryRunResult & {page: PublicDraft | null};
 export function dryRunInterlockPreflight(db: postgres.Sql, workItemId: string, doc: CandidateDocument, config?: GateConfig): Promise<Snapshot>;
@@ -106,7 +106,7 @@ async function readPreflight(tx:postgres.TransactionSql, source:string | Interlo
   const topic = bound.topicBridge;
   return {verdict, routing:copy?.routing ?? null, downgradedClaims, adoptedMedia:adopted?.figures.map(f => f.media) ?? [],
     topicBridge:topic ? {questionId:topic.question_id, ownerSite:topic.owner_site, sourceSnapshotSha256:topic.source_sqlite_sha256, reviewStatus:topic.topic_status} : null,
-    page:verdict.status === 'PASS' && studio && copy ? {studio, routing:copy.routing, candidates:copy.candidates, contentHash:gate.contentHash, articleHtml:copy.articleHtml, graph:copy.graph, faqs:copy.faqs, figures:copy.figures} : null,
+    page:verdict.status === 'PASS' && studio && copy ? {studio, claims:copy.claims, routing:copy.routing, candidates:copy.candidates, contentHash:gate.contentHash, articleHtml:copy.articleHtml, graph:copy.graph, faqs:copy.faqs, figures:copy.figures} : null,
     releaseWritten:false, externalWrites:0};
 }
 

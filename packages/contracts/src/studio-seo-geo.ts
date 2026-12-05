@@ -315,3 +315,4 @@ export type CommercialKbResult = { state: 'missing' | 'invalid' } | {
   counts: Record<KnowledgeEvidence['kind'], { total: number; verified: number; archiveOnly: number; unavailable: number }>;
   total: number; rows: KnowledgeEvidence[]; cards: KnowledgeCardSummary[]; card: KnowledgeCard | null;
 };
+export * from './studio-4k-configurator.ts';

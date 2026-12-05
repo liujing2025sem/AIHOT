@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { load } from 'cheerio';
 import type { LocalSiteDraftPack } from '@aihot/contracts/studio-interlock';
 import { compileLocalSiteDraftPack } from './site-draft-pack.ts';
+import { compileCmax4kPack } from './cmax-4k-draft-pack.ts';
 import { sql } from '../db.ts';
 import { Conflict } from '../audit.ts';
 import { lockStudioPublication } from './studio.ts';
@@ -70,6 +71,7 @@ export async function exportStudioManualPackage(id: string, input: unknown) {
     if (covers.revision !== b.coverRevision || !studioDeliveryConfirmed(covers, b.version)) {
       throw new Conflict('成品确认已过期，请核对当前正文和封面后重新确认。');
     }
+    if (publication.draft.interlock?.questionId === 'CS-GEO-072') return 'cmax-4k' as const;
     if (publication.draft.interlock) return 'site-draft' as const;
     // A prior interlock adoption still owns the export when a subsequent handoff omits its review.
     const [adoption] = await tx`SELECT 1 FROM audit_log l
@@ -107,6 +109,11 @@ export async function exportStudioManualPackage(id: string, input: unknown) {
     files['操作说明.txt'] = Buffer.from(`这份交付包对应已批准正文版本 ${b.version} 和已确认封面。\n\narticle.html 用于完整预览。content.html 为英文正文，article.md 为 Markdown。SEO 标题、描述、封面 ALT 与图注见 seo.json。封面和配图需要由运营上传。\n\n下载不会发布文章，也不会标记已经送达。${upgrade ? `\n此稿用于更新已有页面：${upgrade.target_existing_url}。请核对原网址，避免另建重复页面。原页覆盖仍须用户确认。\n` : ''}${selected ? '' : '\n本包未采用封面。\n'}${preview.issues.map(issue => '\n配图提示：' + issue.message).join('')}\n`);
     return { type: 'application/zip', extension: `v${b.version}.zip`, body: zip(files) };
   });
+  if (confirmed === 'cmax-4k') {
+    const result = await compileCmax4kPack(sql,{draftId:id,draftVersion:b.version});
+    if (!result.ok) throw new Conflict(result.errorCode);
+    return {type:'application/zip', extension:`v${b.version}.zip`, body:zip(result.pack.files)};
+  }
   if (confirmed !== 'site-draft') return confirmed;
   const result = await compileLocalSiteDraftPack(sql, {draftId:id, draftVersion:b.version});
   if (!result.ok) throw new Conflict(result.verdict.failures.join(', '));

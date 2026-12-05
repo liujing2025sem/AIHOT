@@ -32,8 +32,9 @@ export function guideUrl(site:Site) {
 export const frozenSnapshotSha256 = '333177a88c80464e9a4cca54b5f6c4fed5fef726cd853744b247f725ab8f5caf';
 
 // Generated educational diagrams and records are local fixtures. No factory measurements or translations are implied.
-export async function exampleDraft(site:Site, hreflangPages?:LocalizedPage[]) {
-  const spec = examples[site], url = guideUrl(site), questionId = spec.questionId;
+export async function exampleDraft(site:Site, hreflangPages?:LocalizedPage[], overrides?:Partial<Record<'questionId'|'slug'|'answer'|'title'|'description'|'lead'|'question',string>> & {additionalClaims?:string[]}) {
+  const spec = {...examples[site],...overrides}, questionId = spec.questionId;
+  const url = 'https://'+siteRouting[site].canonicalHost+'/guides/'+spec.slug+'/';
   const input = {draftId:'draft-'+questionId, draftVersion:2};
   const recordId = 'record-'+questionId, claimId = 'claim-'+questionId;
   const labels = spec.labels.map((label,i) => `<g transform="translate(${18+i*180},25)"><rect width="150" height="64" rx="4" fill="#e2eeee" stroke="#34716f"/><text x="75" y="38" fill="#173c40" text-anchor="middle" font-size="19" font-family="Arial">${label}</text></g>`).join('');
@@ -48,7 +49,7 @@ export async function exampleDraft(site:Site, hreflangPages?:LocalizedPage[]) {
     '## Frequently Asked Questions', '**1. '+faq.q+'**\n\n'+faq.a].join('\n\n');
   const review:StudioInterlockReview = {site, questionId, contentScope:site, projectJurisdiction:site, canonicalUrl:url,
     workItemId:'work-'+questionId, artifactId:'artifact-'+questionId, draftVersion:2, faqs:[faq], figures:[figure],
-    claimIds:[claimId], proposedClaims:[spec.answer], engineeringBasis:spec.basis, intentKey:spec.slug, hreflangPages,
+    claimIds:[claimId], proposedClaims:[spec.answer,...(overrides?.additionalClaims ?? [])], engineeringBasis:spec.basis, intentKey:spec.slug, hreflangPages,
     relatedLinks:(['GLOBAL','US','EU'] as const).filter(peer => peer !== site).map(peer => ({label:examples[peer].title, url:guideUrl(peer)})),
     kbHealth:'PASS', readability:{bodyHash:sha256(body), exitCode:0, candidates:0, bareLists:0},
     llms:{GLOBAL:'Cabinet access guide',US:'Cable label guide',EU:'Cabinet traceability guide'},

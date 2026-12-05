@@ -6,6 +6,8 @@ import { recordGscPageClickObservation, recordQualifiedInquiryConfirmation } fro
 import { sql } from '@aihot/backend/db';
 import { dryRunInterlockPreflight, dryRunThreeSitePreflight } from '@aihot/backend/interlock/release';
 import { compileLocalSiteDraftPack } from '@aihot/backend/studio/site-draft-pack';
+import { compileCmax4kPack } from '@aihot/backend/studio/cmax-4k-draft-pack';
+import { replayCmaxInquiry } from '@aihot/contracts/studio-4k-configurator';
 import { zipLocalSiteDraftPack } from '@aihot/backend/studio/studio-manual-package';
 import { createCommercialKbReader } from '@aihot/backend/studio/commercial-kb';
 import { verifyTenderNotice } from '@aihot/backend/sources/tender-probe';
@@ -23,6 +25,17 @@ import { body, orNotFound, param } from './admin.ts';
 
 export function registerAdminStudioSeoGeo(app: FastifyInstance, readKnowledge = createCommercialKbReader(path.join(REPO_ROOT, '.data', 'commercial-kb'))) {
   const base = '/api/admin/studio/seo-geo';
+  app.post(base + '/cmax-4k-pack', adminHandler(async (req,reply) => {
+    const result = await compileCmax4kPack(sql,interlockDraftRequest.parse(body(req)));
+    if (!result.ok) return reply.code(422).send(result);
+    const {files,receipt,manifest} = result.pack;
+    return {...result,pack:{receipt,manifest,files:Object.keys(files)}};
+  }));
+  app.post(base + '/cmax-4k-inquiry', adminHandler(async (req,reply) => {
+    const request = z.strictObject({intent:z.string().max(1800),action:z.enum(['inquiry','submittal']).optional()}).parse(body(req));
+    const result = replayCmaxInquiry(request.intent,request.action);
+    return reply.code(result.ok ? 200 : 422).send({...result,externalWrites:0,releaseWritten:false});
+  }));
   app.get(base, adminHandler(async req => getSeoGeoCommandBoard(seoGeoBoardOptions.parse(req.query))));
   app.get(base + '/commercial-kb', adminHandler(async req => readKnowledge(commercialKbQuery.parse(req.query))));
   app.post(base + '/commercial-kb/bind', adminHandler(async (req, reply, admin) => {

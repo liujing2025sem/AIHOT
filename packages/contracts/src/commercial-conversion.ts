@@ -225,7 +225,9 @@ function hasPositivePattern(clauses: readonly string[], pattern: RegExp, predica
 
 function seriesPattern(series: ChipshowWarehouseStockSeries): RegExp {
   const escaped = series.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
-  return new RegExp(`(?<![a-z0-9])${escaped}(?![a-z0-9])`, 'gi');
+  // C-MAX-A is a separate indoor catalog series with no warehouse stock evidence.
+  const suffix = series === 'C-Max' ? '(?!-A\\b)' : '';
+  return new RegExp(`(?<![a-z0-9])${escaped}${suffix}(?![a-z0-9])`, 'gi');
 }
 
 export function detectStockSeries(text: string, linkedSeries: readonly string[] = []): ChipshowWarehouseStockSeries[] {
