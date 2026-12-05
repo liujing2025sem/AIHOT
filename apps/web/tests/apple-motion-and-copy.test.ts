@@ -201,6 +201,7 @@ function buildSeoGeoBoardFixture(): SeoGeoBoardResponse {
     cadConversionCalloutEn: buildCadConversionCalloutEn({ titleEn: draft.titleEn }),
     d6ComplianceSummary: readiness.d6ComplianceSummary,
     outcomesPanel: {
+      origin:"isolated_fixture",window:{windowStart:"2026-11-01",windowEnd:"2026-11-30"},
       summary: {
         registeredCount: 1,
         versionDriftCount: 1,
@@ -211,7 +212,9 @@ function buildSeoGeoBoardFixture(): SeoGeoBoardResponse {
         qualifiedInquiriesTotal: 4,
       },
       outcomes: [{
-        id: "out-oregon-1",
+        id: "out-oregon-1", origin:"isolated_fixture",publicationState:"unverified_registration",
+        googleOrganicClicks:null, clickObservation:null,versionAttribution:"single_version",
+        confirmationIds:["crm-oregon"],inquiryCoverage:"covered",
         draftId: draft.draftId,
         draftVersion: 2,
         publishedUrl: "https://www.chipshow.com/guides/outdoor-led-billboard-load/",
@@ -222,7 +225,7 @@ function buildSeoGeoBoardFixture(): SeoGeoBoardResponse {
         targetGeoTopicId: "CS-GEO-041",
         linkedSeries: ["C-Lite"],
         citations: [{
-          id: "cit-1",
+          id: "cit-1",sampleCount:1,
           platform: "perplexity",
           query: "6x3m outdoor LED billboard wind load checklist",
           status: "cited",
@@ -581,7 +584,7 @@ test("/admin/sources 92-site catalog tabs, busy button width lock, max-3 Toaster
 
   for (const [label, expectedText] of [
     ["上线前把关", "基于 CRM 历史结构的转化内容建议与项目投标材料核对"],
-    ["发布后回流", "已登记官网文章"],
+    ["发布后回流", "AI 搜索引用（4 平台）"],
     ["导入数据与费用复盘", "全站费用与孤儿回执台账"],
     ["今天写什么", "GSC 实测冲刺词"],
   ] as const) {
@@ -596,7 +599,7 @@ test("/admin/sources 92-site catalog tabs, busy button width lock, max-3 Toaster
   const outcomesNav = page.getByRole("navigation", { name: "SEO 与 GEO 视图" }).getByRole("link", { name: "发布后回流" });
   await outcomesNav.click();
   await expect(outcomesNav).toHaveAttribute("aria-current", "page");
-  await expect(page.getByText("已登记官网文章")).toBeVisible();
+  await expect(page.getByText("AI 搜索引用（4 平台）")).toBeVisible();
   const statTabular = await page.locator(".studio-view-enter .num").first().evaluate((el) => getComputedStyle(el).fontVariantNumeric);
   assert.match(statTabular, /tabular-nums/);
   await expect(page.getByText("已含 CAD 转化入口")).toBeVisible();

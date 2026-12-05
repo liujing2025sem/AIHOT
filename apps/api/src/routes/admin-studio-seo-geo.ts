@@ -1,7 +1,8 @@
 import type { FastifyInstance } from 'fastify';
 import path from 'node:path';
 import { z } from 'zod';
-import { commercialKbQuery, interlockDraftRequest, threeSitePreflightRequest, seoGeoBoardOptions } from '@aihot/contracts/studio-seo-geo';
+import { geoOutcomesFilter, commercialKbQuery, interlockDraftRequest, threeSitePreflightRequest, seoGeoBoardOptions } from '@aihot/contracts/studio-seo-geo';
+import { recordGscPageClickObservation, recordQualifiedInquiryConfirmation } from '@aihot/backend/studio/studio-geo-outcomes';
 import { sql } from '@aihot/backend/db';
 import { dryRunInterlockPreflight, dryRunThreeSitePreflight } from '@aihot/backend/interlock/release';
 import { compileLocalSiteDraftPack } from '@aihot/backend/studio/site-draft-pack';
@@ -16,6 +17,7 @@ import {
   recordStudioPersonaPreflight, removeStudioGeoOutcome, saveStudioAiCitationCheck, saveStudioGeoOutcome,
   saveStudioGeoPersonas, seedChipshowSeoGeoBaseline, withdrawChipshowSeoGeoBaseline,
 } from '@aihot/backend/studio/studio-seo-geo';
+import { sendProblem } from '../http/respond.ts';
 import { adminHandler } from './admin-auth.ts';
 import { body, orNotFound, param } from './admin.ts';
 
@@ -34,7 +36,7 @@ export function registerAdminStudioSeoGeo(app: FastifyInstance, readKnowledge = 
     return orNotFound(req,reply,await changeProjectCard(input.taskId,{id,title,kind,evidenceIds},false,actorOf(admin)));
   }));
   app.post(base + '/tender-probe', adminHandler(async req => verifyTenderNotice(body(req))));
-  app.get(base + '/outcomes', adminHandler(async () => listPublishedGeoOutcomes()));
+  app.get(base + '/outcomes', adminHandler(async req => listPublishedGeoOutcomes(sql, geoOutcomesFilter.parse(req.query))));
   app.post(base + '/interlock-preflight', adminHandler(async (req, reply) => {
     const {page: _page, ...result} = await dryRunInterlockPreflight(sql, interlockDraftRequest.parse(body(req)));
     if (result.verdict.status === 'FAIL') return reply.code(422).send({...result, ok:false, errorCode:result.verdict.failures[0], pack:null});
@@ -58,10 +60,19 @@ export function registerAdminStudioSeoGeo(app: FastifyInstance, readKnowledge = 
       .send(file === 'index.html' ? result.pack.html : result.pack.rfqDraftHtml);
   }));
   app.post(base + '/outcomes', adminHandler(async (req, _reply, admin) => saveStudioGeoOutcome(body(req), actorOf(admin))));
+  app.post(base + '/outcomes/gsc-clicks', adminHandler(async (req, _reply, admin) =>
+    recordGscPageClickObservation(sql,body(req),actorOf(admin))));
+  app.post(base + '/outcomes/:id/inquiry-confirmation', adminHandler(async (req, reply, admin) => {
+    const key = z.string().trim().min(1).max(200).optional().parse(req.headers['idempotency-key']);
+    try {
+      return orNotFound(req,reply,await recordQualifiedInquiryConfirmation(sql,param(req,'id'),body(req),actorOf(admin),key));
+    } catch (error) {
+      if (!(error instanceof z.ZodError) || !error.issues.some(issue => issue.path[0] === 'channelEventType')) throw error;
+      return sendProblem(req,reply,{status:400, code:'NOT_QUALIFIED_INQUIRY', detail:'仅接收销售核准的 CRM 有效询盘'});
+    }
+  }));
   app.post(base + '/outcomes/:id/citation', adminHandler(async (req, reply, admin) => {
-    const idempotencyKey = typeof req.headers['idempotency-key'] === 'string'
-      ? req.headers['idempotency-key'].trim().slice(0, 200)
-      : undefined;
+    const idempotencyKey = z.string().trim().min(1).max(200).optional().parse(req.headers['idempotency-key']);
     return orNotFound(req, reply, await saveStudioAiCitationCheck(param(req, 'id'), body(req), actorOf(admin), { idempotencyKey }));
   }));
   app.delete(base + '/outcomes/:id', adminHandler(async (req, reply, admin) =>

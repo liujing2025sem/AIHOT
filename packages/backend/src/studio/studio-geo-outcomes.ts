@@ -2,7 +2,8 @@ import { z } from 'zod';
 import {
   AiCitationSnapshotSchema,
   CHIPSHOW_CRM_WIN_BASELINE,
-  httpUrl,
+  GscPageClickObservationSchema, qualifiedInquiryCommand, normalizedGeoUrl, normalizedCitationQuery, chipshowOwnedUrlSchema,
+  type GeoOutcomesFilter, type GeoWindow, type GscPageClickObservation,
   latestPlatformCitationStatus,
   PublishedGeoOutcomeSchema,
   recordAiCitationCheckCommand,
@@ -11,7 +12,7 @@ import {
   type AiCitationSnapshot,
   type GeoOutcomesPanel,
   type PublishedGeoOutcome,
-  type PublishedGeoOutcomeView,
+  type ReconciledGeoOutcome,
 } from '@aihot/contracts/studio-seo-geo';
 import { audit, Conflict } from '../audit.ts';
 import { sql, type Db, type Tx } from '../db.ts';
@@ -19,6 +20,13 @@ import { newUuid, sha256 } from '../lib/ids.ts';
 
 export const GEO_OUTCOMES_SETTINGS_KEY = 'studio.geo_published_outcomes';
 export const GEO_CITATIONS_SETTINGS_KEY = 'studio.geo_citation_checks';
+
+export const GEO_PAGE_CLICKS_SETTINGS_KEY = 'studio.geo_page_clicks';
+export const GEO_INQUIRIES_SETTINGS_KEY = 'studio.geo_inquiry_confirmations';
+
+const storedConfirmationSchema = qualifiedInquiryCommand.safeExtend({
+  confirmationId: z.string().min(1).max(120), outcomeId: z.string().min(1), keys: z.array(z.string().length(64)),
+});
 
 export class CorruptedGeoOutcomesError extends Conflict {
   readonly statusCode = 409;
@@ -70,7 +78,14 @@ function inTx<T>(db: Db, fn: (tx: Tx) => Promise<T>): Promise<T> {
 function assertCleanInputs(values: (string | null | undefined)[]) {
   for (const raw of values) {
     if (!raw) continue;
-    const text = raw.normalize('NFKC');
+    let text = raw.normalize('NFKC');
+    if (/%[0-9a-f]{2}/i.test(text)) {
+      try { text = decodeURIComponent(text); }
+      catch (error) {
+        if (!(error instanceof URIError)) throw error;
+        throw Object.assign(new Error('Invalid encoded input'), {statusCode:400});
+      }
+    }
     if (BRAND_LEAK_RE.test(text)) {
       throw Object.assign(new Error('请删除其他品牌或内部品牌名称'), { statusCode: 400 });
     }
@@ -85,24 +100,20 @@ function assertCleanInputs(values: (string | null | undefined)[]) {
   }
 }
 
+function siteOwnsHost(site: PublishedGeoOutcome['site'], hostname: string) {
+  const host = hostname.toLowerCase().replace(/\.$/, '');
+  return host === SITE_DOMAINS[site] || host.endsWith('.' + SITE_DOMAINS[site]);
+}
+
 function assertSiteMatchesUrl(site: PublishedGeoOutcome['site'], url: string) {
   const host = new URL(url).hostname.toLowerCase().replace(/\.$/, '');
   const expected = SITE_DOMAINS[site];
-  if (host !== expected && !host.endsWith('.' + expected)) {
+  if (!siteOwnsHost(site,host)) {
     throw Object.assign(
       new Error(`发布站点（${site}）与发布链接域名（${host}）不匹配，应属于 ${expected}`),
       { statusCode: 400 },
     );
   }
-}
-
-function normalizeUrlKey(url: string): string {
-  const parsed = new URL(url);
-  return `${parsed.origin.toLowerCase()}${parsed.pathname.replace(/\/+$/, '') || '/'}${parsed.search}`;
-}
-
-function normalizeCitationQuery(value: string): string {
-  return value.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
 }
 
 function formatValidationIssues(issues: ReadonlyArray<{ path: PropertyKey[]; message: string }>): string {
@@ -130,10 +141,13 @@ function parseStoredCollection<T>(
 
 async function readStoredState(db: Db) {
   const rows = await db<{ key: string; value: unknown }[]>`
-    SELECT key, value FROM settings WHERE key IN (${GEO_OUTCOMES_SETTINGS_KEY}, ${GEO_CITATIONS_SETTINGS_KEY})`;
+    SELECT key, value FROM settings WHERE key IN (${GEO_OUTCOMES_SETTINGS_KEY}, ${GEO_CITATIONS_SETTINGS_KEY},
+      ${GEO_PAGE_CLICKS_SETTINGS_KEY}, ${GEO_INQUIRIES_SETTINGS_KEY})`;
   const byKey = new Map(rows.map(r => [r.key, r.value]));
   return {
     outcomes: parseStoredCollection(byKey, GEO_OUTCOMES_SETTINGS_KEY, outcomesListSchema),
+    clicks: parseStoredCollection(byKey, GEO_PAGE_CLICKS_SETTINGS_KEY, z.array(GscPageClickObservationSchema)),
+    confirmations: parseStoredCollection(byKey, GEO_INQUIRIES_SETTINGS_KEY, z.array(storedConfirmationSchema)),
     citations: parseStoredCollection(byKey, GEO_CITATIONS_SETTINGS_KEY, citationsListSchema),
   };
 }
@@ -159,67 +173,122 @@ function stableCitationIdentity(
     outcomeId,
     parsed.platform,
     parsed.checkedAt,
-    normalizeCitationQuery(parsed.query),
+    normalizedCitationQuery(parsed.query),
     parsed.status,
   ].join('\0');
   return { requestedId: null, fallbackId: 'geo-cite-' + sha256(fingerprint).slice(0, 24) };
 }
 
-function toOutcomeView(
-  outcome: PublishedGeoOutcome,
-  checks: readonly StoredCitationCheck[],
-  draft?: DraftMeta,
-): PublishedGeoOutcomeView {
-  const citations: AiCitationSnapshot[] = checks.length
-    ? checks.map(({ outcomeId: _outcomeId, seenKeys: _seenKeys, ...snapshot }) => snapshot)
-    : outcome.citations;
-  const latestApprovedDraftVersion = draft?.status === 'approved' ? draft.version : null;
-  return {
-    ...outcome,
-    citations,
-    latestApprovedDraftVersion,
-    needsRepublishSync: latestApprovedDraftVersion !== null && latestApprovedDraftVersion > outcome.draftVersion,
-    draftTitleEn: draft?.titleEn ?? null,
-    draftTitleZh: draft?.titleZh ?? null,
-    platformStatus: latestPlatformCitationStatus(citations),
-  };
+function sameWindow(left: GeoWindow, right: GeoWindow) {
+  return left.windowStart === right.windowStart && left.windowEnd === right.windowEnd;
 }
 
-export async function listPublishedGeoOutcomes(db: Db = sql): Promise<GeoOutcomesPanel> {
-  const { outcomes, citations } = await readStoredState(db);
-  const draftIds = [...new Set(outcomes.map(o => o.draftId))];
-  const drafts = draftIds.length
-    ? await db<DraftMeta[]>`
-        SELECT id, version, status, document->>'title_en' AS "titleEn", document->>'title_zh' AS "titleZh"
-        FROM studio_drafts WHERE id IN ${db(draftIds)}`
-    : [];
-  const draftById = new Map(drafts.map(d => [d.id, d]));
-  const checksByOutcome = new Map<string, StoredCitationCheck[]>();
-  for (const check of citations) {
-    const list = checksByOutcome.get(check.outcomeId) ?? [];
-    list.push(check);
-    checksByOutcome.set(check.outcomeId, list);
+function dayInWindow(checkedAt: string, timezone: string, window: GeoWindow) {
+  const day = checkedAt.length === 10 ? checkedAt : new Intl.DateTimeFormat('en-CA', {
+    timeZone: timezone, year:'numeric', month:'2-digit', day:'2-digit',
+  }).format(new Date(checkedAt));
+  return day >= window.windowStart && day <= window.windowEnd;
+}
+
+type PageRegistration = Pick<PublishedGeoOutcome, 'site' | 'origin' | 'publishedUrl'>;
+function samePage(left: PageRegistration, right: PageRegistration) {
+  return left.site === right.site && left.origin === right.origin && normalizedGeoUrl(left.publishedUrl) === normalizedGeoUrl(right.publishedUrl);
+}
+
+function observationForPage(o: PageRegistration, click: GscPageClickObservation) {
+  return samePage(o, {...click, publishedUrl:click.canonicalUrl});
+}
+
+export async function listPublishedGeoOutcomes(db: Db = sql, scope?: GeoOutcomesFilter): Promise<GeoOutcomesPanel> {
+  const filter = scope ?? {};
+  const { outcomes, citations, clicks, confirmations } = await readStoredState(db);
+  const origin = filter.origin ?? 'production_measured';
+  const selected = outcomes.filter(o => o.origin === origin && (!filter.site || filter.site === o.site)
+    && (!filter.canonicalUrl || normalizedGeoUrl(o.publishedUrl) === normalizedGeoUrl(filter.canonicalUrl)));
+  const ids = new Set(selected.map(o => o.id));
+  const pageClicks = clicks.filter(c => selected.some(o => observationForPage(o, c)));
+  const pageConfirmations = confirmations.filter(c => ids.has(c.outcomeId));
+  const windows = new Map<string,GeoWindow>();
+  for (const {windowStart,windowEnd} of [...pageClicks, ...pageConfirmations]) {
+    windows.set(windowStart + '/' + windowEnd, {windowStart, windowEnd});
   }
-  const views = outcomes
-    .map(o => toOutcomeView(o, checksByOutcome.get(o.id) ?? [], draftById.get(o.draftId)))
-    .sort((a, b) => b.publishedAt.localeCompare(a.publishedAt)
-      || (b.updatedAt ?? '').localeCompare(a.updatedAt ?? '')
-      || a.id.localeCompare(b.id));
-  return {
-    summary: summarizeGeoOutcomes(views),
-    outcomes: views,
-    crmBaseline: CHIPSHOW_CRM_WIN_BASELINE,
-  };
+  const availableWindows = [...windows.values()].sort((a,b) => b.windowEnd.localeCompare(a.windowEnd) || b.windowStart.localeCompare(a.windowStart));
+  const window = filter.windowStart && filter.windowEnd ? {windowStart:filter.windowStart, windowEnd:filter.windowEnd} : availableWindows[0] ?? null;
+
+  const draftIds = [...new Set(selected.map(o => o.draftId))];
+  const drafts = draftIds.length ? await db<DraftMeta[]>`
+    SELECT id, version, status, document->>'title_en' AS "titleEn", document->>'title_zh' AS "titleZh"
+    FROM studio_drafts WHERE id IN ${db(draftIds)}` : [];
+  const draftById = new Map(drafts.map(d => [d.id, d]));
+  const subjects = selected.flatMap(o => o.publishReceiptId ? ['studio-publication:' + o.publishReceiptId] : []);
+  const receipts = subjects.length ? await db<{id:string; draft:string; version:string; url:string}[]>`
+    SELECT r->>'id' AS id, r->>'draft_id' AS draft, r->>'version' AS version, r->>'url' AS url
+    FROM (SELECT DISTINCT ON(subject) after AS r FROM audit_log WHERE action='studio.publishing.receipt'
+      AND subject IN ${db(subjects)} ORDER BY subject,id DESC) latest
+    WHERE r->>'status'='published' AND r->>'visibility'='public' AND r->>'url' IS NOT NULL` : [];
+
+  const views = selected.map((o): ReconciledGeoOutcome => {
+    const draft = draftById.get(o.draftId);
+    const page = selected.filter(row => samePage(o,row));
+    const pageIds = new Set(page.map(row => row.id));
+    const events = page.flatMap(row => [row, ...row.versionHistory ?? []].map(v => ({
+      date:v.publishedAt, version:row.draftId + '/' + v.draftVersion,
+    })));
+    const lastBefore = window && events.filter(e => e.date <= window.windowStart).map(e => e.date).sort().at(-1);
+    const versions = new Set(events.filter(e => !window || e.date <= window.windowEnd && (!lastBefore || e.date >= lastBefore)).map(e => e.version));
+    const observations = window ? pageClicks.filter(c => observationForPage(o,c) && sameWindow(c, window)) : [];
+    const versionInWindow = versions.has(o.draftId + '/' + o.draftVersion);
+    const clickObservation = versionInWindow ? observations.find(c => c.granularity === 'page_total') ?? null : null;
+    const timezone = clickObservation?.timezone ?? observations[0]?.timezone ?? 'UTC';
+    const checks = citations.filter(c => c.outcomeId === o.id);
+    const snapshots: AiCitationSnapshot[] = checks.length ? checks.map(({outcomeId,seenKeys,...snap}) => snap) : o.citations;
+    const evidence = snapshots.filter(c => (c.origin ?? o.origin) === origin && (!window || dayInWindow(c.checkedAt,timezone,window))
+      && (c.status !== 'cited' || !!c.citedUrl && chipshowOwnedUrlSchema.safeParse(c.citedUrl).success && siteOwnsHost(o.site,new URL(c.citedUrl).hostname)
+        && normalizedGeoUrl(c.citedUrl) === normalizedGeoUrl(o.publishedUrl)));
+    const confirmed = window ? pageConfirmations.filter(c => pageIds.has(c.outcomeId) && sameWindow(c,window)) : [];
+    const latest = confirmed.at(-1);
+    // Legacy board clients read their unwindowed manual tally. Scoped reports require CRM coverage.
+    let count = scope === undefined ? o.qualifiedInquiriesCount : null;
+    if (window) count = versionInWindow && latest && latest.count !== null
+      ? confirmed.reduce((n,c) => c.count === null ? n : n + c.count, 0) : null;
+    const approved = draft?.status === 'approved' ? draft.version : null;
+    const verified = o.origin === 'production_measured' && approved === o.draftVersion && receipts.some(r =>
+      r.id === o.publishReceiptId && r.draft === o.draftId && r.version === String(o.draftVersion) && normalizedGeoUrl(r.url) === normalizedGeoUrl(o.publishedUrl));
+    return {
+      ...o, citations:evidence, platformStatus:latestPlatformCitationStatus(evidence),
+      publicationState:verified ? 'published_verified' : draft && draft.status !== 'approved' ? 'draft_unreleased' : 'unverified_registration',
+      latestApprovedDraftVersion:approved, needsRepublishSync:approved !== null && approved > o.draftVersion,
+      draftTitleZh:draft?.titleZh ?? null, draftTitleEn:draft?.titleEn ?? null,
+      qualifiedInquiriesCount:count, inquiryCoverage:count === null ? 'unmeasured' : 'covered',
+      confirmationIds:confirmed.map(c => c.confirmationId),
+      clickObservation, googleOrganicClicks:clickObservation?.clicks ?? null,
+      versionAttribution:versions.size > 1 ? 'mixed_versions' : 'single_version',
+    };
+  }).sort((a,b) => b.publishedAt.localeCompare(a.publishedAt) || (b.updatedAt ?? '').localeCompare(a.updatedAt ?? '') || a.id.localeCompare(b.id));
+  const summary = summarizeGeoOutcomes(views);
+  if (scope && !views.length) Object.assign(summary, {
+    googleOrganicClicksTotal:null, googleOrganicClicksByPage:{}, citationChecksByStatus:{cited:0,mentioned:0,absent:0}, citationSampleCount:0,
+  });
+  return { origin, window, availableWindows, outcomes:views, summary, crmBaseline:CHIPSHOW_CRM_WIN_BASELINE };
+}
+
+async function savedView(tx: Tx, outcome: PublishedGeoOutcome, window?: GeoWindow) {
+  const panel = await listPublishedGeoOutcomes(tx, {origin:outcome.origin, site:outcome.site, canonicalUrl:outcome.publishedUrl, ...window});
+  const row = panel.outcomes.find(o => o.id === outcome.id);
+  if (!row) throw new Error('Saved GEO registration missing: ' + outcome.id);
+  if (!panel.window) return {...row, qualifiedInquiriesCount:outcome.qualifiedInquiriesCount};
+  return row;
 }
 
 export async function upsertPublishedGeoOutcome(
   db: Db,
   input: unknown,
   actor: string,
-): Promise<PublishedGeoOutcomeView> {
+): Promise<ReconciledGeoOutcome> {
   const parsed = upsertPublishedGeoOutcomeCommand.parse(input);
-  assertCleanInputs([parsed.id, parsed.whatsappShortcode, ...parsed.linkedSeries]);
+  assertCleanInputs([parsed.id, parsed.draftId, parsed.publishReceiptId, parsed.publishedUrl, parsed.whatsappShortcode, ...parsed.linkedSeries]);
   assertSiteMatchesUrl(parsed.site, parsed.publishedUrl);
+  if (parsed.qualifiedInquiriesCount != null) throw Object.assign(new Error('请通过销售核准接口登记询盘'), {statusCode:400});
   return inTx(db, async tx => {
     await tx`SELECT pg_advisory_xact_lock(hashtext('studio.geo_outcomes'))`;
     const [draft] = await tx<DraftMeta[]>`
@@ -232,14 +301,18 @@ export async function upsertPublishedGeoOutcome(
         { statusCode: 400 },
       );
     }
-    const { outcomes, citations } = await readStoredState(tx);
-    const urlKey = normalizeUrlKey(parsed.publishedUrl);
+    const { outcomes } = await readStoredState(tx);
+    const urlKey = normalizedGeoUrl(parsed.publishedUrl);
     const index = parsed.id
       ? outcomes.findIndex(o => o.id === parsed.id)
-      : outcomes.findIndex(o => o.draftId === parsed.draftId && normalizeUrlKey(o.publishedUrl) === urlKey);
+      : outcomes.findIndex(o => o.draftId === parsed.draftId && o.draftVersion === parsed.draftVersion && o.origin === parsed.origin && normalizedGeoUrl(o.publishedUrl) === urlKey);
     const existing = index >= 0 ? outcomes[index] : undefined;
+    if (existing && (!samePage(existing, parsed) || existing.draftId !== parsed.draftId)) throw new Conflict('登记 ID 已绑定其他稿件、页面或来源');
+    const changedVersion = existing && existing.draftVersion !== parsed.draftVersion;
     const next: PublishedGeoOutcome = {
       id: existing?.id ?? parsed.id ?? 'geo-outcome-' + newUuid(),
+      origin:parsed.origin, publishReceiptId:parsed.publishReceiptId ?? (changedVersion ? undefined : existing?.publishReceiptId),
+      versionHistory:changedVersion ? [...existing.versionHistory ?? [], {draftVersion:existing.draftVersion, publishedAt:existing.publishedAt}] : existing?.versionHistory,
       draftId: parsed.draftId,
       draftVersion: parsed.draftVersion,
       publishedUrl: parsed.publishedUrl,
@@ -258,7 +331,7 @@ export async function upsertPublishedGeoOutcome(
     const updated = index >= 0 ? outcomes.with(index, next) : [...outcomes, next];
     await writeSetting(tx, GEO_OUTCOMES_SETTINGS_KEY, updated, actor);
     await audit(actor, 'studio.seo_geo.upsert_outcome', 'studio-geo-outcome:' + next.id, null, existing ?? null, next, { db: tx });
-    return toOutcomeView(next, citations.filter(c => c.outcomeId === next.id), draft);
+    return savedView(tx,next);
   });
 }
 
@@ -268,18 +341,27 @@ export async function recordAiCitationCheck(
   input: unknown,
   actor: string,
   opts: { idempotencyKey?: string } = {},
-): Promise<PublishedGeoOutcomeView | null> {
+): Promise<ReconciledGeoOutcome | null> {
   const parsed = recordCitationInputSchema.parse(input);
-  assertCleanInputs([parsed.id, parsed.query, parsed.competitorCited, parsed.notes]);
-  if (parsed.citedUrl && !httpUrl(parsed.citedUrl)) {
-    throw Object.assign(new Error('引用链接必须为 http(s) 地址'), { statusCode: 400 });
-  }
+  assertCleanInputs([parsed.id, opts.idempotencyKey, parsed.citedUrl, parsed.query, parsed.competitorCited, parsed.notes]);
   return inTx(db, async tx => {
     await tx`SELECT pg_advisory_xact_lock(hashtext('studio.geo_outcomes'))`;
     const { outcomes, citations } = await readStoredState(tx);
     const index = outcomes.findIndex(o => o.id === outcomeId);
     if (index < 0) return null;
     const current = outcomes[index]!;
+    if (parsed.qualifiedInquiriesCount != null && (current.origin === 'isolated_fixture' || parsed.origin)) {
+      throw Object.assign(new Error('请通过销售核准接口登记询盘'), {statusCode:400});
+    }
+    if (parsed.origin && parsed.origin !== current.origin) throw Object.assign(new Error('引用来源与登记来源不匹配'), {statusCode:400});
+    if (parsed.citedUrl && !/^https?:$/.test(new URL(parsed.citedUrl).protocol)) throw Object.assign(new Error('引用链接必须使用 HTTP(S)'),{statusCode:400});
+    if (parsed.status === 'cited') {
+      if (!parsed.citedUrl || !chipshowOwnedUrlSchema.safeParse(parsed.citedUrl).success) throw Object.assign(new Error('已引用需要同站证据链接'), {statusCode:400});
+      assertSiteMatchesUrl(current.site,parsed.citedUrl);
+      if (normalizedGeoUrl(parsed.citedUrl) !== normalizedGeoUrl(current.publishedUrl)) {
+        throw Object.assign(new Error('引用证据必须指向此登记页面'), {statusCode:400});
+      }
+    }
     const { requestedId, fallbackId } = stableCitationIdentity(outcomeId, parsed, opts.idempotencyKey);
     if (requestedId) {
       const crossOutcome = citations.find(c => c.id === requestedId && c.outcomeId !== outcomeId);
@@ -287,7 +369,7 @@ export async function recordAiCitationCheck(
         throw new Conflict(`引用观察 ID（${requestedId}）已归属其他页面记录，无法覆盖`);
       }
     }
-    const normalizedQuery = normalizeCitationQuery(parsed.query);
+    const normalizedQuery = normalizedCitationQuery(parsed.query);
     const trimmedKey = opts.idempotencyKey?.trim();
     const existingById = requestedId
       ? citations.findIndex(c => c.id === requestedId && c.outcomeId === outcomeId)
@@ -298,10 +380,7 @@ export async function recordAiCitationCheck(
     // Exact Idempotency-Key replay (whether matched by seenKeys with or without explicit observation id, or by primary key-derived id):
     // return current view with zero side effects or inquiry regression.
     if (trimmedKey && (existingBySeenKey >= 0 || (existingById >= 0 && !parsed.id?.trim()))) {
-      const [draft] = await tx<DraftMeta[]>`
-        SELECT id, version, status, document->>'title_en' AS "titleEn", document->>'title_zh' AS "titleZh"
-        FROM studio_drafts WHERE id = ${current.draftId}`;
-      return toOutcomeView(current, citations.filter(c => c.outcomeId === outcomeId), draft);
+      return savedView(tx,current);
     }
     const existingIndex = existingById >= 0
       ? existingById
@@ -310,7 +389,7 @@ export async function recordAiCitationCheck(
             c.outcomeId === outcomeId
             && c.platform === parsed.platform
             && c.checkedAt === parsed.checkedAt
-            && normalizeCitationQuery(c.query) === normalizedQuery
+            && normalizedCitationQuery(c.query) === normalizedQuery
             && c.status === parsed.status,
         );
     const existing = existingIndex >= 0 ? citations[existingIndex] : undefined;
@@ -320,6 +399,7 @@ export async function recordAiCitationCheck(
     const snapshot: StoredCitationCheck = {
       id: existing?.id ?? fallbackId,
       outcomeId,
+      sampleCount:parsed.sampleCount, origin:current.origin,
       platform: parsed.platform,
       query: parsed.query,
       status: parsed.status,
@@ -345,10 +425,79 @@ export async function recordAiCitationCheck(
       status: snapshot.status,
       qualifiedInquiriesCount: nextOutcome.qualifiedInquiriesCount,
     }, { db: tx });
-    const [draft] = await tx<DraftMeta[]>`
-      SELECT id, version, status, document->>'title_en' AS "titleEn", document->>'title_zh' AS "titleZh"
-      FROM studio_drafts WHERE id = ${nextOutcome.draftId}`;
-    return toOutcomeView(nextOutcome, nextCitations.filter(c => c.outcomeId === outcomeId), draft);
+    return savedView(tx,nextOutcome);
+  });
+}
+
+export async function recordGscPageClickObservation(db: Db, input: unknown, actor: string) {
+  const row = GscPageClickObservationSchema.parse(input);
+  assertCleanInputs([row.id,row.property,row.canonicalUrl,row.sourceBatch]);
+  assertSiteMatchesUrl(row.site,row.canonicalUrl);
+  const propertyUrl = row.property.startsWith('sc-domain:') ? 'https://' + row.property.slice(10) : row.property;
+  const property = chipshowOwnedUrlSchema.parse(propertyUrl);
+  assertSiteMatchesUrl(row.site,property);
+  const prefix = new URL(property);
+  const canonical = new URL(row.canonicalUrl);
+  if (row.property.startsWith('sc-domain:') ? row.property !== 'sc-domain:' + prefix.hostname ||
+    !(canonical.hostname === prefix.hostname || canonical.hostname.endsWith('.' + prefix.hostname))
+    : prefix.origin !== canonical.origin || !canonical.href.startsWith(prefix.href)) {
+    throw Object.assign(new Error('GSC property does not cover this page'), {statusCode:400});
+  }
+  try {
+    new Intl.DateTimeFormat('en', {timeZone:row.timezone});
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+    throw Object.assign(new Error('Invalid GSC timezone'), {statusCode:400});
+  }
+  return inTx(db, async tx => {
+    await tx`SELECT pg_advisory_xact_lock(hashtext('studio.geo_outcomes'))`;
+    const {outcomes,clicks} = await readStoredState(tx);
+    if (!outcomes.some(o => observationForPage(o,row))) throw Object.assign(new Error('该来源尚未登记此页面'), {statusCode:400});
+    const sampleId = row.id ?? 'gsc-sample-' + sha256(JSON.stringify(row)).slice(0,24);
+    const index = clicks.findIndex(c => c.origin === row.origin && c.site === row.site && sameWindow(c,row)
+      && normalizedGeoUrl(c.canonicalUrl) === normalizedGeoUrl(row.canonicalUrl) && c.granularity === row.granularity
+      && (row.granularity === 'page_total' || c.sourceBatch === row.sourceBatch && c.id === sampleId));
+    const existing = clicks[index];
+    if (existing && Date.parse(existing.observedAt) > Date.parse(row.observedAt)) return existing;
+    const updated = {...row, canonicalUrl:existing?.canonicalUrl ?? row.canonicalUrl, id:existing?.id ?? (row.granularity === 'query_sample' ? sampleId : row.id ?? 'gsc-' + newUuid())};
+    if (existing && Date.parse(existing.observedAt) === Date.parse(row.observedAt) && existing.clicks !== row.clicks) {
+      throw new Conflict('同一采集时刻存在不同点击数，请核对来源批次');
+    }
+    await writeSetting(tx,GEO_PAGE_CLICKS_SETTINGS_KEY,existing ? clicks.with(index,updated) : [...clicks,updated],actor);
+    return updated;
+  });
+}
+
+export async function recordQualifiedInquiryConfirmation(db: Db, outcomeId: string, input: unknown, actor: string, key?: string) {
+  const row = qualifiedInquiryCommand.parse(input);
+  assertCleanInputs([row.confirmationId,key]);
+  const confirmationId = row.confirmationId ?? (key && 'crm-' + sha256(key).slice(0,24));
+  if (!confirmationId) throw Object.assign(new Error('Confirmation ID or Idempotency-Key required'), {statusCode:400});
+  return inTx(db, async tx => {
+    await tx`SELECT pg_advisory_xact_lock(hashtext('studio.geo_outcomes'))`;
+    const {outcomes,confirmations} = await readStoredState(tx);
+    const outcome = outcomes.find(o => o.id === outcomeId);
+    if (!outcome) return null;
+    if (row.origin && row.origin !== outcome.origin) throw Object.assign(new Error('询盘来源与登记来源不匹配'), {statusCode:400});
+    const keyHash = key && sha256(key);
+    const matches = confirmations.filter(c => c.origin === outcome.origin
+      && (c.confirmationId === confirmationId || keyHash && c.keys.includes(keyHash)));
+    const previous = matches[0];
+    if (previous) {
+      const owner = outcomes.find(o => o.id === previous.outcomeId);
+      if (!owner || !samePage(outcome,owner) || !sameWindow(row,previous) || previous.count !== row.count ||
+        matches.length > 1 || row.confirmationId && previous.confirmationId !== row.confirmationId) {
+        throw new Conflict('确认编号或幂等键已用于另一条核查');
+      }
+      if (keyHash && !previous.keys.includes(keyHash)) {
+        const index = confirmations.indexOf(previous);
+        await writeSetting(tx,GEO_INQUIRIES_SETTINGS_KEY,confirmations.with(index,{...previous,keys:[...previous.keys,keyHash]}),actor);
+      }
+    } else {
+      const entry = {...row, outcomeId, confirmationId, origin:outcome.origin, keys:keyHash ? [keyHash] : []};
+      await writeSetting(tx,GEO_INQUIRIES_SETTINGS_KEY,[...confirmations,entry],actor);
+    }
+    return savedView(tx,outcome,{windowStart:row.windowStart,windowEnd:row.windowEnd});
   });
 }
 
@@ -359,7 +508,7 @@ export async function deletePublishedGeoOutcome(
 ): Promise<{ deleted: true; id: string } | null> {
   return inTx(db, async tx => {
     await tx`SELECT pg_advisory_xact_lock(hashtext('studio.geo_outcomes'))`;
-    const { outcomes, citations } = await readStoredState(tx);
+    const { outcomes, citations, confirmations, clicks } = await readStoredState(tx);
     const existing = outcomes.find(o => o.id === outcomeId);
     if (!existing) return null;
     await writeSetting(tx, GEO_OUTCOMES_SETTINGS_KEY, outcomes.filter(o => o.id !== outcomeId), actor);
@@ -367,6 +516,10 @@ export async function deletePublishedGeoOutcome(
     if (remainingCitations.length !== citations.length) {
       await writeSetting(tx, GEO_CITATIONS_SETTINGS_KEY, remainingCitations, actor);
     }
+    const sibling = outcomes.find(o => o.id !== outcomeId && samePage(o,existing));
+    const remaining = confirmations.flatMap(c => c.outcomeId !== outcomeId ? [c] : sibling ? [{...c,outcomeId:sibling.id}] : []);
+    await writeSetting(tx,GEO_INQUIRIES_SETTINGS_KEY,remaining,actor);
+    if (!sibling) await writeSetting(tx,GEO_PAGE_CLICKS_SETTINGS_KEY,clicks.filter(c => !observationForPage(existing,c)),actor);
     await audit(actor, 'studio.seo_geo.delete_outcome', 'studio-geo-outcome:' + outcomeId, null, existing, null, { db: tx });
     return { deleted: true, id: outcomeId };
   });

@@ -6,10 +6,10 @@ import { test } from 'node:test';
 import { chromium, expect } from '@playwright/test';
 import {
   CHIPSHOW_CRM_WIN_BASELINE, CHIPSHOW_DEFAULT_GEO_PERSONAS, CHIPSHOW_STRATEGIC_LANES,
-  commercialKbQuery, evaluateSeoGeoReadiness, latestPlatformCitationStatus,
+  qualifiedInquiryCommand, commercialKbQuery, evaluateSeoGeoReadiness, latestPlatformCitationStatus,
   recordAiCitationCheckCommand, recordPersonaPreflightCommand, saveGeoPersonasCommand,
   summarizeGeoOutcomes, summarizeGlobalStudioReceipts, upsertPublishedGeoOutcomeCommand,
-  type GscRow, type PublishedGeoOutcomeView, type SeoGeoBoardResponse,
+  type GscRow, type ReconciledGeoOutcome, type SeoGeoBoardResponse,
 } from '@aihot/contracts/studio-seo-geo';
 import { createCommercialKbReader } from '@aihot/backend/studio/commercial-kb';
 import { fakeApi, startWebServer, visit, writeCommercialKbFixture } from './web-server.ts';
@@ -144,7 +144,7 @@ test('commercial knowledge opens on demand across editorial pages and copies onl
 
 for (const viewport of [{width:1440,height:900},{width:390,height:844}]) test('operator actions and snapshot boundaries at '+viewport.width, async () => {
   const board = fixture(), writes: {method:string;path:string;input:unknown}[] = [];
-  const outcomes: PublishedGeoOutcomeView[] = [];
+  const outcomes: ReconciledGeoOutcome[] = [];
   const gsc: GscRow = {id:'gsc-1',query:'service clearance',page:'https://www.chipshow.com/service/',position:4.2,period:null,
     ownership:'own',lane:'component_selection',matchedQuestionId:null,matchedRecommendationId:null,impressions:1400,clicks:12,
     ctr:12/1400,lowCtrHighImpression:true,opportunityKind:'striking_distance'};
@@ -167,7 +167,7 @@ for (const viewport of [{width:1440,height:900},{width:390,height:844}]) test('o
       return {
         ...board, view, selectedDraftPersonaInput,
         outcomesSummary: summarizeGeoOutcomes(outcomes),
-        outcomesPanel: { summary: summarizeGeoOutcomes(outcomes), outcomes, crmBaseline: CHIPSHOW_CRM_WIN_BASELINE },
+        outcomesPanel: {window:{windowStart:"2026-11-01",windowEnd:"2026-11-30"}, summary: summarizeGeoOutcomes(outcomes), outcomes, crmBaseline: CHIPSHOW_CRM_WIN_BASELINE },
         connectors:board.connectors.map(c => c.id === 'gsc_api' ? {...c, importedRows: board.gscPanel.totalRows} : c),
         gscBatches:board.gscPanel.batches, semrushBatches:board.semrushPanel.batches,
       };
@@ -175,7 +175,9 @@ for (const viewport of [{width:1440,height:900},{width:390,height:844}]) test('o
     if (url.pathname === base + '/outcomes' && req.method === 'POST') {
       const input = upsertPublishedGeoOutcomeCommand.parse(writes.at(-1)?.input);
       const latestApproved = 2;
-      const entry: PublishedGeoOutcomeView = {
+      const entry: ReconciledGeoOutcome = {
+        origin:input.origin, googleOrganicClicks:null, clickObservation:null, versionAttribution:'single_version',
+        confirmationIds:[], inquiryCoverage:'unmeasured', publicationState:'unverified_registration',
         id: input.id ?? 'out-' + (outcomes.length + 1),
         draftId: input.draftId,
         draftVersion: input.draftVersion,
@@ -204,7 +206,7 @@ for (const viewport of [{width:1440,height:900},{width:390,height:844}]) test('o
       assert.ok(target);
       target.citations.unshift({
         id: 'cit-' + (target.citations.length + 1),
-        platform: input.platform,
+        sampleCount:input.sampleCount, platform: input.platform,
         query: input.query,
         status: input.status,
         citedUrl: input.citedUrl ?? null,
@@ -215,6 +217,13 @@ for (const viewport of [{width:1440,height:900},{width:390,height:844}]) test('o
       if (input.qualifiedInquiriesCount !== undefined) target.qualifiedInquiriesCount = input.qualifiedInquiriesCount;
       target.platformStatus = latestPlatformCitationStatus(target.citations);
       return target;
+    }
+    if (url.pathname.endsWith('/inquiry-confirmation')) {
+      const item = outcomes.find(o => o.id === url.pathname.split('/').at(-2));
+      assert.ok(item);
+      const checked = qualifiedInquiryCommand.parse(writes.at(-1)?.input);
+      item.qualifiedInquiriesCount = checked.count;
+      return item;
     }
     if (url.pathname === base+'/persona-preflight') {
       const {buyerReactionText, ...input} = recordPersonaPreflightCommand.parse(writes.at(-1)?.input);
@@ -400,19 +409,26 @@ for (const viewport of [{width:1440,height:900},{width:390,height:844}]) test('o
     await expect(page.locator('.seo-audits pre')).toContainText('TechArticle');
     await outcomesTab.click();
     await expect(outcomesTab).toHaveAttribute('aria-current','page');
-    await expect(page.getByText('未回流', {exact:true})).toBeVisible();
+    await expect(page.getByText('Google 页面点击（GSC 页级去重）')).toBeVisible();
+    await page.getByText('登记页面与稿件版本',{exact:true}).click();
     await page.getByLabel('发布正文版本').fill('1');
     await page.getByLabel('官网实际发布 URL').fill('https://www.chipshow.com/guides/cabinet-service-guide/');
     await page.getByLabel('WhatsApp / CAD 追踪短码').fill('CS-WA-CAB01');
     await page.getByRole('button',{name:'登记官网发布回流'}).click();
     await expect(page.getByText('稿件已升版待同步')).toBeVisible();
-    await expect(page.getByText('有效询盘：未回流')).toBeVisible();
-    await page.getByText('记录 AI 引用核查与有效询盘').click();
+    await expect(page.getByText('销售核准有效询盘：未测')).toBeVisible();
+    await page.getByText('记录 AI 引用核查').click();
     await page.getByLabel('AI 平台').selectOption('perplexity');
     await page.getByLabel('实测买家提问').fill('6x3m outdoor LED cabinet clearance guide');
-    await page.getByLabel('有效询盘数').fill('3');
+    await page.getByLabel('引用证据 URL').fill('https://www.chipshow.com/guides/cabinet-service-guide/');
     await page.getByRole('button',{name:'保存本次引用核查'}).click();
-    await expect(page.getByText('有效询盘：3 条')).toBeVisible();
+    await page.getByText('记录销售核准询盘').click();
+    await page.getByLabel('窗口开始').fill('2026-11-01');
+    await page.getByLabel('窗口结束').fill('2026-11-30');
+    await page.getByLabel('脱敏确认编号').fill('crm-window-a');
+    await page.getByLabel('本批销售核准条数').fill('3');
+    await page.getByRole('button',{name:'保存销售核查'}).click();
+    await expect(page.getByText('销售核准有效询盘：3 条')).toBeVisible();
     await expect(page.getByLabel('四平台 AI 引用状态').getByText('已引用', {exact:true})).toBeVisible();
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'outcomes tab no horizontal overflow at ' + viewport.width);
     await ops.click();

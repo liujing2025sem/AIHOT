@@ -59,11 +59,18 @@ export async function loader({ request }: Route.LoaderArgs) {
     } as const;
   }
   if (board.view === 'outcomes') {
+    const scope = new URLSearchParams();
+    for (const key of ['origin','site','canonicalUrl','windowStart','windowEnd']) {
+      const value = params.get(key);
+      if (value) scope.set(key,value);
+    }
+    const legacyTally = !board.outcomesPanel?.window && board.outcomesPanel?.summary.qualifiedInquiriesTotal != null;
+    const outcomesPanel = scope.size || legacyTally ? await adminGet<GeoOutcomesPanelData>(request, endpoint + '/outcomes?' + scope) : board.outcomesPanel;
     const selected = board.draftOptions?.find(d => d.draftId === draftId);
     const version = params.has('draftVersion') ? Number(params.get('draftVersion')) : selected?.version;
     const unpublished = selected && version && Number.isSafeInteger(version) && version > 0 && version <= selected.version
-      && !board.outcomesPanel?.outcomes.some(o => o.draftId === draftId && o.draftVersion === version) ? {titleEn:selected.titleEn, version} : null;
-    return { view: board.view, funnel, outcomesPanel: board.outcomesPanel ?? emptyOutcomesPanel, draftOptions: board.draftOptions ?? [], unpublished } as const;
+      && !outcomesPanel?.outcomes.some(o => o.draftId === draftId && o.draftVersion === version) ? {titleEn:selected.titleEn, version} : null;
+    return { view: board.view, funnel, outcomesPanel: outcomesPanel ?? emptyOutcomesPanel, draftOptions: board.draftOptions ?? [], unpublished } as const;
   }
   if (board.view === 'ops') {
     const {gscBatches, semrushBatches, connectors, baselineSeedPresent, receiptLedger} = board;

@@ -154,7 +154,7 @@ test('corrupted outcomes or citations arrays preserve valid historical records u
     await recordAiCitationCheck(sql, created.id, {
       platform: 'chatgpt',
       query: '6x3m billboard cabinet weight',
-      status: 'cited',
+      status: 'cited', citedUrl: created.publishedUrl,
       checkedAt: '2026-11-24',
     }, actor);
     const [beforeCiteRow] = await sql<{ value: unknown[] }[]>`SELECT value FROM settings WHERE key = ${GEO_CITATIONS_SETTINGS_KEY}`;
@@ -390,7 +390,8 @@ test('scoped board views (preflight & outcomes) and HTTP routes enforce auth, CS
     // GET ?view=preflight&draftId=<id> attaches scoped conversionReadiness, llmsTxtEntry, cadConversionCalloutEn, d6ComplianceSummary.
     const preflightRes = await app.inject(`/api/admin/studio/seo-geo?view=preflight&draftId=${encodeURIComponent(id)}`);
     assert.equal(preflightRes.statusCode, 200);
-    const preflight = preflightRes.json<Record<string, any>>();
+    const preflight = preflightRes.json<{view:string; conversionReadiness:{passedCount:number;scorePct:number}; d6ComplianceSummary:{schemaSpec:string;valid5Tier:boolean};
+      llmsTxtEntry:string; cadConversionCalloutEn:string}>();
     assert.equal(preflight.view, 'preflight');
     assert.equal(preflight.conversionReadiness.passedCount, 4);
     assert.equal(preflight.conversionReadiness.scorePct, 100);
@@ -548,7 +549,7 @@ test('upsert validates draftVersion and site-host alignment, and citation checks
     await recordAiCitationCheck(sql, outcomeA.id, {
       platform: 'perplexity',
       query: 'oregon convention center led wall power sheet',
-      status: 'cited',
+      status: 'cited', citedUrl: outcomeA.publishedUrl,
       checkedAt: '2026-11-24',
       qualifiedInquiriesCount: 4,
     }, actor, { idempotencyKey: `adm-newer-inq-${tag()}` });
@@ -578,7 +579,7 @@ test('upsert validates draftVersion and site-host alignment, and citation checks
     await recordAiCitationCheck(sql, outcomeA.id, {
       platform: 'google_aio',
       query: 'oregon convention center led wall power sheet',
-      status: 'cited',
+      status: 'cited', citedUrl: outcomeA.publishedUrl,
       checkedAt: '2026-11-24',
       qualifiedInquiriesCount: 7,
     }, actor, { idempotencyKey: `adm-newer-inq2-${tag()}` });
@@ -611,7 +612,7 @@ test('upsert validates draftVersion and site-host alignment, and citation checks
       id: 'obs-explicit-replay',
       platform: 'perplexity',
       query: 'oregon led wall electrical specs',
-      status: 'cited',
+      status: 'cited', citedUrl: outcomeA.publishedUrl,
       checkedAt: '2026-11-24',
       qualifiedInquiriesCount: 10,
     }, actor, { idempotencyKey: expKey2 });
