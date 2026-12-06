@@ -315,6 +315,7 @@ test('only an exact site-compatible signed physical statement can survive the do
     'Modules are replaceable while the cabinet remains live.',
     'The display remains operational throughout a module exchange.',
     'Disconnect mains power before servicing the cabinet. This step is optional.',
+    'Is mains isolation optional?',
   ];
   assert.equal(downgradeUnverifiedPhysicalClaims(extraEnergized, [], 'GLOBAL', wave12InterlockPreset).length, extraEnergized.length);
   assert.deepEqual(downgradeUnverifiedPhysicalClaims([
@@ -361,6 +362,8 @@ test('projectSiteCopy blocks multi-sentence and cross-paragraph retractions of s
     'Disconnect mains power before servicing the cabinet.\n\nThis step is optional.',
     'Disconnect mains power before servicing the cabinet. That advice is outdated.',
     'Disconnect mains power before servicing the cabinet. Only for legacy units.',
+    'Disconnect mains power before servicing the cabinet.\n\nThat instruction applies to older models alone.',
+    'Disconnect mains power before servicing the cabinet.\n\nNewer hardware follows a different procedure.',
   ]) {
     const body = draft.body_en.replace('## Frequently Asked Questions', snippet + '\n\n## Frequently Asked Questions');
     const rev = {...review, readability:{...review.readability!, bodyHash:sha256(body)}};
@@ -374,5 +377,25 @@ test('projectSiteCopy blocks multi-sentence and cross-paragraph retractions of s
     assert.equal(copy.articleHtml.includes('This step is optional.'), false);
     assert.equal(copy.articleHtml.includes('That advice is outdated.'), false);
     assert.equal(copy.articleHtml.includes('Only for legacy units.'), false);
+    assert.equal(copy.articleHtml.includes('That instruction applies to older models alone.'), false);
+    assert.equal(copy.articleHtml.includes('Newer hardware follows a different procedure.'), false);
   }
+  const faqRetractBody = draft.body_en.replace(
+    '## Frequently Asked Questions',
+    'Disconnect mains power before servicing the cabinet.\n\n## Frequently Asked Questions',
+  ) + '\n\n**3. Is mains isolation optional?**\n\nYes.';
+  const faqRev = {
+    ...review,
+    faqs:[...review.faqs, {q:'Is mains isolation optional?', a:'Yes.'}],
+    readability:{...review.readability!, bodyHash:sha256(faqRetractBody)},
+  };
+  const faqDoc = studioReleaseDocument('B014-faq-retract', {...draft, body_en:faqRetractBody}, faqRev);
+  const faqCopy = projectSiteCopy(faqDoc, faqRev, [{
+    media:{...figure, adoptedVersion:2, ocrCjkHits:0}, jpg,
+    alt:draft.figures[0].alt_en, caption:draft.figures[0].caption_en,
+  }], [], wave12InterlockPreset);
+  assert.ok(faqCopy.downgradedClaims.length > 0);
+  assert.equal(faqCopy.articleHtml.includes('Disconnect mains power before servicing the cabinet.'), false);
+  assert.equal(faqCopy.faqs.some(f => f.q.includes('Is mains isolation optional?')), false);
+  assert.equal(JSON.stringify(faqCopy.graph).includes('Is mains isolation optional?'), false);
 });

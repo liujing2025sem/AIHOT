@@ -10,7 +10,7 @@ import type { StudioInterlockReview } from '@aihot/contracts/studio-interlock';
 import { stableJson } from '../lib/ids.ts';
 import { renderReviewedBody } from '../studio/studio-reviewed-html.ts';
 import { checkSiteRouting } from './three-site-routing.ts';
-import { downgradeUnverifiedPhysicalClaims, hasPhysicalRetraction, isSafePhysicalInstruction } from './physical-claims.ts';
+import { downgradeUnverifiedPhysicalClaims, hasPhysicalRetraction, isSafePhysicalInstruction, normalizePhysicalText } from './physical-claims.ts';
 
 const faqHeading = /^## Frequently Asked Questions[^\n]*$/m;
 const hedging = /for reference only|subject to actual|disclaimer|仅供参考|免责声明|具体以实际为准/i;
@@ -34,18 +34,39 @@ export function projectSiteCopy(doc: CandidateDocument, review: StudioInterlockR
   const rawBlocks = [article, remainder].filter(Boolean).join('\n\n').trim().split(/\n\s*\n/);
   const rawBasis = review.engineeringBasis ?? '';
   const rawFaqEntries = visibleFaqs(body);
+  const boundClaimTexts = new Set(claims.map(c => normalizePhysicalText(c.text)));
+  const isStructuralOrBoundBlock = (block: string) => {
+    const t = block.trim();
+    const norm = normalizePhysicalText(t);
+    return /^#{1,6}\s/.test(t) || /^\|/.test(t) || /^\[[^\]]+\]\(https?:\/\/[^\s)]+\)$/.test(t)
+      || boundClaimTexts.has(norm) || isSafePhysicalInstruction(t)
+      || /\b(?:CAD\s+layout|installation\s+drawing|cabinet\s+drawing|service\s+drawing|cable\s+schedule|packing\s+list)\b/i.test(norm);
+  };
   const allDocSentences = [
     ...rawBlocks.flatMap(b => b.split(/(?<=[.!?])\s+(?=[A-Z])/)),
     ...rawFaqEntries.flatMap(({q, a}) => [q, ...a.split(/(?<=[.!?])\s+(?=[A-Z])/)]),
     ...(rawBasis.trim() ? rawBasis.trim().split(/(?<=[.!?])\s+(?=[A-Z])/) : []),
   ];
   const docHasSafeSafetyRule = allDocSentences.some(isSafePhysicalInstruction);
-  const docHasRetraction = docHasSafeSafetyRule && allDocSentences.some(hasPhysicalRetraction);
+  const unverifiedSiblingBlocks = docHasSafeSafetyRule
+    ? new Set(rawBlocks.slice(1).filter(b => !isStructuralOrBoundBlock(b)))
+    : new Set<string>();
+  const unverifiedFaqs = docHasSafeSafetyRule
+    ? rawFaqEntries.filter(({q, a}) => !boundClaimTexts.has(normalizePhysicalText(a)) && !isSafePhysicalInstruction(a)
+      || hasPhysicalRetraction(q) || hasPhysicalRetraction(a))
+    : [];
+  const docHasRetraction = docHasSafeSafetyRule && (
+    allDocSentences.some(hasPhysicalRetraction) || unverifiedSiblingBlocks.size > 0 || unverifiedFaqs.length > 0
+  );
   function holdCrossSentence(text: string) {
     held.set(text, {status:'PENDING', evidenceLevel:'schematic',
-      reason:'Safety instruction is paired with an unsigned exception or retraction.', originalText:text});
+      reason:'Safety instruction is paired with unverified commentary or retraction.', originalText:text});
   }
   function screenSentences(block: string) {
+    if (unverifiedSiblingBlocks.has(block)) {
+      holdCrossSentence(block);
+      return [] as string[];
+    }
     const sentences = block.split(/(?<=[.!?])\s+(?=[A-Z])/);
     if (sentences.length > 1 && sentences.some(isSafePhysicalInstruction) && !sentences.every(isSafePhysicalInstruction)) {
       holdCrossSentence(block);
@@ -60,13 +81,15 @@ export function projectSiteCopy(doc: CandidateDocument, review: StudioInterlockR
     });
   }
   const safeMarkdown = rawBlocks.map(block => screenSentences(block).join(' ')).filter(Boolean).join('\n\n');
-  const faqs = rawFaqEntries.filter(({q, a}) => {
-    if (docHasRetraction && (isSafePhysicalInstruction(a) || hasPhysicalRetraction(a))) {
-      holdCrossSentence(a);
+  const faqs = rawFaqEntries.filter(entry => {
+    const {q, a} = entry;
+    if (docHasRetraction && (unverifiedFaqs.includes(entry) || isSafePhysicalInstruction(q) || isSafePhysicalInstruction(a)
+      || hasPhysicalRetraction(q) || hasPhysicalRetraction(a))) {
+      holdCrossSentence(`${q} ${a}`);
       return false;
     }
     const question = eligible(q), answer = eligible(a);
-    return question && answer;
+    return question && answer && eligible(`${q} ${a}`);
   });
   const publicFigures = figures.map(f => {
     const label = f.media.evidenceLevel === 'schematic' ? 'Cabinet service schematic.' : 'Cabinet service photograph.';

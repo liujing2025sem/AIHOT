@@ -46,8 +46,8 @@ const electricalEnergyOrState = /\b(?:power\w*|mains|electric\w*|volt\w*|amp\w*|
 const liveStateContinuity = /\b(?:live|operational|on[- ]air|uninterrupted|zero\s+downtime|no\s+(?:downtime|outage|blackout|shutdown|interruption)|(?:remains?|stays?|kept|left|still|continues?\s+(?:to\s+)?(?:be|run\w*|operat\w*|play\w*|display\w*|broadcast\w*|flow\w*|glow\w*|function\w*)|keeps?\s+(?:run\w*|operat\w*|play\w*|display\w*|broadcast\w*|glow\w*))\s+(?:active|running|powered|energized|on|on-?line|online|lit|illuminated|bright|functioning|working|at\s+\d+(?:\.\d+)?\s*(?:v|vac|vdc|kv|a|amp|amps|w|kw|hz))|(?:playback|video|signal|broadcast|display|screen|wall|cabinet|current|power|electricity)\s+(?:continues?|stays?\s+(?:on|active|running|bright|lit)|remains?\s+(?:on|active|running|bright|lit)))\b/i;
 const maintenanceOperation = /\b(?:servic\w*|maint\w*|replac\w*|swap\w*|exchang\w*|interchang\w*|change-?out\w*|remov\w*|extract\w*|repair\w*|rework\w*|refit\w*|retrofit\w*|overhaul\w*|disassembl\w*|reassembl\w*|detach\w*|unmount\w*|dismount\w*|eject\w*|chang\w*\s+(?:(?:a|an|the)\s+)?(?:module|modules|power\s+supply|psu|receiving\s+card|card|cabinet|part|parts|component|components)|pull\w*\s+(?:out\s+)?(?:(?:a|an|the)\s+)?(?:module|modules|power\s+supply|psu|receiving\s+card|card|cabinet|part|parts|component|components)|open\w*\s+(?:(?:a|an|the)\s+)?(?:cabinet|rear\s+cover|front\s+cover|module|housing|enclosure|panel)|access\w*\s+(?:the\s+)?(?:power\s+supply|psu|receiving\s+card|module|modules|internals|wiring|terminals))\b/i;
 const broadFieldWork = /\b(?:work\w*|intervention\w*|handling|troubleshoot\w*|adjust\w*|wiring|access\w*|open\w*|chang\w*|pull\w*)\b/i;
-const physicalRetraction = /\b(?:optional|voluntar\w*|outdated|obsolete|discretion|waiv\w*|overrid\w*|except\w*|unless|only\s+(?:if|when|for|on|in|to|with)|need\s+not|needn't|does\s+not\s+apply|do\s+not\s+apply|not\s+(?:required|needed|necessary|mandatory|strictly|applicable|binding)|advisory\s+only|unnecessary|needless|skip\w*|bypass\w*|omit\w*|disregard\w*|ignor\w*|non-?mandatory|instead|otherwise|however|alternatively|if\s+desired|if\s+preferred|when\s+convenient|if\s+convenient|leave\s+(?:it|power|mains)\s+on|keep\s+(?:it|power|mains)\s+on|may\s+(?:proceed|continue|skip|omit|bypass|leave|keep)|can\s+(?:proceed|continue|skip|omit|bypass|leave|keep))\b/i;
-const standaloneShutdownClaim = /\b(?:shut[ -]?down|shut\s+down|power[ -]?off|outage|downtime|blackout|de-?energiz\w*|power\s+cut|power\s+interruption)\b/i;
+const physicalRetraction = /\b(?:optional|voluntar\w*|outdated|obsolete|discretion|waiv\w*|overrid\w*|except\w*|unless|alone|solely|merely|exclusively|only\s+(?:if|when|for|on|in|to|with)|applies?\s+to|limited\s+to|restricted\s+to|reserved\s+for|older\s+models?|legacy\s+(?:models?|units?|cabinets?)|need\s+not|needn't|does\s+not\s+apply|do\s+not\s+apply|not\s+(?:required|needed|necessary|mandatory|strictly|applicable|binding|for)|advisory\s+only|unnecessary|needless|skip\w*|bypass\w*|omit\w*|disregard\w*|ignor\w*|non-?mandatory|instead|otherwise|however|alternatively|if\s+desired|if\s+preferred|when\s+convenient|if\s+convenient|leave\s+(?:it|power|mains)\s+on|keep\s+(?:it|power|mains)\s+on|may\s+(?:proceed|continue|skip|omit|bypass|leave|keep)|can\s+(?:proceed|continue|skip|omit|bypass|leave|keep))\b/i;
+const standaloneShutdownClaim = /\b(?:shut[ -]?down|shut\s+down|power[ -]?off|outage|downtime|blackout|de-?energiz\w*|power\s+cut|power\s+interruption|(?:mains|electrical|power)\s+isolation|isolat(?:e|ed|ing|ion)\s+(?:the\s+)?(?:mains|power|electrical\s+supply)|disconnect(?:ed|ing|ion)?\s+(?:the\s+)?(?:mains|power|electrical\s+supply))\b/i;
 const extraction = /\b(?:extract\w*|remov\w*|replac\w*|withdraw\w*|pull\w* out|slide\w* out|come[s]? out)\b/i;
 
 function isExactSafeInstruction(text: string) {
@@ -61,6 +61,10 @@ export function isSafePhysicalInstruction(text: string) {
 
 export function hasPhysicalRetraction(text: string) {
   return physicalRetraction.test(plain(text));
+}
+
+export function normalizePhysicalText(text: string) {
+  return plain(text);
 }
 
 function physicalReason(text: string) {
