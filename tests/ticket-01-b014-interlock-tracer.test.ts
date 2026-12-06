@@ -355,50 +355,43 @@ test('projectSiteCopy screens engineeringBasis and related link labels for unsig
   assert.equal(dom('nav a').text().includes(proposed[2]), false);
 });
 
-test('projectSiteCopy blocks multi-sentence and cross-paragraph retractions of safety instructions', async () => {
+test('projectSiteCopy holds unsigned safety instructions across all 7 surfaces and sanitizes held headlines', async () => {
   const {draft, review, figure, jpg} = await b014Fixture();
+  const rule = 'Disconnect mains power before servicing the cabinet.';
   for (const snippet of [
-    'Disconnect mains power before servicing the cabinet. This step is optional.',
-    'Disconnect mains power before servicing the cabinet.\n\nThis step is optional.',
-    'Disconnect mains power before servicing the cabinet. That advice is outdated.',
-    'Disconnect mains power before servicing the cabinet. Only for legacy units.',
-    'Disconnect mains power before servicing the cabinet.\n\nThat instruction applies to older models alone.',
-    'Disconnect mains power before servicing the cabinet.\n\nNewer hardware follows a different procedure.',
-    'Disconnect mains power before servicing the cabinet.\n\nNewer hardware follows a different procedure. The packing list is on file.',
-    'Disconnect mains power before servicing the cabinet.\n\n## Newer hardware follows a different procedure.',
-    'Disconnect mains power before servicing the cabinet.\n\n| Note | Detail |\n| --- | --- |\n| Frame | Newer hardware follows a different procedure. |',
-    'Disconnect mains power before servicing the cabinet.\n\n[Newer hardware follows a different procedure.](https://www.chipshow.com/guides/front-service-clearance/)',
+    rule,
+    `${rule} This step is optional.`,
+    `${rule}\n\nNewer hardware follows a different procedure.`,
+    `${rule}\n\nNewer hardware follows a different procedure. The packing list is on file.`,
+    `## ${rule}`,
+    `| Rule | Detail |\n| --- | --- |\n| Power | ${rule} |`,
+    `[${rule}](https://www.chipshow.com/guides/front-service-clearance/)`,
   ]) {
     const body = draft.body_en.replace('## Frequently Asked Questions', snippet + '\n\n## Frequently Asked Questions');
     const rev = {...review, readability:{...review.readability!, bodyHash:sha256(body)}};
-    const doc = studioReleaseDocument('B014-retract-guard', {...draft, body_en:body}, rev);
+    const doc = studioReleaseDocument('B014-unsigned-rule', {...draft, body_en:body}, rev);
     const copy = projectSiteCopy(doc, rev, [{
       media:{...figure, adoptedVersion:2, ocrCjkHits:0}, jpg,
       alt:draft.figures[0].alt_en, caption:draft.figures[0].caption_en,
     }], [], wave12InterlockPreset);
     assert.ok(copy.downgradedClaims.length > 0);
-    assert.equal(copy.articleHtml.includes('Disconnect mains power before servicing the cabinet.'), false);
-    assert.equal(copy.articleHtml.includes('This step is optional.'), false);
-    assert.equal(copy.articleHtml.includes('That advice is outdated.'), false);
-    assert.equal(copy.articleHtml.includes('Only for legacy units.'), false);
-    assert.equal(copy.articleHtml.includes('That instruction applies to older models alone.'), false);
-    assert.equal(copy.articleHtml.includes('Newer hardware follows a different procedure.'), false);
+    assert.equal(copy.articleHtml.includes(rule), false);
   }
-  const leadRetractBody = (draft.body_en.replace(lead, `${lead} Newer hardware follows a different procedure.`))
-    .replace('## Frequently Asked Questions', 'Disconnect mains power before servicing the cabinet.\n\n## Frequently Asked Questions');
-  const leadRev = {...review, readability:{...review.readability!, bodyHash:sha256(leadRetractBody)}};
-  const leadDoc = studioReleaseDocument('B014-lead-retract', {...draft, body_en:leadRetractBody}, leadRev);
+  const leadBody = draft.body_en.replace(lead, `${lead} ${rule}`);
+  const leadRev = {...review, readability:{...review.readability!, bodyHash:sha256(leadBody)}};
+  const leadDoc = studioReleaseDocument('B014-lead-rule', {...draft, title_en:rule, meta_description_en:rule, body_en:leadBody}, leadRev);
   const leadCopy = projectSiteCopy(leadDoc, leadRev, [{
     media:{...figure, adoptedVersion:2, ocrCjkHits:0}, jpg,
-    alt:draft.figures[0].alt_en, caption:draft.figures[0].caption_en,
+    alt:rule, caption:rule,
   }], [], wave12InterlockPreset);
-  assert.ok(leadCopy.downgradedClaims.length > 0);
-  assert.ok(leadCopy.failures.includes('PHYSICAL_SAFETY_RETRACTION'));
-  assert.equal(leadCopy.articleHtml.includes('Disconnect mains power before servicing the cabinet.'), false);
-  assert.equal(leadCopy.articleHtml.includes('Newer hardware follows a different procedure.'), false);
+  assert.ok(leadCopy.failures.includes('PUBLIC_HEADLINE'));
+  assert.equal(leadCopy.articleHtml.includes(rule), false);
+  const direct = renderLocalSiteDraftPack({draftId:'B014-lead-rule', draftVersion:2}, leadRev, leadDoc, sha256('lead'), leadCopy);
+  assert.equal(direct.files['index.html'].toString().includes(rule), false);
+  assert.equal(direct.pack.html.includes(rule), false);
   const faqRetractBody = draft.body_en.replace(
     '## Frequently Asked Questions',
-    'Disconnect mains power before servicing the cabinet.\n\n## Frequently Asked Questions',
+    `${rule}\n\n## Frequently Asked Questions`,
   ) + '\n\n**3. Is mains isolation optional?**\n\nYes.';
   const faqRev = {
     ...review,
@@ -411,7 +404,7 @@ test('projectSiteCopy blocks multi-sentence and cross-paragraph retractions of s
     alt:draft.figures[0].alt_en, caption:draft.figures[0].caption_en,
   }], [], wave12InterlockPreset);
   assert.ok(faqCopy.downgradedClaims.length > 0);
-  assert.equal(faqCopy.articleHtml.includes('Disconnect mains power before servicing the cabinet.'), false);
+  assert.equal(faqCopy.articleHtml.includes(rule), false);
   assert.equal(faqCopy.faqs.some(f => f.q.includes('Is mains isolation optional?')), false);
   assert.equal(JSON.stringify(faqCopy.graph).includes('Is mains isolation optional?'), false);
 });

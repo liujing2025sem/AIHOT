@@ -4,8 +4,8 @@ import type { BoundClaim } from '../geo-gate/index.ts';
 import { regionCompatible, type GateConfig, type Site } from '../kb-ingest/policy.ts';
 
 function plain(text: string) {
-  return decodeHTML(text.replace(/<[^>]+>/g, '')).normalize('NFKC').replace(/[\u2010-\u2015\u2212]/g, '-')
-    .replace(/[*_\x60]/g, '').replace(/\s+/g, ' ').trim();
+  return decodeHTML(text.replace(/<[^>]+>/g, '')).replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/^#{1,6}\s+/, '')
+    .normalize('NFKC').replace(/[\u2010-\u2015\u2212]/g, '-').replace(/[*_\x60]/g, '').replace(/\s+/g, ' ').trim();
 }
 
 const dimension = /\b(?:\d+(?:[.,]\d+)?|seventy)\s*[- ]?\s*(?:(?:mm|cm|m|in|inches|inch|ft|feet|millimet(?:er|re)s?|centimet(?:er|re)s?)\b|[″′"])/i;
@@ -46,7 +46,6 @@ const electricalEnergyOrState = /\b(?:power\w*|mains|electric\w*|volt\w*|amp\w*|
 const liveStateContinuity = /\b(?:live|operational|on[- ]air|uninterrupted|zero\s+downtime|no\s+(?:downtime|outage|blackout|shutdown|interruption)|(?:remains?|stays?|kept|left|still|continues?\s+(?:to\s+)?(?:be|run\w*|operat\w*|play\w*|display\w*|broadcast\w*|flow\w*|glow\w*|function\w*)|keeps?\s+(?:run\w*|operat\w*|play\w*|display\w*|broadcast\w*|glow\w*))\s+(?:active|running|powered|energized|on|on-?line|online|lit|illuminated|bright|functioning|working|at\s+\d+(?:\.\d+)?\s*(?:v|vac|vdc|kv|a|amp|amps|w|kw|hz))|(?:playback|video|signal|broadcast|display|screen|wall|cabinet|current|power|electricity)\s+(?:continues?|stays?\s+(?:on|active|running|bright|lit)|remains?\s+(?:on|active|running|bright|lit)))\b/i;
 const maintenanceOperation = /\b(?:servic\w*|maint\w*|replac\w*|swap\w*|exchang\w*|interchang\w*|change-?out\w*|remov\w*|extract\w*|repair\w*|rework\w*|refit\w*|retrofit\w*|overhaul\w*|disassembl\w*|reassembl\w*|detach\w*|unmount\w*|dismount\w*|eject\w*|chang\w*\s+(?:(?:a|an|the)\s+)?(?:module|modules|power\s+supply|psu|receiving\s+card|card|cabinet|part|parts|component|components)|pull\w*\s+(?:out\s+)?(?:(?:a|an|the)\s+)?(?:module|modules|power\s+supply|psu|receiving\s+card|card|cabinet|part|parts|component|components)|open\w*\s+(?:(?:a|an|the)\s+)?(?:cabinet|rear\s+cover|front\s+cover|module|housing|enclosure|panel)|access\w*\s+(?:the\s+)?(?:power\s+supply|psu|receiving\s+card|module|modules|internals|wiring|terminals))\b/i;
 const broadFieldWork = /\b(?:work\w*|intervention\w*|handling|troubleshoot\w*|adjust\w*|wiring|access\w*|open\w*|chang\w*|pull\w*)\b/i;
-const physicalRetraction = /\b(?:optional|voluntar\w*|outdated|obsolete|discretion|waiv\w*|overrid\w*|except\w*|unless|alone|solely|merely|exclusively|only\s+(?:if|when|for|on|in|to|with)|applies?\s+to|limited\s+to|restricted\s+to|reserved\s+for|older\s+models?|legacy\s+(?:models?|units?|cabinets?)|need\s+not|needn't|does\s+not\s+apply|do\s+not\s+apply|not\s+(?:required|needed|necessary|mandatory|strictly|applicable|binding|for)|advisory\s+only|unnecessary|needless|skip\w*|bypass\w*|omit\w*|disregard\w*|ignor\w*|non-?mandatory|instead|otherwise|however|alternatively|if\s+desired|if\s+preferred|when\s+convenient|if\s+convenient|leave\s+(?:it|power|mains)\s+on|keep\s+(?:it|power|mains)\s+on|may\s+(?:proceed|continue|skip|omit|bypass|leave|keep)|can\s+(?:proceed|continue|skip|omit|bypass|leave|keep)|(?:different|alternate|alternative|revised|updated|separate|other|another)\s+(?:procedure|process|method|step|steps|rule|rules|approach|practice|sequence|protocol|routine|handling|guideline|standard)s?|(?:newer|older|earlier|previous|prior|future|modern|legacy|next-?gen|current-?gen|20\d\d)\s+(?:hardware|models?|units?|cabinets?|displays?|screens?|modules?|series|revisions?|builds?|generations?|versions?|systems?)|exempt\w*|supersede\w*|caveats?|disclaimers?)\b|(?<!cabinet\s+service\s+)\b(?:procedures?|waivers?|overrides?)\b/i;
 const standaloneShutdownClaim = /\b(?:shut[ -]?down|shut\s+down|power[ -]?off|outage|downtime|blackout|de-?energiz\w*|power\s+cut|power\s+interruption|(?:mains|electrical|power)\s+isolation|isolat(?:e|ed|ing|ion)\s+(?:the\s+)?(?:mains|power|electrical\s+supply)|disconnect(?:ed|ing|ion)?\s+(?:the\s+)?(?:mains|power|electrical\s+supply))\b/i;
 const extraction = /\b(?:extract\w*|remov\w*|replac\w*|withdraw\w*|pull\w* out|slide\w* out|come[s]? out)\b/i;
 
@@ -55,20 +54,8 @@ function isExactSafeInstruction(text: string) {
     || exactSafeProhibition.test(text) || exactSafeDrawingCheck.test(text);
 }
 
-export function isSafePhysicalInstruction(text: string) {
-  return isExactSafeInstruction(plain(text));
-}
-
-export function hasPhysicalRetraction(text: string) {
-  return physicalRetraction.test(plain(text));
-}
-
-export function normalizePhysicalText(text: string) {
-  return plain(text);
-}
-
-function physicalReason(text: string) {
-  if (isExactSafeInstruction(text)) return undefined;
+function physicalReason(text: string, allowUnsignedSafetyInstructions: boolean) {
+  if (allowUnsignedSafetyInstructions && isExactSafeInstruction(text)) return undefined;
   const noUrls = text.replace(/https?:\/\/[^\s)]+/gi, ' ');
   const elecScrubbed = noUrls.replace(benignElectricalNoun, ' ');
   const svcScrubbed = noUrls.replace(benignServiceNoun, ' ');
@@ -89,7 +76,8 @@ function physicalReason(text: string) {
 
 /** A promotion for a drawing or a different statement cannot sign a physical operation. */
 export function downgradeUnverifiedPhysicalClaims(statements: readonly string[], claims: readonly BoundClaim[],
-  site: Site, policy: GateConfig): DowngradedClaim[] {
+  site: Site, policy: GateConfig, options?: { allowUnsignedSafetyInstructions?: boolean }): DowngradedClaim[] {
+  const allowUnsignedSafetyInstructions = options?.allowUnsignedSafetyInstructions ?? true;
   const signed = new Set(claims.filter(c => c.site === site && c.records.some(r =>
     r.normalized_state === 'VERIFIED' && r.publishable && ['ANSWER', 'SPEC_PARAM'].includes(r.record_type)
     && r.signed_physical_text === c.text && regionCompatible(r.region_scope, site, r.record_type, r.neutral_physical_spec, policy)))
@@ -97,7 +85,7 @@ export function downgradeUnverifiedPhysicalClaims(statements: readonly string[],
   const held = new Map<string, DowngradedClaim>();
   for (const original of statements) {
     const key = plain(original);
-    const reason = physicalReason(key);
+    const reason = physicalReason(key, allowUnsignedSafetyInstructions);
     if (reason && !signed.has(key)) held.set(key, {status:'PENDING', evidenceLevel:'schematic', reason, originalText:original});
   }
   return [...held.values()];
