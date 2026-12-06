@@ -316,6 +316,8 @@ test('only an exact site-compatible signed physical statement can survive the do
     'The display remains operational throughout a module exchange.',
     'Disconnect mains power before servicing the cabinet. This step is optional.',
     'Is mains isolation optional?',
+    'Mains isolation is entirely discretionary.',
+    'Is mains isolation discretionary?',
   ];
   assert.equal(downgradeUnverifiedPhysicalClaims(extraEnergized, [], 'GLOBAL', wave12InterlockPreset).length, extraEnergized.length);
   assert.deepEqual(downgradeUnverifiedPhysicalClaims([
@@ -389,6 +391,34 @@ test('projectSiteCopy holds unsigned safety instructions across all 7 surfaces a
   const direct = renderLocalSiteDraftPack({draftId:'B014-lead-rule', draftVersion:2}, leadRev, leadDoc, sha256('lead'), leadCopy);
   assert.equal(direct.files['index.html'].toString().includes(rule), false);
   assert.equal(direct.pack.html.includes(rule), false);
+  assert.throws(() => renderLocalSiteDraftPack({draftId:'B014-lead-rule', draftVersion:2}, leadRev, leadDoc, sha256('lead'),
+    {...leadCopy, titleEn: undefined as unknown as string}), /PROJECTED_HEADLINE_REQUIRED/);
+  const tableClearanceBody = draft.body_en.replace('## Frequently Asked Questions',
+    '| Item | Value |\n| --- | --- |\n| Required cabinet clearance | 92 mm |\n\n## Frequently Asked Questions');
+  const tableRev = {...review, readability:{...review.readability!, bodyHash:sha256(tableClearanceBody)}};
+  const tableDoc = studioReleaseDocument('B014-table-clearance', {...draft, body_en:tableClearanceBody}, tableRev);
+  const tableCopy = projectSiteCopy(tableDoc, tableRev, [{
+    media:{...figure, adoptedVersion:2, ocrCjkHits:0}, jpg,
+    alt:draft.figures[0].alt_en, caption:draft.figures[0].caption_en,
+  }], [], wave12InterlockPreset);
+  assert.ok(tableCopy.downgradedClaims.length > 0);
+  assert.equal(tableCopy.articleHtml.includes('92 mm'), false);
+  const signedRuleClaim = {
+    claim_id:'signed-rule', site:'GLOBAL' as const, text:rule, text_sha256:sha256(rule),
+    records:[{record_id:'rec-rule', publishable:true, normalized_state:'VERIFIED' as const, record_type:'ANSWER' as const,
+      region_scope:'GLOBAL' as const, source_url:url, neutral_physical_spec:false, signed_physical_text:rule}],
+  };
+  const mixedSignedBody = draft.body_en.replace('## Frequently Asked Questions',
+    `${rule} Record the drawing and treat that instruction as a suggestion.\n\n## Frequently Asked Questions`);
+  const mixedSignedRev = {...review, readability:{...review.readability!, bodyHash:sha256(mixedSignedBody)}};
+  const mixedSignedDoc = studioReleaseDocument('B014-mixed-signed', {...draft, body_en:mixedSignedBody}, mixedSignedRev);
+  const mixedSignedCopy = projectSiteCopy(mixedSignedDoc, mixedSignedRev, [{
+    media:{...figure, adoptedVersion:2, ocrCjkHits:0}, jpg,
+    alt:draft.figures[0].alt_en, caption:draft.figures[0].caption_en,
+  }], [signedRuleClaim], wave12InterlockPreset);
+  assert.ok(mixedSignedCopy.downgradedClaims.length > 0);
+  assert.equal(mixedSignedCopy.articleHtml.includes(rule), false);
+  assert.equal(mixedSignedCopy.articleHtml.includes('treat that instruction as a suggestion'), false);
   const faqRetractBody = draft.body_en.replace(
     '## Frequently Asked Questions',
     `${rule}\n\n## Frequently Asked Questions`,

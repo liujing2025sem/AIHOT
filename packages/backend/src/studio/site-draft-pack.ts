@@ -39,14 +39,14 @@ export async function compileLocalSiteDraftPack(db: postgres.Sql, input: Interlo
 }
 
 type FigureSrcMode = 'data-uri' | 'archive';
-type PageCopy = Pick<ReturnType<typeof projectSiteCopy>,'articleHtml'|'faqs'|'figures'|'routing'|'candidates'|'relatedLinks'|'engineeringBasis'>
-  & Partial<Pick<ReturnType<typeof projectSiteCopy>,'titleEn'|'metaDescriptionEn'>>;
+type PageCopy = Pick<ReturnType<typeof projectSiteCopy>,'titleEn'|'metaDescriptionEn'|'articleHtml'|'faqs'|'figures'|'routing'|'candidates'|'relatedLinks'|'engineeringBasis'>;
 
 export function renderLocalSiteDraftPack(input:InterlockDraftRequest, review:StudioInterlockReview,
-  doc:{titleEn:string; metaDescriptionEn:string}, contentHash:string, page:PageCopy, srcMode:FigureSrcMode = 'data-uri', dates?:DraftDates) {
-  const {articleHtml, faqs, figures} = page;
-  const titleEn = page.titleEn ?? doc.titleEn;
-  const metaDescriptionEn = page.metaDescriptionEn ?? doc.metaDescriptionEn;
+  _doc:{titleEn:string; metaDescriptionEn:string}, contentHash:string, page:PageCopy, srcMode:FigureSrcMode = 'data-uri', dates?:DraftDates) {
+  const {articleHtml, faqs, figures, titleEn, metaDescriptionEn} = page;
+  if (typeof titleEn !== 'string' || !titleEn.trim() || typeof metaDescriptionEn !== 'string' || !metaDescriptionEn.trim()) {
+    throw RangeError('PROJECTED_HEADLINE_REQUIRED');
+  }
   const {workItemId, questionId, site, canonicalUrl, artifactId} = review;
   const {draftId, draftVersion} = input;
   const {routing, candidates} = page;

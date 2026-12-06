@@ -10,7 +10,7 @@ import type { StudioInterlockReview } from '@aihot/contracts/studio-interlock';
 import { stableJson } from '../lib/ids.ts';
 import { renderReviewedBody } from '../studio/studio-reviewed-html.ts';
 import { checkSiteRouting } from './three-site-routing.ts';
-import { downgradeUnverifiedPhysicalClaims } from './physical-claims.ts';
+import { downgradeUnverifiedPhysicalClaims, normalizePhysicalText, signedPhysicalTexts } from './physical-claims.ts';
 
 const faqHeading = /^## Frequently Asked Questions[^\n]*$/m;
 const hedging = /for reference only|subject to actual|disclaimer|仅供参考|免责声明|具体以实际为准/i;
@@ -25,11 +25,21 @@ function splitSentences(text: string) {
 /** Screen every public surface uniformly: unsigned physical maintenance or isolation rules require signed_physical_text. */
 export function projectSiteCopy(doc: CandidateDocument, review: StudioInterlockReview, figures: AdoptedFigure[], claims: BoundClaim[], config: GateConfig, isVmsTopic = false) {
   const held = new Map<string, DowngradedClaim>();
+  const signed = signedPhysicalTexts(claims, doc.site, config);
   function eligible(text: string) {
     const [pending] = downgradeUnverifiedPhysicalClaims([text], claims, doc.site, config, {allowUnsignedSafetyInstructions:false});
     if (!pending) return true;
     held.set(pending.originalText, pending);
     return false;
+  }
+  function screenParagraph(block: string) {
+    if (eligible(block)) return block;
+    const sentences = splitSentences(block);
+    if (sentences.length <= 1 || sentences.some(s => signed.has(normalizePhysicalText(s)))) return '';
+    const kept = sentences.filter(eligible);
+    if (kept.length === sentences.length) return '';
+    const joined = kept.join(' ');
+    return kept.length && eligible(joined) ? joined : '';
   }
   for (const text of review.proposedClaims) eligible(text);
   const body = publicBody(doc.markdown);
@@ -40,22 +50,27 @@ export function projectSiteCopy(doc: CandidateDocument, review: StudioInterlockR
   const rawBlocks = [article, remainder].filter(Boolean).join('\n\n').trim().split(/\n\s*\n/);
   function screenTable(block: string) {
     const lines = block.trim().split('\n').map(l => l.trim()).filter(Boolean);
+    let headers: string[] = [];
     for (const line of lines) {
       const cells = line.replace(/^\||\|$/g, '').split('|').map(c => c.trim());
       if (cells.every(c => /^:?-{2,}:?$/.test(c))) continue;
-      for (const cell of cells) {
-        if (cell && !splitSentences(cell).every(eligible)) return '';
+      if (!headers.length) headers = cells;
+      if (!eligible(cells.join(' '))) return '';
+      for (let i = 0; i < cells.length; i++) {
+        const cell = cells[i];
+        if (cell && (!eligible(cell) || !splitSentences(cell).every(eligible))) return '';
+        if (cell && headers[i] && headers !== cells && !eligible(`${headers[i]} ${cell}`)) return '';
       }
     }
     return block;
   }
   const safeMarkdown = rawBlocks.map(block => {
     const t = block.trim();
-    if (/^#{1,6}\s/.test(t)) return splitSentences(t.replace(/^#{1,6}\s+/, '')).every(eligible) ? block : '';
+    if (/^#{1,6}\s/.test(t)) return screenParagraph(t.replace(/^#{1,6}\s+/, '')) === t.replace(/^#{1,6}\s+/, '') ? block : '';
     if (t.startsWith('|')) return screenTable(t);
     const bareLink = t.match(/^\[([^\]]+)\]\(https?:\/\/[^\s)]+\)$/);
-    if (bareLink) return splitSentences(bareLink[1]).every(eligible) ? block : '';
-    return splitSentences(t).filter(eligible).join(' ');
+    if (bareLink) return screenParagraph(bareLink[1]) === bareLink[1] ? block : '';
+    return screenParagraph(t);
   }).filter(Boolean).join('\n\n');
   const faqs = visibleFaqs(body).filter(({q, a}) => {
     const question = splitSentences(q).every(eligible);
@@ -64,12 +79,13 @@ export function projectSiteCopy(doc: CandidateDocument, review: StudioInterlockR
   });
   const publicFigures = figures.map(f => {
     const label = f.media.evidenceLevel === 'schematic' ? 'Cabinet service schematic.' : 'Cabinet service photograph.';
-    const altOk = Boolean(f.alt.trim()) && splitSentences(f.alt).every(eligible);
-    const capOk = Boolean(f.caption.trim()) && splitSentences(f.caption).every(eligible);
+    const alt = f.alt.trim(), caption = f.caption.trim();
+    const altOk = Boolean(alt) && screenParagraph(alt) === alt;
+    const capOk = Boolean(caption) && screenParagraph(caption) === caption;
     return {...f, alt:altOk ? f.alt : label, caption:capOk ? f.caption : label};
   });
-  const validTitle = splitSentences(doc.titleEn).every(eligible);
-  const validDescription = splitSentences(doc.metaDescriptionEn).every(eligible);
+  const validTitle = screenParagraph(doc.titleEn.trim()) === doc.titleEn.trim();
+  const validDescription = screenParagraph(doc.metaDescriptionEn.trim()) === doc.metaDescriptionEn.trim();
   if (!validTitle || !validDescription) failures.push('PUBLIC_HEADLINE');
   const safeTitleEn = validTitle ? doc.titleEn : fallbackTitle;
   const safeMetaDescriptionEn = validDescription ? doc.metaDescriptionEn : fallbackDescription;
@@ -91,13 +107,11 @@ export function projectSiteCopy(doc: CandidateDocument, review: StudioInterlockR
   if (!lead.is('p') || wordCount < 45 || wordCount > 60) failures.push('DIRECT_ANSWER');
   lead.attr('id', 'direct-answer');
   const rawRelatedLinks = review.relatedLinks ?? [];
-  const safeRelatedLinks = rawRelatedLinks.filter(l => splitSentences(l.label).every(eligible));
+  const safeRelatedLinks = rawRelatedLinks.filter(l => screenParagraph(l.label.trim()) === l.label.trim());
   if (safeRelatedLinks.length !== rawRelatedLinks.length) failures.push('RELATED_LINK_CLAIM');
   const rawBasis = review.engineeringBasis ?? '';
-  const basisSentences = splitSentences(rawBasis);
-  const safeBasisSentences = basisSentences.filter(eligible);
-  if (safeBasisSentences.length !== basisSentences.length) failures.push('ENGINEERING_BASIS');
-  const basis = safeBasisSentences.join(' ');
+  const basis = rawBasis.trim() ? screenParagraph(rawBasis.trim()) : '';
+  if (rawBasis.trim() && basis !== rawBasis.trim()) failures.push('ENGINEERING_BASIS');
   const surface = [safeTitleEn, safeMetaDescriptionEn, articleDom.root().text(), ...faqs.flatMap(f => [f.q,f.a]),
     ...publicFigures.flatMap(f => [f.alt,f.caption]), ...safeRelatedLinks.map(l => l.label)].join('\n');
   if (publicClaims.some(claim => !surface.includes(claim.text))) failures.push('CLAIM_TEXT');

@@ -40,11 +40,10 @@ const exactSafeDrawingCheck = new RegExp(
   `^(?:check|review|verify|confirm|inspect)\\s+(?:the\\s+)?(?:current\\s+|approved\\s+|latest\\s+)?(?:cabinet|frame|installation|service)\\s+drawing\\s+(?:before|prior\\s+to)\\s+${servicePhrase}\\.?$`,
   'i',
 );
-const negationOrOptional = /\b(?:without|no|not|never|zero|optional|unnecessary|needless|avoid\w*|skip\w*|bypass\w*|omit\w*|eliminat\w*|free\s+of|does\s+not|do\s+not|doesn't|don't|need\s+not|needn't|isn't|aren't|non-?disruptive|or)\b/i;
 const directEnergized = /\b(?:(?:7|seven)[ -]*pin|hot[ -]*(?:swap\w*|plug\w*)|powered[ -]*on|power[ -]*on|(?:live|powered)[ -]*(?:maintenance|servic\w*|swap\w*|replac\w*|power|supply|mains|work|cabinet|display|module)|under (?:live )?(?:power|load)|uninterrupted (?:operation|playback|display|broadcast|service|power|running)|runs?\s+uninterrupted)\b|(?<!de-?)\benergiz\w*\b/i;
 const electricalEnergyOrState = /\b(?:power\w*|mains|electric\w*|volt\w*|amp\w*|\d+(?:\.\d+)?\s*(?:v|vac|vdc|kv|a|amp|amps|w|kw|hz)|terminals?|(?:draw(?:s|ing)?|carry(?:ing)?|conduct(?:s|ing)?|flow(?:s|ing)?|electrical|electric|mains|ac|dc|load|supply|input|line)\s+current|current\s+(?:flow\w*|draw\w*|pass\w*|load|supply|remains?|continues?|stays?)|circuit\w*|breaker\w*|busbar\w*|grid|feed|supply|shut[ -]?down|shut\s+down|outage|downtime|blackout|live|switched\s+on|turned\s+on|remains?\s+on|stays?\s+on|left\s+on|kept\s+on|still\s+on|running|active|operational|functioning|on-?line|online|lit|illuminated|emitting\s+light|on[- ]air|broadcast\w*|playback|video|signal|interrupt\w*|continuous\s+operation|normal\s+operation|stays?\s+bright|remains?\s+bright|charged|unplug\w*|de-?energiz\w*|disconnect\w*|isolat\w*)\b/i;
 const liveStateContinuity = /\b(?:live|operational|on[- ]air|uninterrupted|zero\s+downtime|no\s+(?:downtime|outage|blackout|shutdown|interruption)|(?:remains?|stays?|kept|left|still|continues?\s+(?:to\s+)?(?:be|run\w*|operat\w*|play\w*|display\w*|broadcast\w*|flow\w*|glow\w*|function\w*)|keeps?\s+(?:run\w*|operat\w*|play\w*|display\w*|broadcast\w*|glow\w*))\s+(?:active|running|powered|energized|on|on-?line|online|lit|illuminated|bright|functioning|working|at\s+\d+(?:\.\d+)?\s*(?:v|vac|vdc|kv|a|amp|amps|w|kw|hz))|(?:playback|video|signal|broadcast|display|screen|wall|cabinet|current|power|electricity)\s+(?:continues?|stays?\s+(?:on|active|running|bright|lit)|remains?\s+(?:on|active|running|bright|lit)))\b/i;
-const maintenanceOperation = /\b(?:servic\w*|maint\w*|replac\w*|swap\w*|exchang\w*|interchang\w*|change-?out\w*|remov\w*|extract\w*|repair\w*|rework\w*|refit\w*|retrofit\w*|overhaul\w*|disassembl\w*|reassembl\w*|detach\w*|unmount\w*|dismount\w*|eject\w*|chang\w*\s+(?:(?:a|an|the)\s+)?(?:module|modules|power\s+supply|psu|receiving\s+card|card|cabinet|part|parts|component|components)|pull\w*\s+(?:out\s+)?(?:(?:a|an|the)\s+)?(?:module|modules|power\s+supply|psu|receiving\s+card|card|cabinet|part|parts|component|components)|open\w*\s+(?:(?:a|an|the)\s+)?(?:cabinet|rear\s+cover|front\s+cover|module|housing|enclosure|panel)|access\w*\s+(?:the\s+)?(?:power\s+supply|psu|receiving\s+card|module|modules|internals|wiring|terminals))\b/i;
+const maintenanceOperation = /\b(?:servic\w*|maint\w*|replac\w*|swap\w*|exchang\w*|interchang\w*|change-?out\w*|remov\w*|extract\w*|repair\w*|rework\w*|refit\w*|retrofit\w*|overhaul\w*|disassembl\w*|reassembl\w*|detach\w*|unmount\w*|dismount\w*|eject\w*|chang\w*\s+(?:(?:a|an|the)\s+)?(?:module|modules|power\s+supply|psu|receiving\s+card|card|cabinet|unit|display|screen|part|parts|component|components)|pull\w*\s+(?:out\s+)?(?:(?:a|an|the)\s+)?(?:module|modules|power\s+supply|psu|receiving\s+card|card|cabinet|unit|part|parts|component|components)|open\w*\s+(?:(?:a|an|the)\s+)?(?:cabinet|unit|display|screen|wall|rear\s+cover|front\s+cover|module|housing|enclosure|panel)|access\w*\s+(?:the\s+)?(?:power\s+supply|psu|receiving\s+card|module|modules|internals|wiring|terminals))\b/i;
 const broadFieldWork = /\b(?:work\w*|intervention\w*|handling|troubleshoot\w*|adjust\w*|wiring|access\w*|open\w*|chang\w*|pull\w*)\b/i;
 const standaloneShutdownClaim = /\b(?:shut[ -]?down|shut\s+down|power[ -]?off|outage|downtime|blackout|de-?energiz\w*|power\s+cut|power\s+interruption|(?:mains|electrical|power)\s+isolation|isolat(?:e|ed|ing|ion)\s+(?:the\s+)?(?:mains|power|electrical\s+supply)|disconnect(?:ed|ing|ion)?\s+(?:the\s+)?(?:mains|power|electrical\s+supply))\b/i;
 const extraction = /\b(?:extract\w*|remov\w*|replac\w*|withdraw\w*|pull\w* out|slide\w* out|come[s]? out)\b/i;
@@ -54,6 +53,17 @@ function isExactSafeInstruction(text: string) {
     || exactSafeProhibition.test(text) || exactSafeDrawingCheck.test(text);
 }
 
+export function normalizePhysicalText(text: string) {
+  return plain(text);
+}
+
+export function signedPhysicalTexts(claims: readonly BoundClaim[], site: Site, policy: GateConfig): Set<string> {
+  return new Set(claims.filter(c => c.site === site && c.records.some(r =>
+    r.normalized_state === 'VERIFIED' && r.publishable && ['ANSWER', 'SPEC_PARAM'].includes(r.record_type)
+    && r.signed_physical_text === c.text && regionCompatible(r.region_scope, site, r.record_type, r.neutral_physical_spec, policy)))
+    .map(c => plain(c.text)));
+}
+
 function physicalReason(text: string, allowUnsignedSafetyInstructions: boolean) {
   if (allowUnsignedSafetyInstructions && isExactSafeInstruction(text)) return undefined;
   const noUrls = text.replace(/https?:\/\/[^\s)]+/gi, ' ');
@@ -61,7 +71,7 @@ function physicalReason(text: string, allowUnsignedSafetyInstructions: boolean) 
   const svcScrubbed = noUrls.replace(benignServiceNoun, ' ');
   if (directEnergized.test(text)
     || liveStateContinuity.test(elecScrubbed)
-    || standaloneShutdownClaim.test(text) && negationOrOptional.test(text)
+    || standaloneShutdownClaim.test(text)
     || electricalEnergyOrState.test(elecScrubbed) && (maintenanceOperation.test(svcScrubbed) || broadFieldWork.test(elecScrubbed)))
     return 'Connector configuration or energized servicing needs signed physical evidence.';
   if (dimension.test(text) && (serviceSpace.test(text) || /\b(?:70|seventy)[ -]*(?:mm|millimet)/i.test(text)))
@@ -78,10 +88,7 @@ function physicalReason(text: string, allowUnsignedSafetyInstructions: boolean) 
 export function downgradeUnverifiedPhysicalClaims(statements: readonly string[], claims: readonly BoundClaim[],
   site: Site, policy: GateConfig, options?: { allowUnsignedSafetyInstructions?: boolean }): DowngradedClaim[] {
   const allowUnsignedSafetyInstructions = options?.allowUnsignedSafetyInstructions ?? true;
-  const signed = new Set(claims.filter(c => c.site === site && c.records.some(r =>
-    r.normalized_state === 'VERIFIED' && r.publishable && ['ANSWER', 'SPEC_PARAM'].includes(r.record_type)
-    && r.signed_physical_text === c.text && regionCompatible(r.region_scope, site, r.record_type, r.neutral_physical_spec, policy)))
-    .map(c => plain(c.text)));
+  const signed = signedPhysicalTexts(claims, site, policy);
   const held = new Map<string, DowngradedClaim>();
   for (const original of statements) {
     const key = plain(original);
