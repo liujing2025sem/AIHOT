@@ -364,6 +364,10 @@ test('projectSiteCopy blocks multi-sentence and cross-paragraph retractions of s
     'Disconnect mains power before servicing the cabinet. Only for legacy units.',
     'Disconnect mains power before servicing the cabinet.\n\nThat instruction applies to older models alone.',
     'Disconnect mains power before servicing the cabinet.\n\nNewer hardware follows a different procedure.',
+    'Disconnect mains power before servicing the cabinet.\n\nNewer hardware follows a different procedure. The packing list is on file.',
+    'Disconnect mains power before servicing the cabinet.\n\n## Newer hardware follows a different procedure.',
+    'Disconnect mains power before servicing the cabinet.\n\n| Note | Detail |\n| --- | --- |\n| Frame | Newer hardware follows a different procedure. |',
+    'Disconnect mains power before servicing the cabinet.\n\n[Newer hardware follows a different procedure.](https://www.chipshow.com/guides/front-service-clearance/)',
   ]) {
     const body = draft.body_en.replace('## Frequently Asked Questions', snippet + '\n\n## Frequently Asked Questions');
     const rev = {...review, readability:{...review.readability!, bodyHash:sha256(body)}};
@@ -380,6 +384,18 @@ test('projectSiteCopy blocks multi-sentence and cross-paragraph retractions of s
     assert.equal(copy.articleHtml.includes('That instruction applies to older models alone.'), false);
     assert.equal(copy.articleHtml.includes('Newer hardware follows a different procedure.'), false);
   }
+  const leadRetractBody = (draft.body_en.replace(lead, `${lead} Newer hardware follows a different procedure.`))
+    .replace('## Frequently Asked Questions', 'Disconnect mains power before servicing the cabinet.\n\n## Frequently Asked Questions');
+  const leadRev = {...review, readability:{...review.readability!, bodyHash:sha256(leadRetractBody)}};
+  const leadDoc = studioReleaseDocument('B014-lead-retract', {...draft, body_en:leadRetractBody}, leadRev);
+  const leadCopy = projectSiteCopy(leadDoc, leadRev, [{
+    media:{...figure, adoptedVersion:2, ocrCjkHits:0}, jpg,
+    alt:draft.figures[0].alt_en, caption:draft.figures[0].caption_en,
+  }], [], wave12InterlockPreset);
+  assert.ok(leadCopy.downgradedClaims.length > 0);
+  assert.ok(leadCopy.failures.includes('PHYSICAL_SAFETY_RETRACTION'));
+  assert.equal(leadCopy.articleHtml.includes('Disconnect mains power before servicing the cabinet.'), false);
+  assert.equal(leadCopy.articleHtml.includes('Newer hardware follows a different procedure.'), false);
   const faqRetractBody = draft.body_en.replace(
     '## Frequently Asked Questions',
     'Disconnect mains power before servicing the cabinet.\n\n## Frequently Asked Questions',
