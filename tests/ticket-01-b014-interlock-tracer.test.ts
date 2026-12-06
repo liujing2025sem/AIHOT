@@ -305,6 +305,12 @@ test('only an exact site-compatible signed physical statement can survive the do
     'Disconnect the data cable before servicing the powered cabinet.',
     'Disconnect mains power before servicing the controller and keep the adjacent cabinet energized throughout module replacement.',
     'Do not service the cabinet until it is energized.',
+    'Only service the power supply after turning off the screen.',
+    'The display remains operational throughout component replacement.',
+    'The module terminals remain at 48 V throughout replacement.',
+    'The cabinet stays warm and glowing while technicians swap parts.',
+    'The display remains operational during front cabinet work.',
+    'De-energize the screen before servicing the power supply.',
   ];
   assert.equal(downgradeUnverifiedPhysicalClaims(extraEnergized, [], 'GLOBAL', wave12InterlockPreset).length, extraEnergized.length);
   assert.deepEqual(downgradeUnverifiedPhysicalClaims([

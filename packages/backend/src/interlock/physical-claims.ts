@@ -10,45 +10,57 @@ function plain(text: string) {
 
 const dimension = /\b(?:\d+(?:[.,]\d+)?|seventy)\s*[- ]?\s*(?:(?:mm|cm|m|in|inches|inch|ft|feet|millimet(?:er|re)s?|centimet(?:er|re)s?)\b|[″′"])/i;
 const serviceSpace = /\b(?:clearance|gap|travel|stroke|depth|opening|extraction|service space|withdrawal|standoff|headroom)\b/i;
-// Fail-closed boundary: any unsigned sentence pairing electrical energy, power state, or active playback
-// with a maintenance action is held unless the ENTIRE sentence (^...$, zero wildcards) matches a strict
-// unconditional de-energize-before-service or live-work-prohibition grammar.
-const benignElectricalNoun = /\b(?:power suppl(?:y|ies)|power(?: and data)? cables?|power rating|power review|power draw|supply drawing|project service)\b/gi;
-const powerTarget = '(?:the\\s+)?(?:mains(?:\\s+power)?|electrical\\s+supply|power\\s+supply|power|cabinet|display|screen|wall|unit)';
-const serviceUnit = '(?:the\\s+)?(?:power\\s+supply|receiving\\s+card|cabinet|display|screen|wall|module|modules|unit|rear\\s+cover|front\\s+cover)';
-const isolateVerb = '(?:disconnect|isolate|shut\\s+down|shut\\s+off|power\\s+off|power\\s+down|turn\\s+off|switch\\s+off|de-?energize|unplug)';
-const isolateGerund = '(?:disconnecting|isolating|shutting\\s+(?:down|off)|powering\\s+(?:off|down)|turning\\s+off|switching\\s+off|de-?energizing|unplugging)';
-const serviceWord = '(?:servic\\w*|maint\\w*|replac\\w*|swap\\w*|remov\\w*|extract\\w*|repair\\w*|open\\w*|access\\w*)';
+// Fail-closed boundary: any unsigned physical maintenance/replacement claim or electrical-energy field-work claim
+// is held unless the ENTIRE sentence (^...$, zero wildcards, finite closed vocabulary) matches an unconditional
+// mains-isolation, live-work-prohibition, or pre-service drawing-check rule.
+const benignServiceNoun = /\b(?:front\s+service\s+access|service\s+(?:access|path|opening|instructions?|drawing|schematic|photograph|guide)|project\s+service)\b/gi;
+const benignElectricalNoun = /\b(?:power\s+suppl(?:y|ies)|power(?:\s+and\s+data)?\s+cables?|power\s+rating|power\s+review|power\s+draw|supply\s+drawing|project\s+service)\b/gi;
+const mainsTarget = '(?:the\\s+)?(?:mains(?:\\s+power)?|electrical\\s+supply|ac\\s+power|power)';
+const hardwareUnit = '(?:the\\s+)?(?:cabinet|display|screen|wall|unit)';
+const serviceUnit = '(?:(?:the|a|an)\\s+)?(?:power\\s+supply|receiving\\s+card|cabinet|display|screen|wall|module|modules|unit|rear\\s+cover|front\\s+cover)';
+const mainsIsolateVerb = '(?:disconnect|isolate|shut\\s+down|shut\\s+off|power\\s+off|power\\s+down|turn\\s+off|switch\\s+off|de-?energize)';
+const mainsIsolateGerund = '(?:disconnecting|isolating|shutting\\s+(?:down|off)|powering\\s+(?:off|down)|turning\\s+off|switching\\s+off|de-?energizing)';
+const serviceVerb = '(?:service|servicing|maintain|maintaining|maintenance|replace|replacing|replacement|swap|swapping|remove|removing|removal|extract|extracting|extraction|repair|repairing|open|opening|access|accessing)';
+const servicePassive = '(?:serviced|maintained|replaced|swapped|removed|extracted|repaired|opened|accessed)';
+const serviceModifier = '(?:all|any|front|rear|module|cabinet|power\\s+supply|receiving\\s+card)';
+const servicePhrase = `(?:${serviceModifier}\\s+){0,2}${serviceVerb}(?:\\s+${serviceUnit})?`;
 const exactSafePowerOffBefore = new RegExp(
-  `^(?:always\\s+)?${isolateVerb}(?:\\s+and\\s+${isolateVerb})?\\s+${powerTarget}\\s+(?:before|prior\\s+to)\\s+(?:(?:all|any|front|rear|module|cabinet|power\\s+supply|receiving\\s+card)\\s+){0,2}${serviceWord}(?:\\s+${serviceUnit})?\\.?$`,
+  `^(?:always\\s+)?(?:${mainsIsolateVerb}(?:\\s+and\\s+${mainsIsolateVerb})?\\s+${mainsTarget}\\s+(?:before|prior\\s+to)\\s+${servicePhrase}|de-?energize\\s+${hardwareUnit}\\s+(?:before|prior\\s+to)\\s+(?:(?:front|rear)\\s+)?(?:service|servicing|maintenance))\\.?$`,
   'i',
 );
 const exactSafeOnlyAfterPowerOff = new RegExp(
-  `^only\\s+${serviceWord}\\s+${serviceUnit}\\s+after\\s+${isolateGerund}\\s+${powerTarget}\\.?$`,
+  `^only\\s+${serviceVerb}\\s+${serviceUnit}\\s+after\\s+${mainsIsolateGerund}\\s+${mainsTarget}\\.?$`,
   'i',
 );
 const exactSafeProhibition = new RegExp(
-  `^(?:(?:${serviceUnit}\\s+)?(?:must\\s+not|cannot)\\s+be\\s+|(?:never|do\\s+not|don't)\\s+)${serviceWord}(?:\\s+${serviceUnit})?\\s+(?:(?:while|when|with)\\s+(?:${powerTarget}\\s+)?(?:(?:is|are)\\s+)?(?:energized|live|powered(?:\\s+on)?|on|present)|under\\s+(?:live\\s+)?(?:power|load))\\.?$`,
+  `^(?:(?:${serviceUnit}\\s+)?(?:must\\s+not|cannot)\\s+be\\s+${servicePassive}|(?:never|do\\s+not|don't)\\s+${serviceVerb}(?:\\s+${serviceUnit})?)\\s+(?:(?:while|when|with)\\s+(?:(?:(?:${mainsTarget}|${hardwareUnit})\\s+)?(?:(?:is|are)\\s+)?(?:energized|live|powered(?:\\s+on)?|on)|${mainsTarget}\\s+(?:(?:is|are)\\s+)?present)|under\\s+(?:live\\s+)?(?:power|load))\\.?$`,
+  'i',
+);
+const exactSafeDrawingCheck = new RegExp(
+  `^(?:check|review|verify|confirm|inspect)\\s+(?:the\\s+)?(?:current\\s+|approved\\s+|latest\\s+)?(?:cabinet|frame|installation|service)\\s+drawing\\s+(?:before|prior\\s+to)\\s+${servicePhrase}\\.?$`,
   'i',
 );
 const negationOrOptional = /\b(?:without|no|not|never|zero|optional|unnecessary|needless|avoid\w*|skip\w*|bypass\w*|omit\w*|eliminat\w*|free\s+of|does\s+not|do\s+not|doesn't|don't|need\s+not|needn't|isn't|aren't|non-?disruptive|or)\b/i;
 const directEnergized = /\b(?:(?:7|seven)[ -]*pin|hot[ -]*(?:swap\w*|plug\w*)|powered[ -]*on|power[ -]*on|(?:live|powered)[ -]*(?:maintenance|servic\w*|swap\w*|replac\w*|power|supply|mains|work|cabinet|display|module)|under (?:live )?(?:power|load)|uninterrupted (?:operation|playback|display|broadcast|service|power|running)|runs?\s+uninterrupted)\b|(?<!de-?)\benergiz\w*\b/i;
-const electricalEnergyOrState = /\b(?:power\w*|mains|electric\w*|volt\w*|amp\w*|(?:draw(?:s|ing)?|carry(?:ing)?|conduct(?:s|ing)?|flow(?:s|ing)?|electrical|electric|mains|ac|dc|load|supply|input|line)\s+current|current\s+(?:flow\w*|draw\w*|pass\w*|load|supply|remains?|continues?|stays?)|circuit\w*|breaker\w*|busbar\w*|grid|feed|supply|shut[ -]?down|shut\s+down|outage|downtime|blackout|live|switched\s+on|turned\s+on|remains?\s+on|stays?\s+on|left\s+on|kept\s+on|still\s+on|running|active|lit|illuminated|emitting\s+light|on[- ]air|broadcast\w*|playback|video|signal|interrupt\w*|continuous\s+operation|normal\s+operation|stays?\s+bright|remains?\s+bright|charged|unplug\w*|de-?energiz\w*|disconnect\w*|isolat\w*)\b/i;
-const maintenanceAction = /\b(?:servic\w*|maint\w*|replac\w*|swap\w*|remov\w*|extract\w*|repair\w*|chang\w*|pull\w*|open\w*|access\w*)\b/i;
+const electricalEnergyOrState = /\b(?:power\w*|mains|electric\w*|volt\w*|amp\w*|\d+(?:\.\d+)?\s*(?:v|vac|vdc|kv|a|amp|amps|w|kw|hz)|terminals?|(?:draw(?:s|ing)?|carry(?:ing)?|conduct(?:s|ing)?|flow(?:s|ing)?|electrical|electric|mains|ac|dc|load|supply|input|line)\s+current|current\s+(?:flow\w*|draw\w*|pass\w*|load|supply|remains?|continues?|stays?)|circuit\w*|breaker\w*|busbar\w*|grid|feed|supply|shut[ -]?down|shut\s+down|outage|downtime|blackout|live|switched\s+on|turned\s+on|remains?\s+on|stays?\s+on|left\s+on|kept\s+on|still\s+on|running|active|operational|functioning|on-?line|online|lit|illuminated|emitting\s+light|on[- ]air|broadcast\w*|playback|video|signal|interrupt\w*|continuous\s+operation|normal\s+operation|stays?\s+bright|remains?\s+bright|charged|unplug\w*|de-?energiz\w*|disconnect\w*|isolat\w*)\b/i;
+const maintenanceOperation = /\b(?:servic(?:e|ed|es|ing)|maint(?:ain|ained|aining|enance)|replac(?:e|ed|es|ing|ement)|swap(?:s|ped|ping)?|remov(?:e|ed|es|ing|al)|extract(?:s|ed|ing|ion)?|repair(?:s|ed|ing)?|rework(?:s|ed|ing)?|chang(?:e|ed|es|ing)\s+(?:(?:a|an|the)\s+)?(?:module|modules|power\s+supply|psu|receiving\s+card|card|cabinet|part|parts|component|components)|pull(?:s|ed|ing)?\s+(?:out\s+)?(?:(?:a|an|the)\s+)?(?:module|modules|power\s+supply|psu|receiving\s+card|card|cabinet|part|parts|component|components)|open(?:s|ed|ing)?\s+(?:(?:a|an|the)\s+)?(?:cabinet|rear\s+cover|front\s+cover|module|housing|enclosure|panel)|access(?:es|ed|ing)?\s+(?:the\s+)?(?:power\s+supply|psu|receiving\s+card|module|modules|internals|wiring|terminals))\b/i;
+const broadFieldWork = /\b(?:work(?:s|ed|ing)?|intervention|handling|troubleshooting|adjustment|wiring|access(?:es|ed|ing)?|open(?:s|ed|ing)?|chang(?:e|ed|es|ing)|pull(?:s|ed|ing)?)\b/i;
 const standaloneShutdownClaim = /\b(?:shut[ -]?down|shut\s+down|power[ -]?off|outage|downtime|blackout|de-?energiz\w*|power\s+cut|power\s+interruption)\b/i;
 const extraction = /\b(?:extract\w*|remov\w*|replac\w*|withdraw\w*|pull\w* out|slide\w* out|come[s]? out)\b/i;
 
-function isUnverifiedEnergizedServicing(text: string) {
-  if (exactSafePowerOffBefore.test(text) || exactSafeOnlyAfterPowerOff.test(text) || exactSafeProhibition.test(text))
-    return false;
-  if (directEnergized.test(text)) return true;
-  if (standaloneShutdownClaim.test(text) && negationOrOptional.test(text)) return true;
-  const scrubbed = text.replace(benignElectricalNoun, ' ');
-  return electricalEnergyOrState.test(scrubbed) && maintenanceAction.test(scrubbed);
+function isExactSafeInstruction(text: string) {
+  return exactSafePowerOffBefore.test(text) || exactSafeOnlyAfterPowerOff.test(text)
+    || exactSafeProhibition.test(text) || exactSafeDrawingCheck.test(text);
 }
 
 function physicalReason(text: string) {
-  if (isUnverifiedEnergizedServicing(text))
+  if (isExactSafeInstruction(text)) return undefined;
+  const noUrls = text.replace(/https?:\/\/[^\s)]+/gi, ' ');
+  const elecScrubbed = noUrls.replace(benignElectricalNoun, ' ');
+  const svcScrubbed = noUrls.replace(benignServiceNoun, ' ');
+  if (directEnergized.test(text)
+    || standaloneShutdownClaim.test(text) && negationOrOptional.test(text)
+    || electricalEnergyOrState.test(elecScrubbed) && (maintenanceOperation.test(svcScrubbed) || broadFieldWork.test(elecScrubbed)))
     return 'Connector configuration or energized servicing needs signed physical evidence.';
   if (dimension.test(text) && (serviceSpace.test(text) || /\b(?:70|seventy)[ -]*(?:mm|millimet)/i.test(text)))
     return 'The service dimension needs a signed measurement for this configuration.';
@@ -56,6 +68,8 @@ function physicalReason(text: string) {
   if (/\b(?:guarantee\w*|assure\w*|zero|no rear)\b/i.test(text) && serviceSpace.test(text)
     || !inspectionQuestion && /\bfront(?:al)?\b/i.test(text) && extraction.test(text) && /\b(?:steel|frame|fully|full|guarantee\w*|can|allows?)\b/i.test(text))
     return 'Front extraction needs sign-off for the specified cabinet and frame.';
+  if (maintenanceOperation.test(svcScrubbed))
+    return 'Servicing or component-replacement claims need signed physical evidence.';
 }
 
 /** A promotion for a drawing or a different statement cannot sign a physical operation. */
