@@ -125,7 +125,6 @@ function DraftWorkspace({ row }: { row: Detail }) {
   useEffect(() => {
     const before = previous.current;
     previous.current = { id: row.id, stage };
-    // Only a committed step change moves focus. Saving, loading and cancelled exits do not.
     if (before.id === row.id && before.stage !== stage) stageHeading.current?.focus();
   }, [row.id, stage]);
   return <Editor key={row.version} row={row} stage={stage} stageHeadingRef={stageHeading} note={note} setNote={setNote} />;
@@ -366,7 +365,6 @@ function Editor({ row, stage, stageHeadingRef, note, setNote }: { row: Detail; s
     el.focus({ preventScroll: true });
     const f = location.finding;
     const text = el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement ? el.value : el.textContent ?? '';
-    // A local edit may have moved the old finding. Open its field without selecting unrelated text.
     if (f && text.slice(f.start, f.end) === f.quote) {
       if (el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement) el.setSelectionRange(f.start, f.end);
       else if (el.firstChild?.nodeType === Node.TEXT_NODE) {

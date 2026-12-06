@@ -51,6 +51,10 @@ jobs:
         env:
           MIGRATION_BASE: ${{ github.event.pull_request.base.sha || github.sha }}
         run: node scripts/check-migrations.ts --base "$MIGRATION_BASE"
+      - name: Production file sizes
+        env:
+          SIZE_BASE: ${{ github.event.pull_request.base.sha || github.event.before || github.sha }}
+        run: npm run check:size -- --base "$SIZE_BASE"
       - name: PostgreSQL backup tools
         # 恢复测试需要与 PostgreSQL 17 服务匹配的客户端，不能依赖 runner 的默认版本。
         run: |

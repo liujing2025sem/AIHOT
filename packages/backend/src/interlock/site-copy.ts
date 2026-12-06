@@ -48,7 +48,6 @@ export function projectSiteCopy(doc: CandidateDocument, review: StudioInterlockR
   const publicClaims = claims.filter(c => eligible(c.text));
   const removedIds = new Set(claims.filter(c => !publicClaims.includes(c)).map(c => c.claim_id));
   const claimIds = review.claimIds.filter(id => !removedIds.has(id));
-  // Both the reviewed source and the outward projection are sealed by the registered release hash.
   const sidecarJson = stableJson({json_ld:graph, reviewedSourceHash:artifactHash(doc), claimIds,
     figures:publicFigures.map(({media, alt, caption}) => ({slot:media.slot, alt, caption}))});
   const publicDoc = {...doc, markdown, sidecarJson, expectedFaqs:faqs.length,

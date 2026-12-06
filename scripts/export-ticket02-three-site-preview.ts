@@ -21,7 +21,6 @@ for (const target of site.options) {
   console.log(target, pack.questionId, path.join(folder, 'index.html'));
 }
 
-// A host can attach with --cdp=http://127.0.0.1:9222. The default export never starts a browser.
 if (values.cdp && !values['skip-browser-in-sandbox']) {
   const endpoint = z.httpUrl({hostname:/^(?:127\.0\.0\.1|localhost)$/}).parse(values.cdp);
   const {chromium} = await import('playwright-core');

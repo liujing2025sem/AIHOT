@@ -63,7 +63,6 @@ export function registerAdminStudioSeoGeo(app: FastifyInstance, readKnowledge = 
     const {files, ...response} = result;
     return response;
   }));
-  // Native links work without JS and recheck the current version before serving any bytes.
   app.get(base + '/local-draft-pack/:file', adminHandler(async (req, reply) => {
     const file = z.enum(['index.html', 'project-rfq.html', 'draft.zip']).parse(param(req, 'file'));
     const input = interlockDraftRequest.extend({draftVersion:z.coerce.number().int().positive()}).strip().parse(req.query);

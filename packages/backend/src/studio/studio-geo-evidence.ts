@@ -93,7 +93,6 @@ export function classifySourceUrlFromCatalog(
     const parsedId = rawId ? evidenceIdentitySchema.safeParse(rawId) : null;
     if (parsedId?.success) {
       const rawStatus = asString(ref.verificationStatus) ?? asString(ref.verification_status);
-      // Missing verificationStatus on a card ref stays unverified rather than implicitly promoted to verified_primary.
       const verificationStatus = (rawStatus === 'verified_primary' || rawStatus === 'verified_secondary' || rawStatus === 'archive_only' || rawStatus === 'unverified')
         ? rawStatus
         : 'unverified';
@@ -103,7 +102,6 @@ export function classifySourceUrlFromCatalog(
   }
   if (sourceHost) {
     const catalog = readCatalog();
-    // Match procurement examples by exact normalized URL only so an unrelated notice hosted on the same portal (e.g. bidlocker.us) cannot inherit another notice's verification status.
     const matchedExample = catalog.procurementExamples.find(
       ex => ex.sourceUrl === safeSourceUrl || (normalizedSource !== null && normalizeCompareUrl(ex.sourceUrl) === normalizedSource),
     );
@@ -125,7 +123,6 @@ export function classifySourceUrlFromCatalog(
       };
     }
   }
-  // Unlisted external URLs stay unverified until explicitly matched to a verified catalog authority or own Chipshow page.
   return { identity: 'EXTERNAL_AUTHORITY_REF', verificationStatus: 'unverified' };
 }
 

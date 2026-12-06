@@ -255,7 +255,6 @@ export function createAdminActionRunner(deps: AdminActionRunnerDeps): AdminActio
         return csrfOverride;
       }
     } catch (error) {
-      // Network and malformed refresh responses leave the original CSRF rejection available.
       if (signal.aborted || !(error instanceof TypeError || error instanceof SyntaxError)) throw error;
     }
     return null;

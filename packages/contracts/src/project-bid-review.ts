@@ -12,7 +12,6 @@ export function evaluateProjectBidMaterialCheck(input: ProjectBidCheckInput = {}
   const jurisdiction: ProjectJurisdiction = rawCtx?.jurisdiction ?? 'UNKNOWN';
   const scenario: ProjectScenario = rawCtx?.scenario ?? 'unknown';
 
-  // Tier 1: no_project_context
   if (!hasMeaningfulProjectContext(rawCtx)) {
     const items: ProjectRequirementEvaluation[] = REQUIREMENT_DEFS.map(def => ({
       id: def.id,
@@ -287,7 +286,6 @@ function collectSafeAttributionLines(input: BidKitExportInput): string[] {
   const seen = new Set<string>();
 
   for (const ref of input.externalReferences ?? []) {
-    // Hard guard: BENCHMARK_ONLY / benchmark_internal_only NEVER enters public English copy!
     if (ref.identity === 'BENCHMARK_ONLY' || ref.reuseMode === 'benchmark_internal_only') continue;
     if (ref.identity !== 'EXTERNAL_AUTHORITY_REF' && !ref.attributionRequired && !ref.attributionText) continue;
 
@@ -445,7 +443,6 @@ export function buildRfiClarificationBlockEn(input: BidKitExportInput = {}): str
     pushQ('Structural Load & Local PE/SE Stamp Boundary: Please confirm that the display manufacturer provides cabinet net weight and mounting interface drawings while wind-load engineering, supporting steel fabrication, and local licensed PE/SE structural stamping remain within the local structural/GC scope.');
     pushQ('Addenda, Service Clearance & Handover: Please confirm the latest acknowledged addendum, submission deadline with original time zone, required front/rear maintenance clearance (mm/in), and witness-testing/spare-parts deliverables.');
   } else {
-    // Include RFI questions for all unresolved applicable/unknown items (and mis-cited EN 12966!)
     const prioritized = check.items
       .filter(i => i.actionBucket === 'resolve_before_submittal' || i.actionBucket === 'owner_confirm')
       .sort((a, b) => Number(b.evidence === 'conflicting') - Number(a.evidence === 'conflicting') || Number(b.addendumFlagged) - Number(a.addendumFlagged) || a.priority - b.priority);
@@ -454,13 +451,11 @@ export function buildRfiClarificationBlockEn(input: BidKitExportInput = {}): str
       pushQ(`${item.labelEn}: ${item.rfiQuestionEn}`);
     }
 
-    // If EN 12966 was mis-cited on a non-roadway project, proactively add an RFI waiver clarification!
     const enItem = check.items.find(i => i.id === 'en_12966_roadway_vms');
     if (enItem?.applicability === 'not_applicable' && standardRequested(ctx?.requestedStandards, /\ben\s*12966\b/i)) {
       pushQ('EN 12966 Scope Clarification: Because EN 12966 covers roadway Variable Message Traffic Signs only, please confirm via addendum that EN 12966 is waived for this commercial/non-roadway display lot.');
     }
 
-    // Ensure at least 3 high-value RFI items even if most items are already covered
     if (questions.length < 3) {
       for (const fallbackId of ['power_structural_interface', 'emc_compliance_scope', 'addenda_and_submittal_alignment'] as const) {
         const item = check.items.find(i => i.id === fallbackId);

@@ -116,8 +116,6 @@ function parseStoredCollection<T>(
   key: string,
   schema: z.ZodType<T[]>,
 ): T[] {
-  // Missing row is legitimately empty; any present row must validate strictly or fail closed so
-  // subsequent writes never silently overwrite valid historical records with [].
   if (!byKey.has(key)) return [];
   const parsed = schema.safeParse(byKey.get(key));
   if (!parsed.success) {
@@ -384,8 +382,6 @@ export async function recordAiCitationCheck(
     const existingBySeenKey = trimmedKey
       ? citations.findIndex(c => c.outcomeId === outcomeId && c.seenKeys?.includes(trimmedKey))
       : -1;
-    // Exact Idempotency-Key replay (whether matched by seenKeys with or without explicit observation id, or by primary key-derived id):
-    // return current view with zero side effects or inquiry regression.
     if (trimmedKey && (existingBySeenKey >= 0 || (existingById >= 0 && !parsed.id?.trim()))) {
       return savedView(tx,current);
     }

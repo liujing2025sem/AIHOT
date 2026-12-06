@@ -1,6 +1,4 @@
 import type {ProjectCard} from '@aihot/contracts/studio-geo-revenue';
-// The operational workspace keeps collected sources in articles and reviewed drafts separately.
-// It reuses the tested file-handoff contract, audit log and optimistic versions.
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import postgres from 'postgres';
@@ -135,7 +133,6 @@ async function currentDraftGate(packet: Packet, draft: z.infer<typeof draftSchem
   const article=packet.articles.find(a=>a.binding.article_id===draft.source.article_id);
   const topic=editorialTopic(`${article?.title ?? ''}\n${article?.body_text ?? ''}`);
   const gate=evaluateDraft(packet,draft,{reviewLanguage:chineseStale?'en':undefined,publishedTexts:history.flatMap(r=>[r.en,r.zh]).filter(Boolean),newTopic:!!topic&&!history.some(r=>editorialTopic(`${r.en}\n${r.zh}`)===topic)});
-  // Persist work in progress; enforce these content contracts at approval/delivery instead.
   const findings=[...gate.findings];
   if(!draft.brief&&!draft.body_en.includes(draft.source.url)&&!(packet.pitch?.fragments_plan&&packet.pitch.output_type==='update'))findings.push({ruleId:'D1',severity:'BLOCK',field:'body_en',start:0,end:Math.min(300,draft.body_en.length),quote:draft.body_en.slice(0,300),reason:'英文稿缺少绑定原文链接；可以继续保存，交付前须补回出处。'});
   for(const field of ['title_en','body_en','meta_description_en'] as const){
@@ -175,7 +172,6 @@ async function prepareStudioTask(
     const [card] = await db<{ id: string; question_id: string | null; document: Record<string, unknown> }[]>`
       SELECT id, question_id, document FROM studio_recommendations WHERE id=${body.planning_context.card_id}`;
     if (!card) invalid('选题卡不存在，请重新选择。');
-    // Server-lock catalog provenance strictly from the authoritative recommendation card.
     const cardOrigin = card.document?.origin === 'catalog' ? 'catalog' as const : undefined;
     const lockedOrigin = cardOrigin ?? preservedPlan?.origin;
     // When the card explicitly stores catalog_refs (even []), never fall back to stale task-level catalog_refs.
@@ -269,7 +265,6 @@ export async function bindStudioTaskMaterials(id:string,input:unknown,actor:stri
     : previous.project_context;
   let packet: Packet;
   if (projectOnlyBind) {
-    // Patch ONLY project_context/project_materials onto the existing packet so snapshots, pitch, and received receipt stay intact.
     const existingRevById = new Map(previous.articles.map(a => [a.binding.article_id, a.binding.revision]));
     const nextMaterials = (body.project_materials ?? previous.project_materials)?.map(mat => {
       if (!mat.articleId) return mat;
@@ -553,7 +548,6 @@ export async function reviewStudioDraft(id: string, input: unknown, actor: strin
     const nextVersion=unchangedConfirmations?row.version:row.version+1;
     if(!unchangedConfirmations)await tx`UPDATE studio_drafts SET status=${status},version=version+1,updated_by=${actor},updated_at=now(),
       reviewed_by=${b.action === 'approve' ? actor : updatingConfirmations&&status==='approved' ? row.reviewed_by : null},reviewed_at=${b.action === 'approve' ? new Date() : updatingConfirmations&&status==='approved' ? row.reviewed_at : null} WHERE id=${id}`;
-    // Audit event names also identify historical confirmation records.
     const auditAction = updatingConfirmations ? 'studio.draft.confirm' : `studio.draft.${b.action}`;
     await audit(actor, auditAction, `studio-draft:${id}`, b.note || null, { status: row.status, version: row.version }, { status, version: nextVersion, document_hash:documentIdentity(row.document),confirmations,...(b.english_reviewed?{english_reviewed_hash:englishReviewHash(row.document)}:{}),...(sourceDate?{source_date:sourceDate}:{}),...(briefDates?{brief_source_dates:briefDates}:{}) }, { db: tx });
     return { id, status, version: nextVersion };
@@ -736,8 +730,6 @@ export async function extractStudioMaterial(id: string, actor: string) {
   }
   let detail: Awaited<ReturnType<typeof fetchDetail>>;
   try {
-    // The same HTML supplies the body and the source's explicit date rule. Manual repair does not
-    // spend a Jina call or replace an already readable body merely to fill a missing date.
     detail = await fetchDetail(before.url, source, { date: true, title: false, summary: false, body: needsBody });
   } catch (error) {
     const message = error instanceof Error ? error.message : '请求未完成';

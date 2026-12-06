@@ -44,6 +44,17 @@ export function articleGraph(title:string, description:string, url:string, faqs:
   ]};
 }
 
+export function attachmentMetadata(title:string, description:string, guideUrl:string, guideTitle:string, dates:DraftDates = previewDates) {
+  return {title, description, graph:{'@context':'https://schema.org', '@graph':[
+    {'@type':'WebPage', name:title, description, isPartOf:{'@id':guideUrl}, ...dates,
+      publisher:{'@type':'Organization', name:'Chipshow', url:new URL(guideUrl).origin}},
+    {'@type':'BreadcrumbList', itemListElement:[
+      {'@type':'ListItem', position:1, name:guideTitle, item:guideUrl},
+      {'@type':'ListItem', position:2, name:title},
+    ]},
+  ]}};
+}
+
 /** Identity for the registering producer and the reader. JSONB key order has no bearing on the hash. */
 export function studioReleaseDocument(draftId: string, draft: SiteDraftFields, review: StudioInterlockReview): CandidateDocument {
   const graph = reviewedArticleGraph(draft.title_en, draft.meta_description_en, review.canonicalUrl, review.faqs);

@@ -535,7 +535,6 @@ const PHONE_PII_RE = /(?:(?<!\d)\+\d{7,15}(?!\d)|(?<!\d)(?:\+?\d{1,3}[\s.-]?)?(?
 const INTERNAL_TOKEN_RE = /(?:\b(?:aihot|unishine|unishineled|hemao)\b|benchmark_only)/gi;
 
 function decodePublicField(value: string): string | null {
-  // Inspect nested redirect targets without rewriting their public URL.
   for (let depth = 0; depth < 5; depth++) {
     const decoded = value.replace(/(?:%[\da-f]{2})+/gi, encoded => {
       try { return decodeURIComponent(encoded); } catch { return encoded; }

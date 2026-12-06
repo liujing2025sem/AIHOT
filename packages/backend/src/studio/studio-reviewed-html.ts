@@ -24,7 +24,6 @@ export function sanitizeReviewedHtml(html: string) {
   });
 }
 
-/** Use one rendering path for the saved reading view and delivered English. */
 export function renderReviewedBody(source: string) {
   return sanitizeReviewedHtml(reviewedMarkdown.parse(unindentHtml(source), { async: false }));
 }

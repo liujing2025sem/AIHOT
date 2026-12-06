@@ -31,7 +31,6 @@ export function guideUrl(site:Site) {
 }
 export const frozenSnapshotSha256 = '333177a88c80464e9a4cca54b5f6c4fed5fef726cd853744b247f725ab8f5caf';
 
-// Generated educational diagrams and records are local fixtures. No factory measurements or translations are implied.
 export async function exampleDraft(site:Site, hreflangPages?:LocalizedPage[], overrides?:Partial<Record<'questionId'|'slug'|'answer'|'title'|'description'|'lead'|'question',string>> & {additionalClaims?:string[]}) {
   const spec = {...examples[site],...overrides}, questionId = spec.questionId;
   const url = 'https://'+siteRouting[site].canonicalHost+'/guides/'+spec.slug+'/';
@@ -75,5 +74,5 @@ export async function exampleDraft(site:Site, hreflangPages?:LocalizedPage[], ov
   const verdict = evaluateRelease({...copy.candidate, claims:copy.claims, mediaAssets:[{...media,...binding}], topicBridge:topic}, wave12InterlockPreset);
   assert.deepEqual([...copy.failures,...verdict.failures], [], questionId+' '+JSON.stringify(verdict));
   const {pack,files} = renderLocalSiteDraftPack(input, review, doc, artifactHash(copy.candidate), copy);
-  return {site, input, draft, review, topic, media, binding, jpg, claim, recordId, pack, files};
+  return {site, input, draft, review, topic, media, binding, jpg, claim, recordId, doc, copy, pack, files};
 }

@@ -97,14 +97,12 @@ export function evaluateBoundEvidenceForItem(
   const trusted = eligible.filter(isTrustedBoundMaterial);
   const matchedMaterialIds = eligible.map(m => m.id);
 
-  // Start conservatively at needs_review; every category must explicitly prove verified coverage on matching material(s).
   let evidence: RequirementEvidenceStatus = 'needs_review';
   let actionBucket: RequirementActionBucket = 'resolve_before_submittal';
   let detailZh = `已绑定 ${eligible.length} 份材料，尚待按项目范围完成核验。`;
   let detailEn = `${eligible.length} bound document(s) require verification against project requirements.`;
   let coveringMaterials: BoundProjectMaterial[] = trusted;
 
-  // Explicit conflict or model mismatch checks first
   const explicitConflict = (eligible.length > 0 ? eligible : nonBenchmark).find(m => m.conflictsWithTender);
   if (explicitConflict) {
     evidence = 'conflicting';
@@ -119,7 +117,6 @@ export function evaluateBoundEvidenceForItem(
     detailZh = `已绑定材料未覆盖拟报型号/配置（${ctx.proposedModel ?? ctx.proposedSeries?.join('/') ?? '待确认'}），严禁以其他型号证书替代。`;
     detailEn = 'Bound certificate/sheet does not cover the proposed display model or configuration; model-matched evidence is required.';
   } else {
-    // Category-specific real-world engineering & jurisdiction boundaries evaluated atomically per model-matched certificate
     switch (def.id) {
       case 'en_12966_roadway_vms': {
         const { requiredEditionTokens, requiredClasses, unresolved } = extractEn12966Requirements(ctx.requestedStandards);
@@ -380,7 +377,6 @@ export function evaluateBoundEvidenceForItem(
         const reqAddendumNums = [...(ctx.tenderRevision ?? '').matchAll(/\baddendum\s*#?\s*(\d+)\b/gi)].map(x => Number(x[1]));
         const reqAddendum = reqAddendumNums.length > 0 ? Math.max(...reqAddendumNums) : null;
         const boundAddendumNums = (m: BoundProjectMaterial): number[] => {
-          // Read structured version fields only so free-text titles like "Addendum 2 pending review" cannot masquerade as acknowledged Addendum 2.
           const structured = [m.standardEdition ?? '', m.standardCode ?? ''].join(' ');
           return [...structured.matchAll(/\baddendum\s*#?\s*(\d+)\b/gi)].map(x => Number(x[1]));
         };
@@ -454,9 +450,3 @@ export function evaluateBoundEvidenceForItem(
   }
   return { evidence, actionBucket, detailZh, detailEn, matchedMaterialIds, addendumFlagged };
 }
-
-/**
- * Deterministic Customer-Success Project Material Check (P0-6 & P0-7).
- * Evaluates in 3 explicit tiers, always separating applicability BEFORE evidence,
- * and NEVER emits a misleading total readiness percentage.
- */

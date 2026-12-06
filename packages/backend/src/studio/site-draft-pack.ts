@@ -3,8 +3,10 @@ import type { InterlockDraftRequest, StudioInterlockReview } from '@aihot/contra
 import type { projectSiteCopy } from '../interlock/site-copy.ts';
 import { stableJson } from '../lib/ids.ts';
 import { escapeUTF8 } from 'entities';
+import { load } from 'cheerio';
+import { assertDraftTargets } from '../interlock/three-site-routing.ts';
 import { draftDocument, finalizeReceipt } from './draft-pack-assembler.ts';
-import { articleGraph, type DraftDates } from './studio-interlock-document.ts';
+import { articleGraph, attachmentMetadata, type DraftDates } from './studio-interlock-document.ts';
 import { dryRunInterlockPreflight } from '../interlock/release.ts';
 
 const css = `*{box-sizing:border-box}html{overflow-x:clip}body{margin:0 auto;max-width:52rem;padding:clamp(1rem,4vw,3rem);overflow-wrap:anywhere;color:#173039;background:#fff;font:1rem/1.6 system-ui,sans-serif}
@@ -45,6 +47,11 @@ export function renderLocalSiteDraftPack(input:InterlockDraftRequest, review:Stu
   const {workItemId, questionId, site, canonicalUrl, artifactId} = review;
   const {draftId, draftVersion} = input;
   const {routing, candidates} = page;
+  const article = load(articleHtml, {}, false);
+  const links = article('[href]').toArray().map(el => article(el).attr('href')!);
+  assertDraftTargets(site, canonicalUrl, [...links, ...(review.relatedLinks ?? []).map(link => link.url),
+    ...candidates.map(link => link.url), ...figures.map(f => f.media.webpPath)],
+    review.csmManagedPaths, review.touchesSharedTemplate, review.changedPaths);
   const local = inquiry[site];
   const components = local.options;
   const context = {site, siteKey:site, projectJurisdiction:routing.projectJurisdiction, questionId, draftId, draftVersion:String(draftVersion), artifactId};
@@ -68,7 +75,8 @@ export function renderLocalSiteDraftPack(input:InterlockDraftRequest, review:Stu
     style:css, engineeringBasis:review.engineeringBasis ?? local.basis, body:`<main><article><h1>${escape(doc.titleEn)}</h1>${articleHtml}${figureHtml(mode)}<section id="faq"><h2>Frequently asked questions</h2>${faqHtml}</section></article>${related}
 <p><a href="#project-rfq">Request a ${local.title.toLowerCase()}</a></p><section id="project-rfq"><h2>${local.title}</h2>
 <p>${local.prompt}</p>${form}<a href="project-rfq.html?${escape(replay)}#project-rfq">Open project inquiry draft</a></section></main>`});
-  const rfqDraftHtml = draftDocument({title:local.title+' inquiry', style:css, body:`<main id="project-rfq"><h1>${local.title} inquiry</h1>
+  const rfqMeta = attachmentMetadata(local.title+' inquiry', local.prompt, canonicalUrl, doc.titleEn, dates);
+  const rfqDraftHtml = draftDocument({...rfqMeta, style:css, body:`<main id="project-rfq"><h1>${local.title} inquiry</h1>
 <p>${escape(doc.titleEn)}</p><p>Owner ${site} · Project jurisdiction ${routing.projectJurisdiction} · Question ${escape(questionId)} · Draft v${draftVersion} · Artifact ${escape(artifactId)}</p>
 ${drawings.flatMap(([drawing,label]) => components.map(([key,name]) => `<p class="receipt-option" id="${drawing}-${key}">${name} · ${label}</p>`)).join('')}
 <p>Keep this local URL to replay the project conditions.</p>${form}<a href="index.html?${escape(replay)}#project-rfq">Return to the guide</a></main>`});

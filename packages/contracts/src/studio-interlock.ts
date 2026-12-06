@@ -37,7 +37,6 @@ const routingManifest = z.strictObject({
   csmStatus:z.enum(['CLEAR','BLOCKED']),
 });
 
-// The registered per-figure sidecar binds rights and evidence scope to these exact pixels.
 export const reviewedFigureSchema = z.strictObject({
   slot: z.number().int().min(0).max(2), assetId: id, sourceSha256: hash, derivedJpgSha256: hash,
   webpPath: z.url(), webpSha256: hash, evidenceLevel: z.enum(['schematic', 'photograph']),

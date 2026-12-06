@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { readFile, writeFile } from 'node:fs/promises';
 import Fastify from 'fastify';
-import sharp from 'sharp';
+import { b014Fixture, lead, proposed, query, source, title, unsignedService, url } from './ticket-01-fixture.ts';
 import { load } from 'cheerio';
 import { unzipSync, strFromU8 } from 'fflate';
 import { config } from '@aihot/backend/config';
@@ -21,34 +21,15 @@ import { downgradeUnverifiedPhysicalClaims } from '@aihot/backend/interlock/phys
 import { projectSiteCopy } from '@aihot/backend/interlock/site-copy';
 import { exportStudioTask } from '@aihot/backend/studio/studio';
 import { studioReleaseDocument } from '@aihot/backend/studio/studio-interlock-document';
-import { interlockPreflightDryRunResult, localDraftPackResult, type StudioInterlockReview, type GeoOutcomesPanel } from '@aihot/contracts/studio-seo-geo';
+import { interlockPreflightDryRunResult, localDraftPackResult, type GeoOutcomesPanel } from '@aihot/contracts/studio-seo-geo';
 import { registerAdminStudio } from '../apps/api/src/routes/admin-studio.ts';
 import { registerAdminStudioSeoGeo } from '../apps/api/src/routes/admin-studio-seo-geo.ts';
 
 after(closeDb);
 const root = '/api/admin/studio/', geo = root+'seo-geo/';
-const query = 'can led wall power supply and receiving card be replaced from the front on steel frame';
 // chipshow_aihot_longform_kb_20261130.sqlite, immutable query of v_aihot_longform_packets.
 // The source row is ACTIVE. READY_FOR_REVIEW below belongs to the isolated PG mirror.
 const frozenSnapshotSha256 = '333177a88c80464e9a4cca54b5f6c4fed5fef726cd853744b247f725ab8f5caf';
-const url = 'https://www.chipshow.com/guides/front-service-clearance/';
-const title = 'How to Check Front Service Access on a Steel Frame';
-const source = 'Mark the cabinet opening and frame members on the same drawing.';
-const lead = 'Check the service path for the power supply and receiving card against the cabinet drawing and the installed steel frame. Mark the opening, support rails and cable routes on the same drawing. Request a CAD layout for the installation under review so the project team can compare available access with the cabinet service instructions.';
-const faq = {q:'Which drawing should the installer bring?', a:source};
-const unsignedService = ['Maintenance is possible without shutting power off.', 'Service modules without turning power off.',
-  'Replace PSU without disconnecting mains.'];
-const proposed = ['The power supply has a 70 mm stroke.', 'A 7-pin connector supports hot-swap.',
-  'The receiving card supports live maintenance.', 'This steel frame guarantees full front extraction.',
-  'The cabinet needs 92 mm clearance.', ...unsignedService];
-const sections = [lead, '## How should the installer check the opening?',
-  '| Project input | What to mark |\n| --- | --- |\n| Frame drawing | Rails beside the service opening |',
-  'For an 18 sqm example, request a CAD layout with the power supply and receiving card marked.', source, '[Service drawing]('+url+')'];
-const cleanBody = [...sections, '## Frequently Asked Questions', '**1. '+faq.q+'**\n\n'+faq.a].join('\n\n');
-const privateFaq = {q:'What connector does the schematic show?', a:proposed[1]};
-const body = [...sections, proposed[3], ...unsignedService, '## Frequently Asked Questions', '**1. '+faq.q+'**\n\n'+faq.a,
-  '**2. '+privateFaq.q+'**\n\n'+privateFaq.a].join('\n\n');
-
 test('B014 · isolated GSC signal to adopted GLOBAL draft, local RFQ and independent outcomes', async t => {
   assert.match((await sql`SHOW server_version`)[0].server_version, /^17\./);
   const app = Fastify();
@@ -87,22 +68,8 @@ test('B014 · isolated GSC signal to adopted GLOBAL draft, local RFQ and indepen
   assert.equal(bind.statusCode, 200, bind.body);
   const packet = (await exportStudioTask(task_id))!.request;
   assert.equal(packet.editorial_plan?.question_id, question_id);
-  const original = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="310" height="180" viewBox="0 0 310 180"><rect width="310" height="180" fill="white"/><g fill="none" stroke="#265866" stroke-width="4"><rect x="24" y="18" width="262" height="144"/><rect x="45" y="36" width="84" height="100"/><rect x="153" y="58" width="94" height="64"/><path d="M170 90h92m-12-10 12 10-12 10"/></g></svg>');
-  const [jpg, webp] = await Promise.all([sharp(original).jpeg().toBuffer(), sharp(original).webp().toBuffer()]);
-  const figure = {slot:0, assetId:'B014-schematic', sourceSha256:sha256(original), derivedJpgSha256:sha256(jpg),
-    webpPath:'https://www.chipshow.com/media/figures/b014-service.webp', webpSha256:sha256(webp),
-    evidenceLevel:'schematic', licenseScope:'GLOBAL_WEB'} as const;
-  const review: StudioInterlockReview = {workItemId:'B014-work', artifactId:'B014-artifact', draftVersion:2, questionId:'CS-GEO-041',
-    site:'GLOBAL', canonicalUrl:url, claimIds:['B014-inspection','B014-extraction'], proposedClaims:proposed, faqs:[faq,privateFaq], figures:[figure],
-    kbHealth:'PASS', readability:{bodyHash:sha256(cleanBody), exitCode:0, candidates:0, bareLists:0},
-    llms:{GLOBAL:'Global service guide', US:'US service guide', EU:'EU service guide'},
-    structuredEvidenceRefs:[{id:'B014-fact', claim:source, quote:source, sourceUrl:url, identity:'SPEC_CATALOG_BOUND',
-      verificationStatus:'verified_primary', reuseMode:'link_and_summary'}]};
-  const draft = {source:packet.articles[0].binding, title_en:title, title_zh:'钢架前维护检查', body_en:body,
-    meta_description_en:'Compare the cabinet service opening with the steel frame drawing and bring the component layout to a project clearance review.',
-    review_zh:'结合项目图纸核对检修开口和钢架位置。', evidence:[{claim:source,quote:source}], questions_zh:[],
-    figures:[{template:'layer-stack', params:{}, alt_en:'Cabinet outline and service opening shown on the frame drawing', caption_en:proposed[2]}],
-    keyword_hypothesis:query, interlock:review};
+  const {draft: fixtureDraft, review, figure, original, jpg, webp} = await b014Fixture();
+  const draft = {...fixtureDraft, source:packet.articles[0].binding};
   const received = await post(root+'tasks/'+task_id+'/receive', {task_id, run_id:'b014-tracer-fixture',
     producer:{agent_id:'isolated-fixture',model:null,input_files:['sanitized-gsc-fixture.csv']},
     decisions:[{article_id:'b014-article',decision:'KEEP',reason_zh:'有工程图纸支持检修通道核对。'}], drafts:[draft]});
@@ -262,7 +229,6 @@ test('B014 · isolated GSC signal to adopted GLOBAL draft, local RFQ and indepen
   assert.equal(outcomes.summary.qualifiedInquiriesTotal, null);
   assert.equal((await sql`SELECT state FROM interlock_work_items WHERE id=${review.workItemId}`)[0].state, 'OPEN');
   assert.equal((await sql`SELECT count(*)::int AS n FROM interlock_releases`)[0].n, 0);
-  // Independent historical fixture exercises the existing outcomes readback and replay key.
   await sql`INSERT INTO studio_tasks(id,request,state,created_by) VALUES('b014-history-task','{}','received','fixture')`;
   await sql`INSERT INTO studio_drafts(id,task_id,article_id,document,status,reviewed_at,updated_by)
     SELECT 'history-b014','b014-history-task',article_id,document-'interlock','approved',now(),'fixture' FROM studio_drafts WHERE id=${row.id}`;

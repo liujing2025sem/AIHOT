@@ -6,7 +6,8 @@ import type { InterlockDraftRequest } from '@aihot/contracts/studio-interlock';
 import { cmaxCatalog, encodeStudioIntentV1, mappingModes, planUhd4kWall, replayCmaxInquiry, type StudioIntentV1 } from '@aihot/contracts/studio-4k-configurator';
 import { dryRunInterlockPreflight } from '../interlock/release.ts';
 import { draftDocument, finalizeReceipt } from './draft-pack-assembler.ts';
-import { articleGraph, type DraftDates } from './studio-interlock-document.ts';
+import { articleGraph, attachmentMetadata, type DraftDates } from './studio-interlock-document.ts';
+import { assertDraftTargets } from '../interlock/three-site-routing.ts';
 
 const model = cmaxCatalog.cabinets[0];
 const catalogVersion = cmaxCatalog.catalogVersion;
@@ -58,6 +59,7 @@ export async function renderCmax4kPack(draftVersion:number, binding?:Binding, da
     {q:'What changes when the processor scales to fill?',a:`The processor resamples the entire UHD picture to ${native}, filling the wall while preserving the 16:9 aspect ratio.`},
     {q:'What should I include in a project inquiry?',a:'Choose the project market, supply and mapping mode. Add the available mounting space and playback requirements to your inquiry draft.'}];
   const canonical = binding?.canonicalUrl ?? previewUrl;
+  assertDraftTargets('GLOBAL', canonical, []);
   const graph = articleGraph(title,lead,canonical,faqs,dates);
   const diagram = `<figure><svg xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="elevation" width="800" height="450" viewBox="0 0 ${wall.nativeWidthPx} ${wall.nativeHeightPx}"><title id="elevation">${grid} cabinet elevation with centered UHD window</title>
   <defs><pattern id="cells" patternUnits="userSpaceOnUse" width="${wall.cabinetWidthPx}" height="${wall.cabinetHeightPx}"><rect width="100%" height="100%" fill="#183d45"/><path d="M${wall.cabinetWidthPx} 0H0V${wall.cabinetHeightPx}" fill="none" stroke="#9ec5c2" stroke-width="10"/></pattern></defs>
@@ -69,7 +71,8 @@ export async function renderCmax4kPack(draftVersion:number, binding?:Binding, da
   const table = '<table><caption>4K integer cabinet snap</caption><tbody>'+rows.map(([k,v])=>`<tr><th scope="row">${k}</th><td>${v}</td></tr>`).join('')+'</tbody></table>';
   const engineeringBasis = `${model.publicModelName}, catalog ${catalogVersion}, draft ${draftVersion}. Dimensions describe the cabinet array. Confirm mounting clearances and the project supply separately. Cabinet power and weight await verified data.`;
   const html = (heading:string,body:string,options:{scriptSrc?:string; canonical?:string; description?:string; graph?:typeof graph} = {}) =>
-    draftDocument({title:heading, style, engineeringBasis, ...options,
+    draftDocument({...(options.graph ? {title:heading} : attachmentMetadata(heading, summary, canonical, title, dates)),
+      style, engineeringBasis, ...options,
       body:`<header>CHIPSHOW / INDOOR LED ENGINEERING</header><main><h1>${heading}</h1>${body}</main>`});
   const controls = (rfq:boolean) => `<script type="application/json" id="wall-facts">${JSON.stringify(facts)}</script><fieldset id="config" hidden><legend>Project configuration</legend>
   <label>Project market<select id="market"><option value="">Choose a market</option><option>US</option><option>EU</option></select></label>

@@ -34,7 +34,6 @@ function evaluateBoundArtifact(doc: CandidateDocument, bound: Awaited<ReturnType
   return evaluateRelease({...doc, claims:bound.claims, mediaAssets, topicBridge:bound.topicBridge ?? documentTopic}, config);
 }
 
-/** The formal release owns the write locks and retains its original policy and receipt semantics. */
 export async function releaseReviewedArtifact(db:postgres.Sql, workItemId:string,
   doc:Omit<ReleaseCandidate,'claims'>, changedPaths:readonly string[], owner?:ApprovalReceipt, config:GateConfig = strictPolicy) {
   return db.begin('isolation level repeatable read',async tx => {

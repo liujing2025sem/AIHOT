@@ -57,7 +57,6 @@ function questionIndex(rows: Question[]) {
   };
 }
 
-// Imports may backfill older periods. Preserve the original label, including its market.
 function latestPeriod(rows: {period: string | null}[]) {
   let latest: string | null = null, latestDate = '';
   for (const {period} of rows) {
@@ -238,7 +237,6 @@ function normalizeCatalogJurisdiction(
 }
 
 function inferScenarioFromText(text: string): ProjectContextInput['scenario'] {
-  // Match concrete application/venue nouns before standard codes so indoor/commercial articles discussing EN 12966 are never misclassified as roadway VMS.
   if (/\b(?:billboard|dooh|outdoor(?:\s+digital)?\s+sign(?:age)?|exterior\s+led)\b|户外广告|广告牌/i.test(text)) return 'outdoor_dooh';
   if (/\b(?:indoor|retail|lobby|conference|control room|convention(?:\s+center)?)\b|室内|零售|会议|会展中心/i.test(text)) return 'commercial_indoor';
   if (/\b(?:stadium|arena|rental|stage|ballpark|courtyard)\b|体育场|体育馆|舞台|租赁/i.test(text)) return 'stadium_rental';

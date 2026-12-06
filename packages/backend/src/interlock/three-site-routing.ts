@@ -8,6 +8,7 @@ function ownedCanonical(raw:string, site:LocalizedPage['site']) {
 }
 
 function normalizedTarget(raw:string, base:string) {
+  if (/^[\/\\]{2}[a-z]{2}(?:-[a-z]{2,8})*(?:[\/\\]|$)/i.test(raw.trim())) return null;
   const hostPath = chipshowSiteForHostname(raw.split('/')[0]);
   const url = URL.parse(hostPath ? 'https://'+raw : raw, base);
   if (!url) return null;
@@ -46,6 +47,14 @@ export function csmSovereigntyFailures(targets:readonly string[], base:string, m
   }
   return shared || targets.some(raw => blocked(normalizedTarget(raw, base), false))
     || changedPaths.some(raw => blocked(changedPathTarget(raw, siteOrigin), true)) ? ['CSM_SOVEREIGNTY_BLOCKED'] : [];
+}
+
+export function assertDraftTargets(site:LocalizedPage['site'], canonical:string, targets:readonly string[],
+  managed?:readonly string[], shared?:boolean, changed?:readonly string[]) {
+  const base = new URL(canonical, 'https://' + siteRouting[site].canonicalHost);
+  const failures = csmSovereigntyFailures([canonical, ...targets], base.href, managed, shared, changed);
+  if (failures.length) throw Error(failures[0]);
+  if (!ownedCanonical(canonical, site)) throw Error('SITE_URL');
 }
 
 function validLocale(locale:string) {
