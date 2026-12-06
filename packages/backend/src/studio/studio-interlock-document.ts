@@ -29,7 +29,7 @@ export type DraftDates = {datePublished:string; dateModified:string};
 // Unbound local examples use the checked-in draft revision date.
 const previewDates:DraftDates = {datePublished:'2026-12-05T00:00:00.000Z', dateModified:'2026-12-05T00:00:00.000Z'};
 
-export function articleGraph(title:string, description:string, url:string, faqs:StudioInterlockReview['faqs'], meta:DraftDates = previewDates) {
+export function articleGraph(title:string, description:string, url:string, faqs:StudioInterlockReview['faqs'], meta:DraftDates = previewDates, authorName = 'Chipshow') {
   const canonical = new URL(url);
   const [article, faq] = reviewedArticleGraph(title,description,url,faqs)['@graph'];
   const segments = canonical.pathname.split('/').filter(Boolean);
@@ -39,15 +39,16 @@ export function articleGraph(title:string, description:string, url:string, faqs:
   crumbs.push({name:title, item:url});
   return {'@context':'https://schema.org', '@graph':[
     {...article, publisher:{'@type':'Organization', name:'Chipshow', url:canonical.origin},
-      author:{'@type':'Organization', name:'Chipshow Engineering'}, ...meta},
+      author:{'@type':'Organization', name:authorName}, ...meta},
     faq, {'@type':'BreadcrumbList', itemListElement:crumbs.map((crumb,i) => ({'@type':'ListItem', position:i+1, ...crumb}))},
   ]};
 }
 
-export function attachmentMetadata(title:string, description:string, guideUrl:string, guideTitle:string, dates:DraftDates = previewDates) {
+export function attachmentMetadata(title:string, description:string, guideUrl:string, guideTitle:string, dates:DraftDates = previewDates, authorName = 'Chipshow') {
   return {title, description, graph:{'@context':'https://schema.org', '@graph':[
     {'@type':'WebPage', name:title, description, isPartOf:{'@id':guideUrl}, ...dates,
-      publisher:{'@type':'Organization', name:'Chipshow', url:new URL(guideUrl).origin}},
+      publisher:{'@type':'Organization', name:'Chipshow', url:new URL(guideUrl).origin},
+      author:{'@type':'Organization', name:authorName}},
     {'@type':'BreadcrumbList', itemListElement:[
       {'@type':'ListItem', position:1, name:guideTitle, item:guideUrl},
       {'@type':'ListItem', position:2, name:title},

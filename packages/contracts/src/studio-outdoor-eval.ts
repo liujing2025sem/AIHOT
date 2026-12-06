@@ -70,8 +70,22 @@ export function diffOutdoorDependencies(prev:Dependencies, next:Dependencies) {
 }
 
 type Selection = {variantId:string; lamp:'std'|'high-bright'; market:OutdoorMarket; siteV:number; phases:1|3};
-// Engineering supplies this record after review. Public inquiry and pack routes cannot issue a sign-off.
-type PsuSignOff = Selection & {catalogVersion:string; signedRecordId:string};
+// Engineering supplies this verified record after review. Unresolved IDs cannot unlock formal quotes.
+export const verifiedPsuSignOffSchema = z.strictObject({
+  catalogVersion:z.literal(outdoorCatalog.catalogVersion),
+  variantId:z.string().trim().min(1),
+  lamp:z.enum(['std','high-bright']),
+  market:outdoorMarkets,
+  siteV:z.number().int().positive(),
+  phases:z.union([z.literal(1),z.literal(3)]),
+  signedRecordId:z.string().trim().min(1).max(120),
+  recordStatus:z.literal('VERIFIED'),
+  evidenceIdentity:z.enum(['FIRST_PARTY_MEASURED','SPEC_CATALOG_BOUND']),
+  signedBy:z.string().trim().min(1).max(120),
+  verifiedDate:z.iso.date(),
+  signedSpecHash:z.string().regex(/^[a-f0-9]{64}$/),
+});
+export type PsuSignOff = z.infer<typeof verifiedPsuSignOffSchema>;
 export function evaluateOutdoorBrightnessOption(input:Selection & Partial<Pick<Dependencies,'avgPowerW'|'tariffSample'|'asOf'>>,
   signOff?:PsuSignOff) {
   const {market, variantId, lamp, siteV, phases} = input;
@@ -90,8 +104,11 @@ export function evaluateOutdoorBrightnessOption(input:Selection & Partial<Pick<D
   const tco = evaluateTcoDependencyGraph({market,variantId,avgPowerW,tariffSample,asOf:input.asOf ?? ''});
   const pixelMatrix = resolveCabinetPixelMatrix(variant, variant.pitchUm[0]);
   const psuReviewRequired = option.psuReview || option.nitsRange[0] >= 10000;
-  const signed = signOff && signOff.signedRecordId.trim() && signOff.catalogVersion === outdoorCatalog.catalogVersion
-    && signOff.variantId === variantId && signOff.lamp === lamp && signOff.siteV === siteV && signOff.phases === phases && signOff.market === market;
+  const verifiedSignOff = signOff ? verifiedPsuSignOffSchema.safeParse(signOff) : null;
+  const signed = Boolean(verifiedSignOff?.success
+    && verifiedSignOff.data.variantId === variantId && verifiedSignOff.data.lamp === lamp
+    && verifiedSignOff.data.siteV === siteV && verifiedSignOff.data.phases === phases
+    && verifiedSignOff.data.market === market);
   const psuReviewReason = psuReviewRequired ? 'Engineering must check the high-bright lamp load and cabinet power supply against the project feed.' : null;
   const formalPowerOrQuoteAllowed = avgPowerW.known && option.approvedForWholeScreen && (!psuReviewRequired || Boolean(signed));
   const gaps = {...(!pixelMatrix.ok && {pixelMatrix:pixelMatrix.gate}), ...(!avgPowerW.known && {avgPowerW:'MISSING_DATA'}),

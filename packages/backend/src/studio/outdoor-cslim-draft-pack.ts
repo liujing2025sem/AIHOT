@@ -37,6 +37,9 @@ img{display:block;max-width:100%;height:auto}figure{margin:1.4rem 0}figcaption,f
 const script = `for (const input of document.querySelectorAll('[name="brightness"]')) {
   input.addEventListener('change', () => { document.getElementById('selection').textContent = input.dataset.summary; });
 }
+for (const label of document.querySelectorAll('[data-js-notes]')) {
+  label.hidden = false;
+}
 for (const button of document.querySelectorAll('[data-save]')) {
   button.hidden = false;
   button.addEventListener('click', () => {
@@ -91,7 +94,8 @@ export async function renderOutdoorCslimPack(market:OutdoorMarket, draftVersion:
   const rfq = html(market+' outdoor project inquiry','Prepare a project request for the selected cabinet.',
     '<nav aria-label="Cabinet option">'+options.map(o=>`<a href="#${o.intent.lamp}">${o.name}</a>`).join(' · ')+'</nav>'+
     options.map(o=>`<section id="${o.intent.lamp}" class="rfq-option"><h2>${o.name} · ${o.label}</h2><pre style="white-space:pre-wrap;overflow-wrap:anywhere">${escape(worksheet(o))}</pre>
-    <label>Site supply, operating hours and viewing conditions<textarea></textarea></label><button type="button" data-save hidden>Save completed request</button>
+    <label data-js-notes hidden>Site supply, operating hours and viewing conditions<textarea></textarea></label><button type="button" data-save hidden>Save completed request</button>
+    <noscript><p>JavaScript is disabled. Download the editable project worksheet below and add your site details before sending it.</p></noscript>
     <p><a class="download" download href="${o.intent.lamp}-worksheet.txt">Download editable project worksheet</a></p></section>`).join('')+'<a href="index.html">Return to brightness comparison</a>');
   const sections = [{heading:'Brightness by cabinet',lines:options.map(o=>o.name+'   /   '+o.label+'   /   '+o.intent.variantId)},
     {heading:'High-bright engineering review',lines:['Confirm the power supply and project feed before a formal quote.',

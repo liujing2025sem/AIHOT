@@ -25,7 +25,12 @@ import { exampleDraft, guideUrl } from './ticket-02-fixture.ts';
 
 const protectedTargets = ['https://www.chipshow.com/de/guide/', '//de/', '/csm-sitemap.xml', '/wp-content/themes/shared/header.php'];
 const disclaimers = /for reference only|non[- ]binding|not a guarantee|subject to actual (?:conditions|circumstances)|disclaimer|仅供参考|不构成承诺|具体以实际为准/i;
-const pageNode = z.object({publisher:z.object({'@type':z.literal('Organization')}), dateModified:z.iso.datetime()});
+const pageNode = z.object({
+  publisher:z.object({'@type':z.literal('Organization'), name:z.literal('Chipshow')}),
+  author:z.object({'@type':z.literal('Organization'), name:z.literal('Chipshow')}),
+  datePublished:z.iso.datetime(),
+  dateModified:z.iso.datetime(),
+});
 const breadcrumbs = z.object({'@type':z.literal('BreadcrumbList'), itemListElement:z.array(z.object({name:z.string().min(1)})).min(2)});
 
 test('both renderers reject CSM targets at the render boundary', async () => {

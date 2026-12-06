@@ -4,7 +4,7 @@ import { useState, type ReactNode } from 'react';
 import { ArrowUpRight, Cable } from 'lucide-react';
 import { Link, useNavigate } from 'react-router';
 import {
-  CHIPSHOW_CRM_WIN_BASELINE, CHIPSHOW_STRATEGIC_LANES, SEO_GEO_RUBRIC, type CostBucket, type DraftAudit, type GeoOutcomesPanel as GeoOutcomesPanelData, type GscRow,
+  CHIPSHOW_CRM_WIN_BASELINE, CHIPSHOW_STRATEGIC_LANES, SEO_GEO_RUBRIC, type CostBucket, type DraftAudit, type GscRow,
   type OrphanReceiptCategory, type SearchBatch, type SeedCounts, type ScopedSeoGeoBoard, type SeoGeoBoardResponse, type SignalKind,
   type SignalRow, type StrategicLaneKey,
 } from '@aihot/contracts/studio-seo-geo';
@@ -25,15 +25,6 @@ const planning = '/admin/studio/planning';
 const disclosure = 'operator-disclosure mt-3 rounded-control bg-bg-sunk px-3 py-2 text-xs leading-6';
 const linkStyle = 'text-accent-ink underline underline-offset-2';
 type Command = ReturnType<typeof useAdminAction>;
-const emptyOutcomesPanel: GeoOutcomesPanelData = {
-  summary: {
-    registeredCount: 0, versionDriftCount: 0,
-    citationDistribution: { cited: 0, mentioned: 0, absent: 0, unmeasured: 0 },
-    totalCitationChecks: 0, measuredInquiryPages: 0, unmeasuredInquiryPages: 0, qualifiedInquiriesTotal: null,
-  },
-  outcomes: [],
-  crmBaseline: CHIPSHOW_CRM_WIN_BASELINE,
-};
 export const meta = () => [{ title: 'SEO 与 GEO 增长作战台 · Chipshow Studio' }];
 export async function loader({ request }: Route.LoaderArgs) {
   const params = new URL(request.url).searchParams;
@@ -66,11 +57,14 @@ export async function loader({ request }: Route.LoaderArgs) {
   }
   if (board.view === 'outcomes') {
     const outcomesPanel = board.outcomesPanel;
+    if (!outcomesPanel || !Array.isArray(outcomesPanel.outcomes)) {
+      throw new Response('SEO/GEO outcomes board response is missing outcomesPanel.', { status: 502 });
+    }
     const selected = board.draftOptions?.find(d => d.draftId === draftId);
     const version = params.has('draftVersion') ? Number(params.get('draftVersion')) : selected?.version;
     const unpublished = selected && version && Number.isSafeInteger(version) && version > 0 && version <= selected.version
-      && !outcomesPanel?.outcomes.some(o => o.draftId === draftId && o.draftVersion === version) ? {titleEn:selected.titleEn, version} : null;
-    return { view: board.view, funnel, outcomesPanel: outcomesPanel ?? emptyOutcomesPanel, draftOptions: board.draftOptions ?? [], unpublished } as const;
+      && !outcomesPanel.outcomes.some(o => o.draftId === draftId && o.draftVersion === version) ? {titleEn:selected.titleEn, version} : null;
+    return { view: board.view, funnel, outcomesPanel, draftOptions: board.draftOptions ?? [], unpublished } as const;
   }
   if (board.view === 'ops') {
     const {gscBatches, semrushBatches, connectors, baselineSeedPresent, receiptLedger} = board;

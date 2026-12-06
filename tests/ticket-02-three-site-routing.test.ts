@@ -70,7 +70,7 @@ test('three independent PG17 drafts, reviewed ZIPs, RFQs and routing failures', 
     const [article, faq] = JSON.parse($('script').text())['@graph'];
     assert.equal(article['@type'],'TechArticle');
     assert.deepEqual(article.publisher,{'@type':'Organization',name:'Chipshow',url:new URL(f.review.canonicalUrl).origin});
-    assert.equal(article.author.name,'Chipshow Engineering');
+    assert.equal(article.author.name,'Chipshow');
     assert.equal(article.dateModified,'2026-12-05T00:00:00.000Z');
     assert.equal(JSON.parse($('script').text())['@graph'][2]['@type'],'BreadcrumbList');
     assert.equal($('meta[property="og:url"]').attr('content'),guideUrl(f.site));

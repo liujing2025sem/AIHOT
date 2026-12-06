@@ -297,6 +297,11 @@ test('filtered outcomes load with one board GET', async t => {
   assert.equal(calls.length,1);
   assert.equal(calls[0].pathname,'/api/admin/studio/seo-geo');
   assert.deepEqual(Object.fromEntries(calls[0].searchParams),{...scope,window:'30d'});
+  t.mock.method(globalThis,'fetch', () => Response.json({view:'outcomes', draftOptions:[]}));
+  await assert.rejects(
+    () => loader({request:new Request('http://localhost/admin/studio/seo-geo?' + new URLSearchParams(scope))}),
+    (err:unknown) => err instanceof Response && err.status === 502,
+  );
 });
 
 test('board UI respects HTTP, clipboard, radius, cost wording and active-filter boundaries', () => {

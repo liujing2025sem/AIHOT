@@ -4,6 +4,7 @@ import { after, test } from 'node:test';
 import { readFile, writeFile } from 'node:fs/promises';
 import Fastify from 'fastify';
 import { b014Fixture, lead, proposed, query, source, title, unsignedService, url } from './ticket-01-fixture.ts';
+import { renderLocalSiteDraftPack } from '@aihot/backend/studio/site-draft-pack';
 import { load } from 'cheerio';
 import { unzipSync, strFromU8 } from 'fflate';
 import { config } from '@aihot/backend/config';
@@ -269,10 +270,38 @@ test('only an exact site-compatible signed physical statement can survive the do
     'Can be serviced with power on in rear-restricted steel frames.',
     'Allows energized module swap.',
     'Perform maintenance under power.',
+    'Powered servicing is supported.',
+    'Can be serviced powered on.',
+    'Power-on module replacement is supported.',
+    'Replace the power supply under power.',
+    'Swap modules while power is on.',
+    'Service the module under live power.',
   ];
   assert.equal(downgradeUnverifiedPhysicalClaims(extraEnergized, [], 'GLOBAL', wave12InterlockPreset).length, extraEnergized.length);
   assert.deepEqual(downgradeUnverifiedPhysicalClaims([
     'Disconnect mains power before servicing the power supply.',
     'Use a hex key with a collar on the cabinet latch.',
+    'Confirm the cabinet power supply rating.',
   ], [], 'GLOBAL', wave12InterlockPreset), []);
+});
+
+test('projectSiteCopy screens engineeringBasis and related link labels for unsigned physical claims', async () => {
+  const {draft, review, figure, jpg} = await b014Fixture();
+  const baseDoc = studioReleaseDocument('B014-footer-guard', draft, review);
+  const badReview = {
+    ...review,
+    engineeringBasis: proposed[2],
+    relatedLinks: [{label: proposed[2], url: 'https://www.chipshow.com/guides/safe-service/'}],
+  };
+  const copy = projectSiteCopy(baseDoc, badReview, [{
+    media: {...figure, adoptedVersion:2, ocrCjkHits:0}, jpg,
+    alt: draft.figures[0].alt_en, caption: draft.figures[0].caption_en,
+  }], [], wave12InterlockPreset);
+  assert.ok(copy.failures.includes('ENGINEERING_BASIS'));
+  assert.ok(copy.failures.includes('RELATED_LINK_CLAIM'));
+  assert.ok(copy.downgradedClaims.some(c => c.originalText === proposed[2]));
+  const rendered = renderLocalSiteDraftPack({draftId:'B014-footer-guard', draftVersion:2}, badReview, baseDoc, sha256('guard'), copy);
+  const dom = load(rendered.files['index.html'].toString());
+  assert.equal(dom('footer').text().includes(proposed[2]), false);
+  assert.equal(dom('nav a').text().includes(proposed[2]), false);
 });

@@ -39,7 +39,7 @@ export async function compileLocalSiteDraftPack(db: postgres.Sql, input: Interlo
 }
 
 type FigureSrcMode = 'data-uri' | 'archive';
-type PageCopy = Pick<ReturnType<typeof projectSiteCopy>,'articleHtml'|'faqs'|'figures'|'routing'|'candidates'>;
+type PageCopy = Pick<ReturnType<typeof projectSiteCopy>,'articleHtml'|'faqs'|'figures'|'routing'|'candidates'|'relatedLinks'|'engineeringBasis'>;
 
 export function renderLocalSiteDraftPack(input:InterlockDraftRequest, review:StudioInterlockReview,
   doc:{titleEn:string; metaDescriptionEn:string}, contentHash:string, page:PageCopy, srcMode:FigureSrcMode = 'data-uri', dates?:DraftDates) {
@@ -68,11 +68,11 @@ export function renderLocalSiteDraftPack(input:InterlockDraftRequest, review:Stu
 <dt>Source SHA-256</dt><dd>${media.sourceSha256}</dd><dt>Adopted JPG SHA-256</dt><dd>${media.derivedJpgSha256}</dd></dl></details></figure>`).join('\n');
   const faqHtml = faqs.map(({q,a}) => `<h3>${escape(q)}</h3><p>${escape(a)}</p>`).join('\n');
   const graph = articleGraph(doc.titleEn,doc.metaDescriptionEn,canonicalUrl,faqs,dates);
-  const relatedLinks = review.relatedLinks ?? [];
+  const relatedLinks = page.relatedLinks;
   const related = relatedLinks.length ? '<nav aria-label="Related buyer guides"><h2>Related buyer guides</h2><ul>'+
     relatedLinks.map(l => '<li><a href="'+escape(l.url)+'">'+escape(l.label)+'</a></li>').join('')+'</ul></nav>' : '';
   const html = (mode:FigureSrcMode) => draftDocument({title:doc.titleEn, description:doc.metaDescriptionEn, canonical:canonicalUrl, graph,
-    style:css, engineeringBasis:review.engineeringBasis ?? local.basis, body:`<main><article><h1>${escape(doc.titleEn)}</h1>${articleHtml}${figureHtml(mode)}<section id="faq"><h2>Frequently asked questions</h2>${faqHtml}</section></article>${related}
+    style:css, engineeringBasis:page.engineeringBasis ?? local.basis, body:`<main><article><h1>${escape(doc.titleEn)}</h1>${articleHtml}${figureHtml(mode)}<section id="faq"><h2>Frequently asked questions</h2>${faqHtml}</section></article>${related}
 <p><a href="#project-rfq">Request a ${local.title.toLowerCase()}</a></p><section id="project-rfq"><h2>${local.title}</h2>
 <p>${local.prompt}</p>${form}<a href="project-rfq.html?${escape(replay)}#project-rfq">Open project inquiry draft</a></section></main>`});
   const rfqMeta = attachmentMetadata(local.title+' inquiry', local.prompt, canonicalUrl, doc.titleEn, dates);

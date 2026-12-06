@@ -60,14 +60,21 @@ export function projectSiteCopy(doc: CandidateDocument, review: StudioInterlockR
   const wordCount = lead.text().trim().split(/\s+/).length;
   if (!lead.is('p') || wordCount < 45 || wordCount > 60) failures.push('DIRECT_ANSWER');
   lead.attr('id', 'direct-answer');
+  const rawRelatedLinks = review.relatedLinks ?? [];
+  const safeRelatedLinks = rawRelatedLinks.filter(l => eligible(l.label));
+  if (safeRelatedLinks.length !== rawRelatedLinks.length) failures.push('RELATED_LINK_CLAIM');
+  const rawBasis = review.engineeringBasis ?? '';
+  const basisSentences = rawBasis.trim() ? rawBasis.trim().split(/(?<=[.!?])\s+(?=[A-Z])/) : [];
+  const safeBasisSentences = basisSentences.filter(eligible);
+  if (safeBasisSentences.length !== basisSentences.length) failures.push('ENGINEERING_BASIS');
+  const basis = safeBasisSentences.join(' ');
   const surface = [doc.titleEn, doc.metaDescriptionEn, articleDom.root().text(), ...faqs.flatMap(f => [f.q,f.a]),
-    ...publicFigures.flatMap(f => [f.alt,f.caption]), ...(review.relatedLinks ?? []).map(l => l.label)].join('\n');
+    ...publicFigures.flatMap(f => [f.alt,f.caption]), ...safeRelatedLinks.map(l => l.label)].join('\n');
   if (publicClaims.some(claim => !surface.includes(claim.text))) failures.push('CLAIM_TEXT');
   if (hedging.test(surface)) failures.push('COMMERCIAL_DISCLAIMER');
   if (warehouse.test(surface)) failures.push('WAREHOUSE_STOCK');
   failures.push(...hygieneFailures(surface, doc.site, {isVmsTopic}));
   if (hasMarketBasis(surface)) failures.push('ENGINEERING_BASIS_PLACEMENT');
-  const basis = review.engineeringBasis ?? '';
   failures.push(...hygieneFailures(basis, doc.site, {isVmsTopic, ukProjectBasis:review.projectJurisdiction === 'UK'}));
   const project = review.projectJurisdiction;
   if ((project === 'US' || project === 'EU') && project !== doc.site)
@@ -80,5 +87,6 @@ export function projectSiteCopy(doc: CandidateDocument, review: StudioInterlockR
   const routes = checkSiteRouting(review, [...articleLinks,...visibleUrls]);
   failures.push(...routes.failures);
   return {routing:routes.routing, candidates:routes.candidates, candidate:{...publicDoc, inventory}, claims:publicClaims, failures, downgradedClaims:[...held.values()],
-    articleHtml:articleDom.html(), faqs, graph, figures:publicFigures};
+    articleHtml:articleDom.html(), faqs, graph, figures:publicFigures, relatedLinks:safeRelatedLinks,
+    engineeringBasis:review.engineeringBasis === undefined ? undefined : basis};
 }

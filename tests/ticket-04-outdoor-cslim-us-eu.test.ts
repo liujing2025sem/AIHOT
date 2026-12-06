@@ -10,7 +10,15 @@ import { outdoorCatalog, evaluateOutdoorBrightnessOption, diffOutdoorDependencie
   outdoorDependencies } from '@aihot/contracts/studio-outdoor-eval';
 import { config } from '@aihot/backend/config';
 import { closeDb, sql } from '@aihot/backend/db';
+import { artifactHash } from '@aihot/backend/geo-gate/index';
+import { sha256 } from '@aihot/backend/lib/ids';
+import { projectSiteCopy } from '@aihot/backend/interlock/site-copy';
+import { wave12InterlockPreset } from '@aihot/backend/kb-ingest/policy';
 import { outdoorCatalogClaim, renderOutdoorCslimPack } from '@aihot/backend/studio/outdoor-cslim-draft-pack';
+import { studioReleaseDocument } from '@aihot/backend/studio/studio-interlock-document';
+import { createStudioTask, exportStudioTask, reviewStudioDraft, studioDraft } from '@aihot/backend/studio/studio';
+import { confirmStudioDelivery } from '@aihot/backend/studio/studio-covers';
+import { exportStudioManualPackage } from '@aihot/backend/studio/studio-manual-package';
 import { registerAdminStudioSeoGeo } from '../apps/api/src/routes/admin-studio-seo-geo.ts';
 import { exampleDraft } from './ticket-02-fixture.ts';
 import { registerInterlockFixture } from './ticket-interlock-db-fixture.ts';
@@ -29,7 +37,9 @@ test('four distinct catalog identities and scoped engineering decisions', () => 
     'd1-fixed-88e7592d0843ca7dc45a','d1-traffic-5234a4ee9f5307db3cab']);
   assert.deepEqual(evaluateOutdoorBrightnessOption({...input,variantId:traffic.id}).gates,['INVALID_OPTION_FOR_DOMAIN']);
   assert.deepEqual(resolveCabinetPixelMatrix(high,6670),{ok:false,gate:'MISSING_DATA'});
-  const sign = {...input,catalogVersion:outdoorCatalog.catalogVersion,signedRecordId:'Engineer approval A'};
+  const sign = {...input, catalogVersion:outdoorCatalog.catalogVersion, signedRecordId:'Engineer approval A',
+    recordStatus:'VERIFIED' as const, evidenceIdentity:'FIRST_PARTY_MEASURED' as const, signedBy:'Lead PSU Engineer',
+    verifiedDate:'2026-12-05', signedSpecHash:'a'.repeat(64)};
   for (const variant of [normal,other]) {
     const std = evaluateOutdoorBrightnessOption({...input,variantId:variant.id,lamp:'std'});
     assert.ok(std.ok);
@@ -44,6 +54,8 @@ test('four distinct catalog identities and scoped engineering decisions', () => 
   assert.deepEqual(unsigned.option.nitsRange,[10000,11000]);
   assert.ok(unsigned.psuReviewRequired && unsigned.psuReviewReason && unsigned.gates.includes('PSU_ENGINEERING_REVIEW'));
   assert.ok(unsigned.inquiryCaptureAllowed && !unsigned.formalPowerOrQuoteAllowed);
+  assert.equal(evaluateOutdoorBrightnessOption({...input,avgPowerW:power},
+    {...input,catalogVersion:outdoorCatalog.catalogVersion,signedRecordId:'audit-unresolved-record'} as unknown as typeof sign).formalPowerOrQuoteAllowed, false);
   assert.ok(evaluateOutdoorBrightnessOption({...input,avgPowerW:power},sign).formalPowerOrQuoteAllowed);
   assert.equal(evaluateOutdoorBrightnessOption({...input,avgPowerW:power},{...sign,siteV:400}).formalPowerOrQuoteAllowed,false);
   for (const market of ['US','EU'] as const) {
@@ -103,6 +115,8 @@ test('each market owns its copy, figures, CTA and local inquiry with JS disabled
       const link = $('.choice a').toArray().map(a=>$(a).attr('href')).find(h=>h?.endsWith('#'+o.lamp));
       assert.equal(link,'project-rfq.html#'+o.lamp);
       const panel = rfq('#'+o.lamp), file = panel.find('a[download]').attr('href')!;
+      assert.ok(panel.find('label[data-js-notes]').attr('hidden') !== undefined);
+      assert.match(panel.find('noscript').text(), /JavaScript is disabled/);
       for (const [key,value] of Object.entries(o)) assert.ok(files[file].toString().includes(key+' = '+value));
       assert.ok(receipt.preflight.every(p=>p.gaps.pixelMatrix==='MISSING_DATA'));
     }
@@ -147,8 +161,34 @@ test('PG17 compiles two independently reviewed work items without release or net
     const {pack,externalWrites,releaseWritten}=result.json();
     assert.deepEqual([pack.receipt.questionId,pack.receipt.contentHash,pack.receipt.ownerSite,externalWrites,releaseWritten],
       [f.review.questionId,f.pack.contentHash,market,0,false]);
-    assert.equal((await post('pack',{...f.input,market:market==='EU'?'US':'EU'})).statusCode,422);
-    assert.equal((await post('pack',{...f.input,draftVersion:1})).statusCode,422);
+    await sql`UPDATE articles SET body_text=${outdoorCatalogClaim + ' Cabinet depth is 90 mm with 6,000–7,000 nit and 10,000–11,000 nit options for an 18 sqm site.'} WHERE id=${f.input.draftId}`;
+    const task = await createStudioTask({article_ids:[f.input.draftId]}, 'Local outdoor review');
+    const packet = (await exportStudioTask(task.id))!.request;
+    const bodyEn = f.draft.body_en.replace('\n\n## ', '\n\nAll specifications are stated in the source.\n\n## ');
+    const approvedVersion = f.input.draftVersion + 2;
+    const approvedReview = {...f.review, draftVersion:approvedVersion, readability:{...f.review.readability!, bodyHash:sha256(bodyEn)}};
+    const fullDoc = {...f.draft, body_en:bodyEn,
+      source:packet.articles[0].binding, interlock:approvedReview, title_zh:'户外高亮选型评估',
+      review_zh:'按地区电压与目录变体核对户外高亮方案。', questions_zh:[], keyword_hypothesis:'outdoor led display brightness '+market.toLowerCase()};
+    const approvedCopy = projectSiteCopy(studioReleaseDocument(f.input.draftId, fullDoc, approvedReview), approvedReview,
+      [{media:{...f.review.figures[0], adoptedVersion:2, ocrCjkHits:0}, jpg:f.jpg,
+        alt:f.draft.figures[0].alt_en, caption:f.draft.figures[0].caption_en}], [f.claim], wave12InterlockPreset);
+    await sql`UPDATE studio_drafts SET task_id=${task.id}, document=${JSON.stringify(fullDoc)}::text::jsonb WHERE id=${f.input.draftId}`;
+    await sql`UPDATE interlock_artifacts SET content_hash=${artifactHash(approvedCopy.candidate)} WHERE id=${f.review.artifactId}`;
+    let reviewed = (await studioDraft(f.input.draftId))!;
+    await reviewStudioDraft(f.input.draftId, {version:reviewed.version, action:'submit'}, 'Local outdoor review');
+    reviewed = (await studioDraft(f.input.draftId))!;
+    const approved = (await reviewStudioDraft(f.input.draftId, {version:reviewed.version, action:'approve', english_reviewed:true,
+      confirmations:reviewed.issues.items.filter(i=>i.confirmable).map(i=>({issueId:i.id,fingerprint:i.fingerprint}))}, 'Local outdoor review'))!;
+    assert.equal(approved.version, approvedVersion);
+    const confirmed = (await confirmStudioDelivery(f.input.draftId, {version:approved.version, revision:0}, 'Local outdoor review'))!;
+    const manualZip = await exportStudioManualPackage(f.input.draftId, {version:approved.version, coverRevision:confirmed.revision});
+    assert.ok(manualZip && 'body' in manualZip);
+    const manualFiles = unzipSync(manualZip.body);
+    assert.ok(manualFiles['sales-card.pdf']?.length, market + ' ordinary download must dispatch outdoor pack with sales-card.pdf');
+    assert.match(Buffer.from(manualFiles['project-rfq.html']).toString(), new RegExp(market + ' outdoor project inquiry'));
+    assert.equal((await post('pack',{draftId:f.input.draftId,draftVersion:approved.version,market:market==='EU'?'US':'EU'})).statusCode,422);
+    assert.equal((await post('pack',{draftId:f.input.draftId,draftVersion:1})).statusCode,422);
   }
   assert.equal((await post('pack',{market:'GLOBAL'})).json().status,'HOLD_REGIONAL_SPLIT');
   assert.equal((await post('pack',{market:'EU'})).statusCode,400);

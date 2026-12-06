@@ -4,6 +4,7 @@ import { escapeUTF8 as escape } from 'entities';
 import { sha256 } from '../lib/ids.ts';
 import { compileLocalSiteDraftPack } from './site-draft-pack.ts';
 import { compileCmax4kPack } from './cmax-4k-draft-pack.ts';
+import { compileOutdoorCslimPack } from './outdoor-cslim-draft-pack.ts';
 import { sql } from '../db.ts';
 import { Conflict } from '../audit.ts';
 import { lockStudioPublication } from './studio.ts';
@@ -25,6 +26,8 @@ export async function exportStudioManualPackage(id: string, input: unknown) {
       throw new Conflict('成品确认已过期，请核对当前正文和封面后重新确认。');
     }
     if (publication.draft.interlock?.questionId === 'CS-GEO-072') return 'cmax-4k' as const;
+    if (publication.draft.interlock?.questionId === 'CS-GEO-051-US' || publication.draft.interlock?.questionId === 'CS-GEO-051-EU')
+      return 'outdoor-cslim' as const;
     if (publication.draft.interlock) return 'site-draft' as const;
     // A prior interlock adoption still owns the export when a subsequent handoff omits its review.
     const [adoption] = await tx`SELECT 1 FROM audit_log l
@@ -68,6 +71,11 @@ export async function exportStudioManualPackage(id: string, input: unknown) {
     const result = await compileCmax4kPack(sql,{draftId:id,draftVersion:b.version});
     if (!result.ok) throw new Conflict(result.errorCode);
     return {type:'application/zip', extension:`v${b.version}.zip`, body:zipDraftFiles(result.pack.files)};
+  }
+  if (confirmed === 'outdoor-cslim') {
+    const result = await compileOutdoorCslimPack(sql,{draftId:id,draftVersion:b.version});
+    if (!result.ok) throw new Conflict(result.errorCode);
+    return {type:'application/zip', extension:`v${b.version}.zip`, body:result.pack.archive};
   }
   if (confirmed !== 'site-draft') return confirmed;
   const result = await compileLocalSiteDraftPack(sql, {draftId:id, draftVersion:b.version}, 'archive');

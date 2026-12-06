@@ -59,7 +59,7 @@ export async function releaseReviewedArtifact(db:postgres.Sql, workItemId:string
   });
 }
 
-type PublicDraft = Pick<ReturnType<typeof projectSiteCopy>, 'articleHtml'|'faqs'|'graph'|'figures'|'routing'|'candidates'> & {
+type PublicDraft = Pick<ReturnType<typeof projectSiteCopy>, 'articleHtml'|'faqs'|'graph'|'figures'|'routing'|'candidates'|'relatedLinks'|'engineeringBasis'> & {
   studio: StudioInterlockDocument; contentHash: string; claims: BoundClaim[];
 };
 type Snapshot = InterlockPreflightDryRunResult & {page: PublicDraft | null};
@@ -101,11 +101,13 @@ async function readPreflight(tx:postgres.TransactionSql, source:string | Interlo
   const verdict = {...gate, status:failures.length ? 'FAIL' as const : 'PASS' as const, failures:[...new Set(failures)]};
   const downgradedClaims = copy?.downgradedClaims ?? downgradeUnverifiedPhysicalClaims(
     [doc.titleEn, doc.metaDescriptionEn, ...publicBody(doc.markdown).split(/\n+|(?<=[.!?])\s+/),
-      ...bound.claims.map(c => c.text), ...(doc.proposedClaims ?? [])], bound.claims, doc.site, policy);
+      ...bound.claims.map(c => c.text), ...(doc.proposedClaims ?? []),
+      ...(studio?.review.engineeringBasis ? [studio.review.engineeringBasis] : []),
+      ...(studio?.review.relatedLinks ?? []).map(l => l.label)], bound.claims, doc.site, policy);
   const topic = bound.topicBridge;
   return {verdict, routing:copy?.routing ?? null, downgradedClaims, adoptedMedia:adopted?.figures.map(f => f.media) ?? [],
     topicBridge:topic ? {questionId:topic.question_id, ownerSite:topic.owner_site, sourceSnapshotSha256:topic.source_sqlite_sha256, reviewStatus:topic.topic_status} : null,
-    page:verdict.status === 'PASS' && studio && copy ? {studio, claims:copy.claims, routing:copy.routing, candidates:copy.candidates, contentHash:gate.contentHash, articleHtml:copy.articleHtml, graph:copy.graph, faqs:copy.faqs, figures:copy.figures} : null,
+    page:verdict.status === 'PASS' && studio && copy ? {studio, claims:copy.claims, routing:copy.routing, candidates:copy.candidates, contentHash:gate.contentHash, articleHtml:copy.articleHtml, graph:copy.graph, faqs:copy.faqs, figures:copy.figures, relatedLinks:copy.relatedLinks, engineeringBasis:copy.engineeringBasis} : null,
     releaseWritten:false, externalWrites:0};
 }
 
