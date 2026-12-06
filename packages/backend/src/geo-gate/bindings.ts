@@ -10,7 +10,9 @@ export async function readBoundClaims(db:postgres.Sql | postgres.TransactionSql,
     'normalized_state',r.normalized_state,'record_type',r.record_type,'region_scope',r.region_scope,
     'source_url',r.source_url,'neutral_physical_spec',coalesce(p.neutral_physical_spec,false),
     'signed_physical_text',CASE WHEN r.use_permission='SIGNED_PHYSICAL_SCOPE' AND p.target_site=c.site
-      AND btrim(r.source_doc_ref)<>'' AND btrim(r.source_snapshot_ref)<>'' THEN r.source_value END)
+      AND btrim(r.source_doc_ref)<>'' AND btrim(r.source_snapshot_ref)<>'' THEN r.source_value END,
+    'signed_document_sha256',CASE WHEN r.use_permission='SIGNED_PHYSICAL_SCOPE' AND p.target_site=c.site
+      AND btrim(r.source_doc_ref)<>'' AND btrim(r.source_snapshot_ref)<>'' THEN r.source_snapshot_ref END)
     ORDER BY r.record_id) FILTER (WHERE r.record_id IS NOT NULL),'[]'::jsonb) AS records
     FROM claims c LEFT JOIN claim_bindings b USING (claim_id)
     LEFT JOIN kb_records r USING (record_id) LEFT JOIN kb_promotions p USING (record_id)

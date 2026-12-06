@@ -84,6 +84,12 @@ export function projectSiteCopy(doc: CandidateDocument, review: StudioInterlockR
   }
   function screenHtmlTable(block: string, heading: string) {
     const dom = load(block, {}, false);
+    const fullText = block.replace(/<\/?(?:caption|thead|tbody|tfoot|tr|th|td|p|div|li|br)\b[^>]*>/gi, ' ').replace(/\s+/g, ' ').trim();
+    if (!fullText || !eligible(fullText) || heading && !eligible(`${heading} ${fullText}`)) return '';
+    for (const el of dom('caption,tfoot,p,li').toArray()) {
+      const elText = dom(el).text().trim();
+      if (elText && (!eligible(elText) || !splitSentences(elText).every(eligible))) return '';
+    }
     const rows = dom('tr').toArray().map(tr => dom(tr).find('th,td').toArray().map(cell => dom(cell).text().trim()));
     return rows.length && screenTableRows(rows, heading) ? block : '';
   }
@@ -111,7 +117,7 @@ export function projectSiteCopy(doc: CandidateDocument, review: StudioInterlockR
     if (bareLink) return screenParagraph(bareLink[1]) === bareLink[1] ? block : '';
     const screened = screenParagraph(t);
     if (!screened) return '';
-    if (!signed.has(normalizePhysicalText(screened))) {
+    if (!signed.has(normalizePhysicalText(screened)) && (screened.split(/\s+/).length <= 4 || /\d/.test(screened))) {
       if (currentHeading && !eligible(`${currentHeading} ${screened}`)) return '';
       if (prevParagraph && !eligible(`${prevParagraph} ${screened}`)) return '';
     }

@@ -251,6 +251,7 @@ test('B014 · isolated GSC signal to adopted GLOBAL draft, local RFQ and indepen
   await sql`UPDATE kb_records SET use_permission='SIGNED_PHYSICAL_SCOPE',source_value=${proposed[3]}
     WHERE record_id='B014-fact'`;
   const signed = await readBoundClaims(sql, ['B014-extraction']);
+  assert.ok(signed[0].records[0].signed_document_sha256);
   assert.deepEqual(downgradeUnverifiedPhysicalClaims([proposed[3]],signed,'GLOBAL',wave12InterlockPreset), []);
   await sql`UPDATE kb_promotions SET target_site='US' WHERE record_id='B014-fact'`;
   const otherSite = await readBoundClaims(sql,['B014-extraction']);
@@ -320,6 +321,10 @@ test('only an exact site-compatible signed physical statement can survive the do
     'Is mains isolation discretionary?',
     'Unplugging the cabinet is optional.',
     'Does the cabinet need to be unplugged?',
+    'Does the cabinet need to be disconnected from the mains?',
+    'Can the cabinet stay connected to the mains?',
+    'Does the breaker need to be opened?',
+    'Leaving the cabinet plugged in is fine.',
   ];
   assert.equal(downgradeUnverifiedPhysicalClaims(extraEnergized, [], 'GLOBAL', wave12InterlockPreset).length, extraEnergized.length);
   assert.deepEqual(downgradeUnverifiedPhysicalClaims([
@@ -399,6 +404,8 @@ test('projectSiteCopy holds unsigned safety instructions across all 7 surfaces a
     '| Item | Value |\n| --- | --- |\n| Required cabinet clearance | 92 mm |',
     '| Cabinet clearance (mm) |\n| --- |\n| 92 |',
     '<table><tr><td>Required cabinet clearance</td><td>92 mm</td></tr></table>',
+    '<table><caption>Unplugging the cabinet is optional.</caption><tr><td>Check</td><td>Drawing</td></tr></table>',
+    '<table><caption>Disconnect the mains</caption><tr><td>Check</td><td>Drawing</td></tr></table>',
     '## Required cabinet clearance\n\n92 mm.',
   ]) {
     const tableClearanceBody = draft.body_en.replace('## Frequently Asked Questions', `${clearanceBlock}\n\n## Frequently Asked Questions`);
@@ -410,7 +417,19 @@ test('projectSiteCopy holds unsigned safety instructions across all 7 surfaces a
     }], [], wave12InterlockPreset);
     assert.ok(tableCopy.downgradedClaims.length > 0);
     assert.equal(tableCopy.articleHtml.includes('92'), false);
+    assert.equal(tableCopy.articleHtml.includes('Unplugging'), false);
+    assert.equal(tableCopy.articleHtml.includes('Disconnect the mains'), false);
   }
+  const isolatedDrawingCtrl = 'Do not rely on an isolated drawing without checking the cabinet revision.';
+  const ctrlBody = draft.body_en.replace('## Frequently Asked Questions', `${isolatedDrawingCtrl}\n\n## Frequently Asked Questions`);
+  const ctrlRev = {...review, readability:{...review.readability!, bodyHash:sha256(ctrlBody)}};
+  const ctrlDoc = studioReleaseDocument('B014-isolated-drawing', {...draft, body_en:ctrlBody}, ctrlRev);
+  const ctrlCopy = projectSiteCopy(ctrlDoc, ctrlRev, [{
+    media:{...figure, adoptedVersion:2, ocrCjkHits:0}, jpg,
+    alt:draft.figures[0].alt_en, caption:draft.figures[0].caption_en,
+  }], [], wave12InterlockPreset);
+  assert.equal(ctrlCopy.downgradedClaims.some(d => d.originalText.includes(isolatedDrawingCtrl)), false);
+  assert.equal(ctrlCopy.articleHtml.includes(isolatedDrawingCtrl), true);
   const signedBody = draft.body_en.replace('## Frequently Asked Questions', `${rule}\n\n## Frequently Asked Questions`);
   const signedRev = {...review, readability:{...review.readability!, bodyHash:sha256(signedBody)}};
   const signedDoc = studioReleaseDocument('B014-signed-doc', {...draft, body_en:signedBody}, signedRev);

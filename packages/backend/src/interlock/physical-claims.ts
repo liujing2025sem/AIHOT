@@ -4,7 +4,8 @@ import type { BoundClaim } from '../geo-gate/index.ts';
 import { regionCompatible, type GateConfig, type Site } from '../kb-ingest/policy.ts';
 
 function plain(text: string) {
-  return decodeHTML(text.replace(/<[^>]+>/g, '')).replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/^#{1,6}\s+/, '')
+  return decodeHTML(text.replace(/<\/?(?:p|div|br|li|tr|td|th|caption|figcaption|blockquote|section|article|h[1-6])\b[^>]*>/gi, ' ').replace(/<[^>]+>/g, ''))
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/^#{1,6}\s+/, '')
     .normalize('NFKC').replace(/[\u2010-\u2015\u2212]/g, '-').replace(/[*_\x60]/g, '').replace(/\s+/g, ' ').trim();
 }
 
@@ -45,7 +46,11 @@ const electricalEnergyOrState = /\b(?:power\w*|mains|electric\w*|volt\w*|amp\w*|
 const liveStateContinuity = /\b(?:live|operational|on[- ]air|uninterrupted|zero\s+downtime|no\s+(?:downtime|outage|blackout|shutdown|interruption)|(?:remains?|stays?|kept|left|still|continues?\s+(?:to\s+)?(?:be|run\w*|operat\w*|play\w*|display\w*|broadcast\w*|flow\w*|glow\w*|function\w*)|keeps?\s+(?:run\w*|operat\w*|play\w*|display\w*|broadcast\w*|glow\w*))\s+(?:active|running|powered|energized|on|on-?line|online|lit|illuminated|bright|functioning|working|at\s+\d+(?:\.\d+)?\s*(?:v|vac|vdc|kv|a|amp|amps|w|kw|hz))|(?:playback|video|signal|broadcast|display|screen|wall|cabinet|current|power|electricity)\s+(?:continues?|stays?\s+(?:on|active|running|bright|lit)|remains?\s+(?:on|active|running|bright|lit)))\b/i;
 const maintenanceOperation = /\b(?:servic\w*|maint\w*|replac\w*|swap\w*|exchang\w*|interchang\w*|change-?out\w*|remov\w*|extract\w*|repair\w*|rework\w*|refit\w*|retrofit\w*|overhaul\w*|disassembl\w*|reassembl\w*|detach\w*|unmount\w*|dismount\w*|eject\w*|chang\w*\s+(?:(?:a|an|the)\s+)?(?:module|modules|power\s+supply|psu|receiving\s+card|card|cabinet|unit|display|screen|part|parts|component|components)|pull\w*\s+(?:out\s+)?(?:(?:a|an|the)\s+)?(?:module|modules|power\s+supply|psu|receiving\s+card|card|cabinet|unit|part|parts|component|components)|open\w*\s+(?:(?:a|an|the)\s+)?(?:cabinet|unit|display|screen|wall|rear\s+cover|front\s+cover|module|housing|enclosure|panel)|access\w*\s+(?:the\s+)?(?:power\s+supply|psu|receiving\s+card|module|modules|internals|wiring|terminals))\b/i;
 const broadFieldWork = /\b(?:work\w*|intervention\w*|handling|troubleshoot\w*|adjust\w*|wiring|access\w*|open\w*|chang\w*|pull\w*)\b/i;
-const standaloneShutdownClaim = /\b(?:shut[ -]?down|shut\s+down|power[ -]?off|power(?:ing)?\s+down|outage|downtime|blackout|de-?energiz\w*|unplug\w*|power\s+cut|power\s+interruption|(?:mains|electrical|power)\s+isolation|isolat(?:e|ed|ing|ion)\s+(?:the\s+)?(?:mains|power|electrical\s+supply)|disconnect(?:ed|ing|ion)?\s+(?:the\s+)?(?:mains|power|electrical\s+supply)|(?:cut(?:ting)?|turn(?:ing)?\s+off|switch(?:ing)?\s+off)\s+(?:the\s+)?(?:mains|power|electrical\s+supply|breaker)|breaker\s+(?:off|open|isolation|disconnect))\b/i;
+const standaloneShutdownClaim = /\b(?:shut[ -]?down|shut\s+down|power[ -]?off|power(?:ing)?\s+down|outage|downtime|blackout|de-?energiz\w*|unplug\w*|plugged\s+in|power\s+cut|power\s+interruption|breaker\s+(?:off|on|open\w*|clos\w*|trip\w*|isolation|disconnect\w*))\b/i;
+const disconnectAction = /\b(?:disconnect\w*|isolat\w*|trip(?:ped|ping)?|shut(?:ting)?\s+off|power(?:ing)?\s+off|turn(?:ing)?\s+off|switch(?:ing)?\s+(?:off|on)|cut(?:ting)?(?:\s+off)?|(?:stay\w*|remain\w*|keep\w*|kept|leav\w*|left|still)\s+(?:connected|closed|supplied|fed|on))\b/i;
+const powerSourceWord = /\b(?:mains|ac\s+power|electrical\s+supply|electric\w*\s+power|power\s+supply|power\s+feed|power\s+line|breaker|grid|wall\s+power|line\s+power|power)\b/i;
+const mainsOnlyWord = /\b(?:mains|ac\s+power|electrical\s+supply|electric\w*\s+power|power\s+feed|power\s+line|breaker|grid|wall\s+power|line\s+power)\b/i;
+const mainsStateWord = /\b(?:connect\w*|disconnect\w*|isolat\w*|open\w*|clos\w*|trip\w*|off|on|live|active|present|supplied|fed|shut|switch\w*|turn\w*)\b/i;
 const extraction = /\b(?:extract\w*|remov\w*|replac\w*|withdraw\w*|pull\w* out|slide\w* out|come[s]? out)\b/i;
 
 function isExactSafeInstruction(text: string) {
@@ -74,6 +79,8 @@ function physicalReason(text: string, allowUnsignedSafetyInstructions: boolean) 
   if (directEnergized.test(text)
     || liveStateContinuity.test(elecScrubbed)
     || standaloneShutdownClaim.test(text)
+    || disconnectAction.test(text) && powerSourceWord.test(text)
+    || mainsOnlyWord.test(text) && mainsStateWord.test(text)
     || electricalEnergyOrState.test(elecScrubbed) && (maintenanceOperation.test(svcScrubbed) || broadFieldWork.test(elecScrubbed)))
     return 'Connector configuration or energized servicing needs signed physical evidence.';
   if (dimension.test(text) && (serviceSpace.test(text) || /\b(?:70|seventy)[ -]*(?:mm|millimet)/i.test(text)))
