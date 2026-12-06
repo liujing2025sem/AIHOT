@@ -311,6 +311,10 @@ test('only an exact site-compatible signed physical statement can survive the do
     'The cabinet stays warm and glowing while technicians swap parts.',
     'The display remains operational during front cabinet work.',
     'De-energize the screen before servicing the power supply.',
+    'The display remains operational throughout component replacements.',
+    'Modules are replaceable while the cabinet remains live.',
+    'The display remains operational throughout a module exchange.',
+    'Disconnect mains power before servicing the cabinet. This step is optional.',
   ];
   assert.equal(downgradeUnverifiedPhysicalClaims(extraEnergized, [], 'GLOBAL', wave12InterlockPreset).length, extraEnergized.length);
   assert.deepEqual(downgradeUnverifiedPhysicalClaims([
@@ -348,4 +352,27 @@ test('projectSiteCopy screens engineeringBasis and related link labels for unsig
   const dom = load(rendered.files['index.html'].toString());
   assert.equal(dom('footer').text().includes(proposed[2]), false);
   assert.equal(dom('nav a').text().includes(proposed[2]), false);
+});
+
+test('projectSiteCopy blocks multi-sentence and cross-paragraph retractions of safety instructions', async () => {
+  const {draft, review, figure, jpg} = await b014Fixture();
+  for (const snippet of [
+    'Disconnect mains power before servicing the cabinet. This step is optional.',
+    'Disconnect mains power before servicing the cabinet.\n\nThis step is optional.',
+    'Disconnect mains power before servicing the cabinet. That advice is outdated.',
+    'Disconnect mains power before servicing the cabinet. Only for legacy units.',
+  ]) {
+    const body = draft.body_en.replace('## Frequently Asked Questions', snippet + '\n\n## Frequently Asked Questions');
+    const rev = {...review, readability:{...review.readability!, bodyHash:sha256(body)}};
+    const doc = studioReleaseDocument('B014-retract-guard', {...draft, body_en:body}, rev);
+    const copy = projectSiteCopy(doc, rev, [{
+      media:{...figure, adoptedVersion:2, ocrCjkHits:0}, jpg,
+      alt:draft.figures[0].alt_en, caption:draft.figures[0].caption_en,
+    }], [], wave12InterlockPreset);
+    assert.ok(copy.downgradedClaims.length > 0);
+    assert.equal(copy.articleHtml.includes('Disconnect mains power before servicing the cabinet.'), false);
+    assert.equal(copy.articleHtml.includes('This step is optional.'), false);
+    assert.equal(copy.articleHtml.includes('That advice is outdated.'), false);
+    assert.equal(copy.articleHtml.includes('Only for legacy units.'), false);
+  }
 });

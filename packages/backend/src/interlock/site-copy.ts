@@ -10,7 +10,7 @@ import type { StudioInterlockReview } from '@aihot/contracts/studio-interlock';
 import { stableJson } from '../lib/ids.ts';
 import { renderReviewedBody } from '../studio/studio-reviewed-html.ts';
 import { checkSiteRouting } from './three-site-routing.ts';
-import { downgradeUnverifiedPhysicalClaims } from './physical-claims.ts';
+import { downgradeUnverifiedPhysicalClaims, hasPhysicalRetraction, isSafePhysicalInstruction } from './physical-claims.ts';
 
 const faqHeading = /^## Frequently Asked Questions[^\n]*$/m;
 const hedging = /for reference only|subject to actual|disclaimer|仅供参考|免责声明|具体以实际为准/i;
@@ -31,9 +31,40 @@ export function projectSiteCopy(doc: CandidateDocument, review: StudioInterlockR
   const failures = schemaFailures(rawGraph, body, doc.expectedFaqs);
   const [article, faqSection = ''] = body.split(faqHeading);
   const remainder = faqSection.match(/^## [\s\S]+/m)?.[0];
-  const safeMarkdown = [article, remainder].filter(Boolean).join('\n\n').trim().split(/\n\s*\n/).map(block =>
-    block.split(/(?<=[.!?])\s+(?=[A-Z])/).filter(eligible).join(' ')).filter(Boolean).join('\n\n');
-  const faqs = visibleFaqs(body).filter(({q, a}) => {
+  const rawBlocks = [article, remainder].filter(Boolean).join('\n\n').trim().split(/\n\s*\n/);
+  const rawBasis = review.engineeringBasis ?? '';
+  const rawFaqEntries = visibleFaqs(body);
+  const allDocSentences = [
+    ...rawBlocks.flatMap(b => b.split(/(?<=[.!?])\s+(?=[A-Z])/)),
+    ...rawFaqEntries.flatMap(({q, a}) => [q, ...a.split(/(?<=[.!?])\s+(?=[A-Z])/)]),
+    ...(rawBasis.trim() ? rawBasis.trim().split(/(?<=[.!?])\s+(?=[A-Z])/) : []),
+  ];
+  const docHasSafeSafetyRule = allDocSentences.some(isSafePhysicalInstruction);
+  const docHasRetraction = docHasSafeSafetyRule && allDocSentences.some(hasPhysicalRetraction);
+  function holdCrossSentence(text: string) {
+    held.set(text, {status:'PENDING', evidenceLevel:'schematic',
+      reason:'Safety instruction is paired with an unsigned exception or retraction.', originalText:text});
+  }
+  function screenSentences(block: string) {
+    const sentences = block.split(/(?<=[.!?])\s+(?=[A-Z])/);
+    if (sentences.length > 1 && sentences.some(isSafePhysicalInstruction) && !sentences.every(isSafePhysicalInstruction)) {
+      holdCrossSentence(block);
+      return [] as string[];
+    }
+    return sentences.filter(s => {
+      if (docHasRetraction && (isSafePhysicalInstruction(s) || hasPhysicalRetraction(s))) {
+        holdCrossSentence(s);
+        return false;
+      }
+      return eligible(s);
+    });
+  }
+  const safeMarkdown = rawBlocks.map(block => screenSentences(block).join(' ')).filter(Boolean).join('\n\n');
+  const faqs = rawFaqEntries.filter(({q, a}) => {
+    if (docHasRetraction && (isSafePhysicalInstruction(a) || hasPhysicalRetraction(a))) {
+      holdCrossSentence(a);
+      return false;
+    }
     const question = eligible(q), answer = eligible(a);
     return question && answer;
   });
@@ -63,9 +94,8 @@ export function projectSiteCopy(doc: CandidateDocument, review: StudioInterlockR
   const rawRelatedLinks = review.relatedLinks ?? [];
   const safeRelatedLinks = rawRelatedLinks.filter(l => eligible(l.label));
   if (safeRelatedLinks.length !== rawRelatedLinks.length) failures.push('RELATED_LINK_CLAIM');
-  const rawBasis = review.engineeringBasis ?? '';
   const basisSentences = rawBasis.trim() ? rawBasis.trim().split(/(?<=[.!?])\s+(?=[A-Z])/) : [];
-  const safeBasisSentences = basisSentences.filter(eligible);
+  const safeBasisSentences = rawBasis.trim() ? screenSentences(rawBasis.trim()) : [];
   if (safeBasisSentences.length !== basisSentences.length) failures.push('ENGINEERING_BASIS');
   const basis = safeBasisSentences.join(' ');
   const surface = [doc.titleEn, doc.metaDescriptionEn, articleDom.root().text(), ...faqs.flatMap(f => [f.q,f.a]),
