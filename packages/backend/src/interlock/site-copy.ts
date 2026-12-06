@@ -7,7 +7,7 @@ import { publicBody, schemaFailures, visibleFaqs } from '../geo-gate/schema.ts';
 import type { GateConfig } from '../kb-ingest/policy.ts';
 import { reviewedArticleGraph, type AdoptedFigure, type CandidateDocument } from '../studio/studio-interlock-document.ts';
 import type { StudioInterlockReview } from '@aihot/contracts/studio-interlock';
-import { stableJson } from '../lib/ids.ts';
+import { sha256, stableJson } from '../lib/ids.ts';
 import { renderReviewedBody } from '../studio/studio-reviewed-html.ts';
 import { checkSiteRouting } from './three-site-routing.ts';
 import { downgradeUnverifiedPhysicalClaims, normalizePhysicalText, signedPhysicalTexts } from './physical-claims.ts';
@@ -22,12 +22,25 @@ function splitSentences(text: string) {
   return text.trim().split(/(?<=[.!?])\s+|\n+/).map(s => s.trim()).filter(Boolean);
 }
 
-/** Screen every public surface uniformly: unsigned physical maintenance or isolation rules require signed_physical_text. */
+/** Cryptographic digest across all seven public surfaces so a signed physical rule cannot be paired with edited copy. */
+export function signedDocumentHash(doc: Pick<CandidateDocument, 'titleEn'|'metaDescriptionEn'|'markdown'>,
+  review: Pick<StudioInterlockReview, 'faqs'|'engineeringBasis'|'relatedLinks'>, figures: readonly Pick<AdoptedFigure, 'alt'|'caption'>[]) {
+  return sha256(stableJson({
+    titleEn: doc.titleEn, metaDescriptionEn: doc.metaDescriptionEn, body: publicBody(doc.markdown),
+    faqs: review.faqs, engineeringBasis: review.engineeringBasis ?? '',
+    relatedLinks: (review.relatedLinks ?? []).map(l => l.label),
+    figures: figures.map(f => ({alt: f.alt, caption: f.caption})),
+  }));
+}
+
+/** Screen every public surface uniformly: document-level physical rules require signed_physical_text bound to signed_document_sha256. */
 export function projectSiteCopy(doc: CandidateDocument, review: StudioInterlockReview, figures: AdoptedFigure[], claims: BoundClaim[], config: GateConfig, isVmsTopic = false) {
   const held = new Map<string, DowngradedClaim>();
-  const signed = signedPhysicalTexts(claims, doc.site, config);
+  const requiredDocumentSha256 = signedDocumentHash(doc, review, figures);
+  const signed = signedPhysicalTexts(claims, doc.site, config, requiredDocumentSha256);
   function eligible(text: string) {
-    const [pending] = downgradeUnverifiedPhysicalClaims([text], claims, doc.site, config, {allowUnsignedSafetyInstructions:false});
+    const [pending] = downgradeUnverifiedPhysicalClaims([text], claims, doc.site, config,
+      {allowUnsignedSafetyInstructions:false, requiredDocumentSha256});
     if (!pending) return true;
     held.set(pending.originalText, pending);
     return false;
@@ -48,29 +61,62 @@ export function projectSiteCopy(doc: CandidateDocument, review: StudioInterlockR
   const [article, faqSection = ''] = body.split(faqHeading);
   const remainder = faqSection.match(/^## [\s\S]+/m)?.[0];
   const rawBlocks = [article, remainder].filter(Boolean).join('\n\n').trim().split(/\n\s*\n/);
-  function screenTable(block: string) {
-    const lines = block.trim().split('\n').map(l => l.trim()).filter(Boolean);
+  function screenTableRows(rows: string[][], heading: string) {
     let headers: string[] = [];
-    for (const line of lines) {
-      const cells = line.replace(/^\||\|$/g, '').split('|').map(c => c.trim());
-      if (cells.every(c => /^:?-{2,}:?$/.test(c))) continue;
+    for (const cells of rows) {
+      if (!cells.length) continue;
       if (!headers.length) headers = cells;
-      if (!eligible(cells.join(' '))) return '';
+      const joined = cells.join(' ');
+      if (!eligible(joined) || heading && !eligible(`${heading} ${joined}`)) return false;
       for (let i = 0; i < cells.length; i++) {
         const cell = cells[i];
-        if (cell && (!eligible(cell) || !splitSentences(cell).every(eligible))) return '';
-        if (cell && headers[i] && headers !== cells && !eligible(`${headers[i]} ${cell}`)) return '';
+        if (cell && (!eligible(cell) || !splitSentences(cell).every(eligible))) return false;
+        if (cell && headers[i] && headers !== cells && !eligible(`${headers[i]} ${cell}`)) return false;
       }
     }
-    return block;
+    return true;
   }
+  function screenTable(block: string, heading: string) {
+    const rows = block.trim().split('\n').map(l => l.trim()).filter(Boolean)
+      .map(line => line.replace(/^\||\|$/g, '').split('|').map(c => c.trim()))
+      .filter(cells => !cells.every(c => /^:?-{2,}:?$/.test(c)));
+    return screenTableRows(rows, heading) ? block : '';
+  }
+  function screenHtmlTable(block: string, heading: string) {
+    const dom = load(block, {}, false);
+    const rows = dom('tr').toArray().map(tr => dom(tr).find('th,td').toArray().map(cell => dom(cell).text().trim()));
+    return rows.length && screenTableRows(rows, heading) ? block : '';
+  }
+  let currentHeading = '', prevParagraph = '';
   const safeMarkdown = rawBlocks.map(block => {
     const t = block.trim();
-    if (/^#{1,6}\s/.test(t)) return screenParagraph(t.replace(/^#{1,6}\s+/, '')) === t.replace(/^#{1,6}\s+/, '') ? block : '';
-    if (t.startsWith('|')) return screenTable(t);
+    const mdHeading = t.match(/^#{1,6}\s+(.+)$/);
+    if (mdHeading) {
+      const text = mdHeading[1].trim();
+      if (screenParagraph(text) !== text) { currentHeading = ''; return ''; }
+      currentHeading = text;
+      prevParagraph = '';
+      return block;
+    }
+    if (/^<h[1-6]\b/i.test(t)) {
+      const text = load(t, {}, false).text().trim();
+      if (screenParagraph(text) !== text) { currentHeading = ''; return ''; }
+      currentHeading = text;
+      prevParagraph = '';
+      return block;
+    }
+    if (t.startsWith('|')) return screenTable(t, currentHeading);
+    if (/<table\b/i.test(t)) return screenHtmlTable(t, currentHeading);
     const bareLink = t.match(/^\[([^\]]+)\]\(https?:\/\/[^\s)]+\)$/);
     if (bareLink) return screenParagraph(bareLink[1]) === bareLink[1] ? block : '';
-    return screenParagraph(t);
+    const screened = screenParagraph(t);
+    if (!screened) return '';
+    if (!signed.has(normalizePhysicalText(screened))) {
+      if (currentHeading && !eligible(`${currentHeading} ${screened}`)) return '';
+      if (prevParagraph && !eligible(`${prevParagraph} ${screened}`)) return '';
+    }
+    prevParagraph = screened;
+    return screened;
   }).filter(Boolean).join('\n\n');
   const faqs = visibleFaqs(body).filter(({q, a}) => {
     const question = splitSentences(q).every(eligible);

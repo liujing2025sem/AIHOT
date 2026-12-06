@@ -14,6 +14,7 @@ export interface BoundRecord {
   record_id:string; publishable:boolean; normalized_state:string; record_type:string; region_scope:Region;
   source_url:string; neutral_physical_spec:boolean;
   signed_physical_text?:string | null;
+  signed_document_sha256?:string | null;
 }
 export interface BoundClaim {
   claim_id:string; text:string; text_sha256:string; site:Site; records:BoundRecord[];
