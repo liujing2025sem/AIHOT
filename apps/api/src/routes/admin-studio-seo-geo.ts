@@ -7,6 +7,8 @@ import { sql } from '@aihot/backend/db';
 import { dryRunInterlockPreflight, dryRunThreeSitePreflight } from '@aihot/backend/interlock/release';
 import { compileLocalSiteDraftPack } from '@aihot/backend/studio/site-draft-pack';
 import { compileCmax4kPack } from '@aihot/backend/studio/cmax-4k-draft-pack';
+import { compileOutdoorCslimPack, outdoorGlobalHold } from '@aihot/backend/studio/outdoor-cslim-draft-pack';
+import { diffOutdoorDependencies, outdoorDependencies, outdoorMarkets } from '@aihot/contracts/studio-outdoor-eval';
 import { replayCmaxInquiry } from '@aihot/contracts/studio-4k-configurator';
 import { zipDraftFiles } from '@aihot/backend/studio/draft-pack-assembler';
 import { createCommercialKbReader } from '@aihot/backend/studio/commercial-kb';
@@ -25,6 +27,25 @@ import { body, orNotFound, param } from './admin.ts';
 
 export function registerAdminStudioSeoGeo(app: FastifyInstance, readKnowledge = createCommercialKbReader(path.join(REPO_ROOT, '.data', 'commercial-kb'))) {
   const base = '/api/admin/studio/seo-geo';
+  app.post(base + '/outdoor-cslim-pack', adminHandler(async (req,reply) => {
+    const request = z.union([interlockDraftRequest.extend({market:outdoorMarkets.optional()}),
+      z.strictObject({market:z.literal('GLOBAL').optional()})]).parse(body(req));
+    if (!('draftId' in request)) return outdoorGlobalHold;
+    const result = await compileOutdoorCslimPack(sql,{draftId:request.draftId,draftVersion:request.draftVersion},request.market);
+    if (!result.ok) return reply.code(422).send(result);
+    const {files,receipt,manifest,archive} = result.pack;
+    if (req.headers.accept === 'application/zip') return reply.type('application/zip').send(archive);
+    return {ok:true,pack:{receipt,manifest,files:Object.keys(files)},externalWrites:0,releaseWritten:false};
+  }));
+  app.post(base + '/outdoor-cslim-tco-diff', adminHandler(async (req,reply) => {
+    const {prev,next} = z.strictObject({prev:outdoorDependencies,next:outdoorDependencies}).parse(body(req));
+    try {
+      return {...diffOutdoorDependencies(prev,next),externalWrites:0,releaseWritten:false};
+    } catch (error) {
+      if (!(error instanceof RangeError)) throw error;
+      return reply.code(422).send({ok:false,errorCode:error.message,externalWrites:0,releaseWritten:false});
+    }
+  }));
   app.post(base + '/cmax-4k-pack', adminHandler(async (req,reply) => {
     const result = await compileCmax4kPack(sql,interlockDraftRequest.parse(body(req)));
     if (!result.ok) return reply.code(422).send(result);

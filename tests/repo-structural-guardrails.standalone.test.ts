@@ -16,6 +16,7 @@ import { csmSovereigntyFailures } from '@aihot/backend/interlock/three-site-rout
 import { wave12InterlockPreset } from '@aihot/backend/kb-ingest/policy';
 import { sha256 } from '@aihot/backend/lib/ids';
 import { renderCmax4kPack } from '@aihot/backend/studio/cmax-4k-draft-pack';
+import { renderOutdoorCslimPack } from '@aihot/backend/studio/outdoor-cslim-draft-pack';
 import { renderLocalSiteDraftPack } from '@aihot/backend/studio/site-draft-pack';
 import { studioReleaseDocument } from '@aihot/backend/studio/studio-interlock-document';
 import { checkProductionSize } from '../scripts/check-production-size.ts';
@@ -37,6 +38,7 @@ test('both renderers reject CSM targets at the render boundary', async () => {
     assert.throws(() => renderLocalSiteDraftPack(input, review, doc, pack.contentHash,
       {...copy, candidates:[{locale:'de', url:target}]}), /CSM_SOVEREIGNTY_BLOCKED/);
     await assert.rejects(renderCmax4kPack(2, {...binding, canonicalUrl:target}), /CSM_SOVEREIGNTY_BLOCKED/);
+    await assert.rejects(renderOutdoorCslimPack('EU',2,{...binding,canonicalUrl:target}), /CSM_SOVEREIGNTY_BLOCKED/);
   }
 });
 
@@ -128,7 +130,7 @@ function checkPack(label:string, base:string, files:Record<string,Buffer>) {
   }
 }
 
-test('all T01, T02 and T03 outward files respect CSM ownership and each HTML page carries draft metadata', async () => {
+test('all T01 through T04 outward files respect CSM ownership and each HTML page carries draft metadata', async () => {
   const {draft, review, figure, jpg} = await b014Fixture();
   const input = {draftId:'B014-local', draftVersion:review.draftVersion};
   const doc = studioReleaseDocument(input.draftId, draft, review);
@@ -144,6 +146,10 @@ test('all T01, T02 and T03 outward files respect CSM ownership and each HTML pag
   }
   const cmax = await renderCmax4kPack(2);
   checkPack('T03', cmax.receipt.canonicalUrl, cmax.files);
+  for (const market of ['US','EU'] as const) {
+    const pack = await renderOutdoorCslimPack(market,2);
+    checkPack('T04 '+market,pack.receipt.canonicalUrl,pack.files);
+  }
 });
 
 test('production size CLI passes on the repository', () => {
