@@ -301,6 +301,10 @@ test('only an exact site-compatible signed physical statement can survive the do
     'Do not service the controller while energized, although module replacement under mains power is permitted.',
     'Technicians may disconnect mains power before servicing the cabinet at their discretion.',
     'Playback continues throughout module replacement.',
+    'Disconnect mains power before servicing the cabinet only if the red indicator flashes.',
+    'Disconnect the data cable before servicing the powered cabinet.',
+    'Disconnect mains power before servicing the controller and keep the adjacent cabinet energized throughout module replacement.',
+    'Do not service the cabinet until it is energized.',
   ];
   assert.equal(downgradeUnverifiedPhysicalClaims(extraEnergized, [], 'GLOBAL', wave12InterlockPreset).length, extraEnergized.length);
   assert.deepEqual(downgradeUnverifiedPhysicalClaims([
@@ -309,6 +313,7 @@ test('only an exact site-compatible signed physical statement can survive the do
     'De-energize the cabinet before servicing.',
     'Only replace the module after isolating the electrical supply.',
     'Do not service the cabinet while energized.',
+    'Do not service the cabinet while mains power is present.',
     'Never replace modules with mains power on.',
     'The cabinet must not be serviced while powered.',
     'Do not rely on an isolated drawing without checking the cabinet revision.',
