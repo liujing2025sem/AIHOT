@@ -283,13 +283,22 @@ test('only an exact site-compatible signed physical statement can survive the do
     'Keep the display running during front maintenance.',
     'Zero downtime module swap.',
     'You do not need to power off the cabinet before servicing.',
+    'The cabinet remains switched on during module replacement.',
+    'A shutdown is optional during module replacement.',
+    'Modules can be replaced without interrupting mains power.',
+    'De-energizing is not required before swapping a receiving card.',
+    'Front maintenance avoids any power outage.',
+    'The wall stays active while swapping a power supply.',
+    'Skip powering down when replacing a module.',
   ];
   assert.equal(downgradeUnverifiedPhysicalClaims(extraEnergized, [], 'GLOBAL', wave12InterlockPreset).length, extraEnergized.length);
   assert.deepEqual(downgradeUnverifiedPhysicalClaims([
     'Disconnect mains power before servicing the power supply.',
     'Shut down and isolate mains power before module replacement.',
+    'De-energize the cabinet before servicing.',
     'Do not service the cabinet while energized.',
     'Never replace modules with mains power on.',
+    'Do not rely on an isolated drawing without checking the cabinet revision.',
     'Use a hex key with a collar on the cabinet latch.',
     'Confirm the cabinet power supply rating.',
   ], [], 'GLOBAL', wave12InterlockPreset), []);
