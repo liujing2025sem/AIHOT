@@ -20,8 +20,8 @@ const escape=(value:string)=>value.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
 
 function candidateUrl(value:unknown,base?:string):string|null{
   if(typeof value!=='string')return null;
-  let url:URL;try{url=new URL(value,base);}catch{return null;}
-  if(!normalizeUrl(url.href))return null;
+  const url = URL.parse(value, base);
+  if (!url || !normalizeUrl(url.href)) return null;
   const host=url.hostname.replace(/^\[|\]$/g,'').toLowerCase();
   if(url.username||url.password||host==='localhost'||/\.(?:localhost|internal|local)$/.test(host)||isIP(host)&&isBlockedAddress(host))return null;
   if(/\.(?:pdf|zip|jpg|png|mp4)$/i.test(url.pathname))return null;

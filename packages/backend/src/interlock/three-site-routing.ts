@@ -1,4 +1,4 @@
-import { site as siteSchema, siteRouting, type LocalizedPage, type StudioInterlockReview } from '@aihot/contracts/studio-interlock';
+import { CHIPSHOW_SITES, chipshowSiteForHostname, site as siteSchema, siteRouting, type LocalizedPage, type StudioInterlockReview } from '@aihot/contracts/studio-interlock';
 import { touchesSharedTemplate } from './index.ts';
 
 function ownedCanonical(raw:string, site:LocalizedPage['site']) {
@@ -8,7 +8,7 @@ function ownedCanonical(raw:string, site:LocalizedPage['site']) {
 }
 
 function normalizedTarget(raw:string, base:string) {
-  const hostPath = /^(?:(?:www\.)?chipshow(?:ledusa)?\.com|chipshow\.eu)(?:\/|$)/i.test(raw);
+  const hostPath = chipshowSiteForHostname(raw.split('/')[0]);
   const url = URL.parse(hostPath ? 'https://'+raw : raw, base);
   if (!url) return null;
   try {
@@ -24,19 +24,28 @@ function normalizedTarget(raw:string, base:string) {
   }
 }
 
-export function csmSovereigntyFailures(targets:readonly string[], base:string, managed:readonly string[] = [], shared = false) {
+const localePath = /^\/[a-z]{2}(?:-[a-z]{2,8})*(?:\/|$)/;
+
+function changedPathTarget(raw: string, base: string) {
+  const path = raw.trim().replaceAll('\\', '/');
+  if (!path || /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(path) || chipshowSiteForHostname(path.split('/')[0])) return null;
+  return normalizedTarget(base + '/' + path.replace(/^\/+/, ''), base);
+}
+
+export function csmSovereigntyFailures(targets:readonly string[], base:string, managed:readonly string[] = [], shared = false, changedPaths:readonly string[] = []) {
+  const siteOrigin = new URL(base).origin;
   const globalOrigin = 'https://'+siteRouting.GLOBAL.canonicalHost;
   const protectedPaths = new Set(managed.flatMap(path => [
-    normalizedTarget(path, base)?.href, normalizedTarget(path, globalOrigin)?.href,
+    normalizedTarget(path, base)?.href, normalizedTarget(path, siteOrigin)?.href, normalizedTarget(path, globalOrigin)?.href,
   ]));
-  const blocked = targets.some(raw => {
-    const url = normalizedTarget(raw, base);
+  function blocked(url: URL | null, siteRelative: boolean) {
     if (!url) return true;
     return protectedPaths.has(url.href) || touchesSharedTemplate(url.pathname)
       || /\/csm-sitemap\.xml$/.test(url.pathname)
-      || /^(?:www\.)?chipshow\.com\.?$/.test(url.hostname) && /^\/[a-z]{2}(?:-[a-z]{2,8})*(?:\/|$)/.test(url.pathname);
-  });
-  return shared || blocked ? ['CSM_SOVEREIGNTY_BLOCKED'] : [];
+      || (siteRelative || url.hostname.replace(/^www\./, '') === CHIPSHOW_SITES.GLOBAL.ownedDomain) && localePath.test(url.pathname);
+  }
+  return shared || targets.some(raw => blocked(normalizedTarget(raw, base), false))
+    || changedPaths.some(raw => blocked(changedPathTarget(raw, siteOrigin), true)) ? ['CSM_SOVEREIGNTY_BLOCKED'] : [];
 }
 
 function validLocale(locale:string) {
@@ -84,8 +93,7 @@ export function validateReciprocalHreflang(pages:readonly LocalizedPage[], manag
 export function checkSiteRouting(review:StudioInterlockReview, articleLinks:string[]) {
   const {site, questionId, canonicalUrl, relatedLinks = [], hreflangPages = [], csmManagedPaths = []} = review;
   const visibleUrls = [canonicalUrl, ...relatedLinks.map(l => l.url), ...articleLinks];
-  const failures = csmSovereigntyFailures(visibleUrls, canonicalUrl, csmManagedPaths, review.touchesSharedTemplate);
-  failures.push(...csmSovereigntyFailures(review.changedPaths ?? [], new URL(canonicalUrl).origin, csmManagedPaths));
+  const failures = csmSovereigntyFailures(visibleUrls, canonicalUrl, csmManagedPaths, review.touchesSharedTemplate, review.changedPaths);
   failures.push(...validateReciprocalHreflang(hreflangPages, csmManagedPaths));
   const current = hreflangPages.find(p => p.canonicalUrl === canonicalUrl);
   if (hreflangPages.length && (!current || current.site !== site || current.questionId !== questionId || current.intentKey !== review.intentKey))

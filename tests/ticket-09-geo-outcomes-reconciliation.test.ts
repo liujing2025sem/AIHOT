@@ -4,6 +4,7 @@ import { after, test } from 'node:test';
 import Fastify from 'fastify';
 import { config } from '@aihot/backend/config';
 import { closeDb, sql } from '@aihot/backend/db';
+import { GEO_OUTCOMES_SETTINGS_KEY, GEO_INQUIRIES_SETTINGS_KEY, GEO_PAGE_CLICKS_SETTINGS_KEY, listPublishedGeoOutcomes } from '@aihot/backend/studio/studio-geo-outcomes';
 import { formatQualifiedInquiries, type GeoOutcomesPanel, type PublishedGeoOutcomeView } from '@aihot/contracts/studio-seo-geo';
 import { registerAdminStudioSeoGeo } from '../apps/api/src/routes/admin-studio-seo-geo.ts';
 import { registration, window, observation, citation, confirmation } from '../scripts/export-ticket09-outcomes-preview.ts';
@@ -41,7 +42,7 @@ test('PG17 reconciles page windows, citation evidence and sales coverage under c
   await sql`INSERT INTO studio_tasks(id,request,state,created_by) VALUES(${id},'{}','received','fixture')`;
   await sql`INSERT INTO studio_drafts(id,task_id,article_id,document,status,version,updated_by)
     VALUES(${id},${id},${id},'{"title_en":"Front service clearance","title_zh":"前维护空间核查"}','draft',1,'fixture')`;
-  const production = {origin:'production_measured'};
+  const production = {origin:'production_measured'} as const;
   const fixture = {origin:registration.origin, ...window};
   const baseline = await get(production);
   const created = (await ok('',registration)).json<PublishedGeoOutcomeView>();
@@ -55,6 +56,20 @@ test('PG17 reconciles page windows, citation evidence and sales coverage under c
   assert.equal(queryOnly.summary.googleOrganicClicksTotal,null);
   await ok('/gsc-clicks',observation);
   await ok('/gsc-clicks',{...observation,canonicalUrl:registration.publishedUrl.slice(0,-1)});
+  for (const tracking of ['?utm_source=news', '?fbclid=abc']) {
+    const tracked = registration.publishedUrl + tracking;
+    const saved = await ok('', {...registration, id:undefined, publishedUrl:tracked});
+    assert.equal(saved.json().id, created.id);
+    await ok('/gsc-clicks', {...observation, canonicalUrl:tracked});
+    assert.equal((await get(fixture)).summary.googleOrganicClicksTotal, 12);
+  }
+  const modelUrl = registration.publishedUrl + '?model=c-max-a';
+  const model = (await ok('', {...registration, id:undefined, publishedUrl:modelUrl})).json<PublishedGeoOutcomeView>();
+  assert.notEqual(model.id, created.id);
+  await ok('/gsc-clicks', {...observation, id:'model-clicks', canonicalUrl:modelUrl, clicks:5});
+  assert.equal((await get(fixture)).summary.googleOrganicClicksTotal, 17);
+  assert.equal((await get({...fixture, canonicalUrl:modelUrl})).summary.googleOrganicClicksTotal, 5);
+  assert.equal((await app.inject({method:'DELETE',url:base+'/'+model.id,headers:{'x-csrf-token':'dev'}})).statusCode,200);
   await Promise.all([ok(citePath,citation,'cite-once'),ok(citePath,citation,'cite-once')]);
   await ok(citePath,citation);
   const before = await get(fixture);
@@ -111,6 +126,13 @@ test('PG17 reconciles page windows, citation evidence and sales coverage under c
   assert.ok(after.outcomes.every(o => o.qualifiedInquiriesCount === 1 && o.confirmationIds.length === 1));
   assert.deepEqual(await get(fixture),after);
 
+  const newerAlias = {...observation, canonicalUrl:registration.publishedUrl+'?utm_source=archive', id:'archived-alias',
+    observedAt:'2026-12-03', clicks:13};
+  await sql`UPDATE settings SET value=value || ${sql.json([newerAlias])}::jsonb WHERE key=${GEO_PAGE_CLICKS_SETTINGS_KEY}`;
+  assert.equal((await get(fixture)).summary.googleOrganicClicksTotal,13);
+  await ok('/gsc-clicks', observation);
+  assert.equal((await get(fixture)).summary.googleOrganicClicksTotal,13);
+
   const december = {windowStart:'2026-12-01',windowEnd:'2026-12-02'};
   const uncovered = await get({...fixture,...december});
   assert.equal(uncovered.summary.googleOrganicClicksTotal,null);
@@ -138,6 +160,20 @@ test('PG17 reconciles page windows, citation evidence and sales coverage under c
   await sql`UPDATE studio_drafts SET status='approved' WHERE id=${id}`;
   const prod = {...registration,...production,id:'prod-receipt-check',draftVersion:2,publishReceiptId:'receipt-clearance'};
   assert.equal((await ok('',prod)).json<PublishedGeoOutcomeView>().publicationState,'unverified_registration');
+  const prodCitePath = '/' + prod.id + '/citation';
+  const prodCitation = {...citation, origin:undefined, id:'prod-citation'};
+  assert.equal((await post(prodCitePath, {...prodCitation, qualifiedInquiriesCount:9})).statusCode, 400);
+  assert.deepEqual(await listPublishedGeoOutcomes(sql), await listPublishedGeoOutcomes(sql, production));
+  // Historical registration tallies carry no dated CRM confirmation.
+  await sql`UPDATE settings SET value = (SELECT jsonb_agg(CASE WHEN row->>'id'=${prod.id}
+    THEN row || '{"qualifiedInquiriesCount":9}'::jsonb ELSE row END) FROM jsonb_array_elements(value) AS row)
+    WHERE key=${GEO_OUTCOMES_SETTINGS_KEY}`;
+  const savedCitation = await ok(prodCitePath, prodCitation);
+  assert.equal(savedCitation.json().qualifiedInquiriesCount, null);
+  const [coverage] = await sql`SELECT count(*)::int AS n FROM settings, jsonb_array_elements(value) AS row
+    WHERE key=${GEO_INQUIRIES_SETTINGS_KEY} AND row->>'outcomeId'=${prod.id}`;
+  assert.equal(coverage.n, 0);
+  assert.deepEqual(await listPublishedGeoOutcomes(sql), await listPublishedGeoOutcomes(sql, production));
   const receipt = {id:prod.publishReceiptId,draft_id:id,version:2,status:'published',visibility:'public',url:prod.publishedUrl};
   await sql`INSERT INTO audit_log(actor,action,subject,after) VALUES('fixture','studio.publishing.receipt',
     ${'studio-publication:'+receipt.id},${sql.json(receipt)})`;

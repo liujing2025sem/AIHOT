@@ -1,4 +1,6 @@
-export type Site = 'US' | 'EU' | 'GLOBAL';
+import type { ChipshowReleaseKey } from '@aihot/contracts/chipshow-sites';
+export * from '@aihot/contracts/chipshow-sites';
+export type Site = ChipshowReleaseKey;
 export type Region = Site | 'US_EU' | 'UNSCOPED';
 export type KbState = 'BLOCKED' | 'CANDIDATE' | 'VERIFIED' | 'RETIRED';
 export interface GateConfig {

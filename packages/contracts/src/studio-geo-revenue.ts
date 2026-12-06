@@ -1,5 +1,7 @@
 import { CHIPSHOW_CRM_WIN_BASELINE, chipshowOwnedUrlSchema } from './commercial-conversion.ts';
 export { CHIPSHOW_CRM_WIN_BASELINE, CHIPSHOW_WAREHOUSE_STOCK_SERIES, type ChipshowWarehouseStockSeries, chipshowOwnedUrlSchema } from './commercial-conversion.ts';
+import { CHIPSHOW_SITE_CODES } from './chipshow-sites.ts';
+export * from './chipshow-sites.ts';
 import { z } from 'zod';
 import { d5GeoTopicIdSchema } from './d6-bridge.ts';
 
@@ -8,9 +10,6 @@ export type AiCitationPlatform = (typeof AI_CITATION_PLATFORMS)[number];
 
 export const AI_CITATION_STATUSES = ['cited', 'mentioned', 'absent', 'unmeasured'] as const;
 export type AiCitationStatus = (typeof AI_CITATION_STATUSES)[number];
-
-export const CHIPSHOW_SITE_CODES = ['global', 'us', 'eu'] as const;
-export type ChipshowSiteCode = (typeof CHIPSHOW_SITE_CODES)[number];
 
 export const GscAggregationGranularity = z.enum(['page_total', 'query_sample']);
 export type GscAggregationGranularity = z.infer<typeof GscAggregationGranularity>;
@@ -55,6 +54,12 @@ export function normalizedCitationQuery(value: string): string {
 
 export function normalizedGeoUrl(url: string): string {
   const parsed = new URL(url);
+  for (const key of new Set(parsed.searchParams.keys())) {
+    if (/^utm_|^(?:gclid|gbraid|wbraid|fbclid|msclkid|mc_cid|mc_eid|yclid|_hsenc|_hsmi|igshid|si)$/i.test(key)) {
+      parsed.searchParams.delete(key);
+    }
+  }
+  parsed.searchParams.sort();
   return parsed.origin + (parsed.pathname.replace(/\/+$/, '') || '/') + parsed.search;
 }
 
@@ -110,7 +115,7 @@ export const upsertPublishedGeoOutcomeCommand = z.object({
   cadHookEnabled: z.boolean().default(true),
   targetGeoTopicId: d5GeoTopicIdSchema.nullable().optional(),
   linkedSeries: z.array(z.string().trim().min(1).max(40)).max(8).default([]),
-  qualifiedInquiriesCount: z.int().nonnegative().nullable().optional(),
+  qualifiedInquiriesCount: z.null().optional(),
 }).strict();
 export type UpsertPublishedGeoOutcomeCommand = z.infer<typeof upsertPublishedGeoOutcomeCommand>;
 
@@ -124,7 +129,6 @@ export const recordAiCitationCheckCommand = z.object({
   competitorCited: z.string().trim().max(160).nullable().optional(),
   checkedAt: z.union([z.iso.date(), z.iso.datetime({ offset: true })]),
   notes: z.string().trim().max(400).optional(),
-  qualifiedInquiriesCount: z.int().nonnegative().nullable().optional(),
 }).strict();
 export type RecordAiCitationCheckCommand = z.infer<typeof recordAiCitationCheckCommand>;
 

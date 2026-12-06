@@ -1,3 +1,4 @@
+import { isChipshowReleaseHost } from '@aihot/contracts/chipshow-sites';
 import { createHash } from 'node:crypto';
 import { httpUrl, evaluateSeoGeoReadiness, type SeoGeoDraftAuditInput } from '@aihot/contracts/studio-seo-geo';
 import { evaluateCommercialConversionReadiness, type StructuredEvidenceRef } from '@aihot/contracts/studio-geo-revenue';
@@ -52,16 +53,12 @@ export interface GateVerdict {
   status:'PASS'|'FAIL'; artifactId:string; contentHash:string; site:Site;
   failures:string[]; seoScore:number; conversion:{passed:number; applicable:number};
 }
-const siteHosts: Record<Site, string[]> = {
-  GLOBAL:['www.chipshow.com','chipshow.com'], US:['www.chipshowledusa.com','chipshowledusa.com'], EU:['chipshow.eu'],
-};
-
 function citation(record:BoundRecord, site:Site, config:GateConfig) {
   if (record.source_url.trim()) return httpUrl(record.source_url) ? record.source_url : undefined;
   if (config.emptySourceUrlCitationPolicy !== 'reviewed_owned_canonical') return;
   const audited = config.canonicalCitations?.get(record.record_id);
   const url = audited && httpUrl(audited);
-  if (url && url.protocol === 'https:' && !url.port && url.pathname !== '/' && siteHosts[site].includes(url.hostname)) return audited;
+  if (url && url.protocol === 'https:' && !url.port && url.pathname !== '/' && isChipshowReleaseHost(site, url.hostname)) return audited;
 }
 
 export function evaluateRelease(candidate:ReleaseCandidate, config:GateConfig = strictPolicy): GateVerdict {
@@ -78,7 +75,7 @@ export function evaluateRelease(candidate:ReleaseCandidate, config:GateConfig = 
   for (const error of hygieneFailures(publicText,candidate.site,{isVmsTopic})) errors.add(error);
   const publicLinks = new Set((body + '\n' + JSON.stringify(schema)).match(/https?:\/\/[^\s<>"'()\]]+/gi) ?? []);
   const host = httpUrl(candidate.url)?.hostname;
-  if (!host || !siteHosts[candidate.site]?.includes(host)) errors.add('SITE_URL');
+  if (!host || !isChipshowReleaseHost(candidate.site, host)) errors.add('SITE_URL');
   for (const site of ['GLOBAL','EU','US'] as const) {
     const text = candidate.llms?.[site];
     if (!text?.trim()) errors.add('LLMS_MISSING_' + site);

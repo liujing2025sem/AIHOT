@@ -1,3 +1,4 @@
+import { chipshowSiteForHostname } from './chipshow-sites.ts';
 import { z } from 'zod';
 import type { GeoPersona } from './studio-geo-personas.ts';
 import type {
@@ -12,7 +13,7 @@ export * from './studio-persona-ssr.ts';
 export * from './studio-geo-revenue.ts';
 export * from './studio-interlock.ts';
 
-export const CHIPSHOW_OWNED_DOMAINS = ['chipshow.com', 'chipshowledusa.com', 'chipshow.eu'] as const;
+export * from './chipshow-sites.ts';
 export const CHIPSHOW_STRATEGIC_LANES = [
   { key: 'defend_lead', label: '守住领先（户外 DOOH / 交通 VMS）', shortLabel: '守住领先 · DOOH/VMS',
     strategy: '齐普户外/DOOH 与交通 VMS 已有先发优势，持续巡检排名并升级旧页参数与合规指引。' },
@@ -39,8 +40,7 @@ export function httpUrl(value: string) {
 export function chipshowPageOwnership(value: string): 'own' | 'competitor' | 'unknown' {
   const url = httpUrl(value);
   if (!url) return 'unknown';
-  const host = url.hostname.toLowerCase().replace(/\.$/, '');
-  return CHIPSHOW_OWNED_DOMAINS.some(domain => host === domain || host.endsWith('.' + domain)) ? 'own' : 'competitor';
+  return chipshowSiteForHostname(url.hostname) ? 'own' : 'competitor';
 }
 
 export const signalCommand = z.object({ signal_id: z.string().min(1).max(120) }).strict();

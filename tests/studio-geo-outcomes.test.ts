@@ -9,10 +9,13 @@ import {
   CorruptedGeoOutcomesError, deletePublishedGeoOutcome, GEO_CITATIONS_SETTINGS_KEY, GEO_OUTCOMES_SETTINGS_KEY,
   getSeoGeoCommandBoard, listPublishedGeoOutcomes, recordAiCitationCheck, upsertPublishedGeoOutcome,
 } from '@aihot/backend/studio/studio-seo-geo';
+import { GEO_INQUIRIES_SETTINGS_KEY, recordQualifiedInquiryConfirmation } from '@aihot/backend/studio/studio-geo-outcomes';
 import { registerAdminStudioSeoGeo } from '../apps/api/src/routes/admin-studio-seo-geo.ts';
 
 after(closeDb);
 
+const salesCheck = {windowStart:'2026-11-01', windowEnd:'2026-11-30',
+  channelEventType:'sales_confirmed_crm_qualified', covered:true} as const;
 const actor = 'test:geo-outcomes:' + tag();
 
 async function seedDraft(id: string, opts: { version?: number; status?: 'draft' | 'in_review' | 'approved'; bodyEn?: string; titleEn?: string; metaEn?: string } = {}) {
@@ -46,7 +49,7 @@ async function cleanupFixture(ids: string[]) {
     await sql`DELETE FROM articles WHERE id = ${id}`;
     await sql`DELETE FROM sources WHERE id = ${id}`;
   }
-  await sql`DELETE FROM settings WHERE key IN (${GEO_OUTCOMES_SETTINGS_KEY}, ${GEO_CITATIONS_SETTINGS_KEY})`;
+  await sql`DELETE FROM settings WHERE key IN (${GEO_OUTCOMES_SETTINGS_KEY}, ${GEO_CITATIONS_SETTINGS_KEY}, ${GEO_INQUIRIES_SETTINGS_KEY})`;
   await sql`DELETE FROM audit_log WHERE actor = ${actor} OR actor LIKE 'dev:%'`;
 }
 
@@ -55,6 +58,8 @@ test('empty outcome registry stays honest (unmeasured / null) and exposes static
     const empty = await listPublishedGeoOutcomes(sql);
     assert.deepEqual(empty.outcomes, []);
     assert.deepEqual(empty.summary, {
+      googleOrganicClicksTotal:null, googleOrganicClicksByPage:{}, citationSampleCount:0,
+      citationChecksByStatus:{cited:0, mentioned:0, absent:0},
       registeredCount: 0,
       versionDriftCount: 0,
       citationDistribution: { cited: 0, mentioned: 0, absent: 0, unmeasured: 0 },
@@ -257,11 +262,10 @@ test('upsert, version drift alert, citation snapshots, concurrent writes, and va
         checkedAt: '2026-11-24', notes: 'Mentioned Chipshow sizing table on 2026-11-24',
       }, actor),
     ]);
-    // Newer ChatGPT check upgrades status from absent -> cited + logs 2 real qualified inquiries.
+    await recordQualifiedInquiryConfirmation(sql, created.id, {...salesCheck, confirmationId:'sales-a', count:2}, actor);
     const cited = await recordAiCitationCheck(sql, created.id, {
       platform: 'chatgpt', query: '6x3m outdoor led billboard cabinet weight', status: 'cited',
       citedUrl: 'https://www.chipshow.com/billboard-size-guide/', checkedAt: '2026-11-24T12:00:00Z',
-      qualifiedInquiriesCount: 2,
     }, actor);
     assert.ok(cited);
     assert.equal(cited.citations.length, 3);
@@ -368,11 +372,16 @@ test('scoped board views (preflight & outcomes) and HTTP routes enforce auth, CS
         status: 'cited',
         citedUrl: 'https://www.chipshow.eu/outdoor-billboard-guide/',
         checkedAt: '2026-11-24',
-        qualifiedInquiriesCount: 3,
       },
     });
     assert.equal(citeRes.statusCode, 200);
     assert.equal(citeRes.json<PublishedGeoOutcomeView>().platformStatus.google_aio, 'cited');
+
+    const crm = await app.inject({
+      method: 'POST', url: `/api/admin/studio/seo-geo/outcomes/${created.id}/inquiry-confirmation`, headers,
+      payload: {...salesCheck, confirmationId:'sales-http', count:3},
+    });
+    assert.equal(crm.statusCode, 200, crm.body);
 
     // GET /outcomes direct endpoint & GET ?view=outcomes scoped view.
     const directRes = await app.inject('/api/admin/studio/seo-geo/outcomes');
@@ -544,15 +553,14 @@ test('upsert validates draftVersion and site-host alignment, and citation checks
       query: 'oregon convention center led wall power sheet',
       status: 'mentioned',
       checkedAt: '2026-11-24',
-      qualifiedInquiriesCount: 1,
     }, actor, { idempotencyKey: replayKey });
     await recordAiCitationCheck(sql, outcomeA.id, {
       platform: 'perplexity',
       query: 'oregon convention center led wall power sheet',
       status: 'cited', citedUrl: outcomeA.publishedUrl,
       checkedAt: '2026-11-24',
-      qualifiedInquiriesCount: 4,
     }, actor, { idempotencyKey: `adm-newer-inq-${tag()}` });
+    await recordQualifiedInquiryConfirmation(sql, outcomeA.id, {...salesCheck, confirmationId:'sales-auditBeforeReplay', count:4}, actor);
     const [{ n: auditBeforeReplay }] = await sql<{ n: number }[]>`
       SELECT count(*)::int AS n FROM audit_log WHERE actor = ${actor} AND action = 'studio.seo_geo.record_citation'`;
     const replayed = await recordAiCitationCheck(sql, outcomeA.id, {
@@ -560,7 +568,6 @@ test('upsert validates draftVersion and site-host alignment, and citation checks
       query: 'oregon convention center led wall power sheet',
       status: 'mentioned',
       checkedAt: '2026-11-24',
-      qualifiedInquiriesCount: 1,
     }, actor, { idempotencyKey: replayKey });
     const [{ n: auditAfterReplay }] = await sql<{ n: number }[]>`
       SELECT count(*)::int AS n FROM audit_log WHERE actor = ${actor} AND action = 'studio.seo_geo.record_citation'`;
@@ -574,15 +581,14 @@ test('upsert validates draftVersion and site-host alignment, and citation checks
       query: 'oregon convention center led wall power sheet',
       status: 'mentioned',
       checkedAt: '2026-11-24',
-      qualifiedInquiriesCount: 5,
     }, actor, { idempotencyKey: secondTupleKey });
     await recordAiCitationCheck(sql, outcomeA.id, {
       platform: 'google_aio',
       query: 'oregon convention center led wall power sheet',
       status: 'cited', citedUrl: outcomeA.publishedUrl,
       checkedAt: '2026-11-24',
-      qualifiedInquiriesCount: 7,
     }, actor, { idempotencyKey: `adm-newer-inq2-${tag()}` });
+    await recordQualifiedInquiryConfirmation(sql, outcomeA.id, {...salesCheck, confirmationId:'sales-auditBeforeSecondReplay', count:3}, actor);
     const [{ n: auditBeforeSecondReplay }] = await sql<{ n: number }[]>`
       SELECT count(*)::int AS n FROM audit_log WHERE actor = ${actor} AND action = 'studio.seo_geo.record_citation'`;
     const replayedSecond = await recordAiCitationCheck(sql, outcomeA.id, {
@@ -590,7 +596,6 @@ test('upsert validates draftVersion and site-host alignment, and citation checks
       query: 'oregon convention center led wall power sheet',
       status: 'mentioned',
       checkedAt: '2026-11-24',
-      qualifiedInquiriesCount: 5,
     }, actor, { idempotencyKey: secondTupleKey });
     const [{ n: auditAfterSecondReplay }] = await sql<{ n: number }[]>`
       SELECT count(*)::int AS n FROM audit_log WHERE actor = ${actor} AND action = 'studio.seo_geo.record_citation'`;
@@ -606,7 +611,6 @@ test('upsert validates draftVersion and site-host alignment, and citation checks
       query: 'oregon led wall electrical specs',
       status: 'mentioned',
       checkedAt: '2026-11-24',
-      qualifiedInquiriesCount: 8,
     }, actor, { idempotencyKey: expKey1 });
     await recordAiCitationCheck(sql, outcomeA.id, {
       id: 'obs-explicit-replay',
@@ -614,8 +618,8 @@ test('upsert validates draftVersion and site-host alignment, and citation checks
       query: 'oregon led wall electrical specs',
       status: 'cited', citedUrl: outcomeA.publishedUrl,
       checkedAt: '2026-11-24',
-      qualifiedInquiriesCount: 10,
     }, actor, { idempotencyKey: expKey2 });
+    await recordQualifiedInquiryConfirmation(sql, outcomeA.id, {...salesCheck, confirmationId:'sales-auditBeforeExpReplay', count:3}, actor);
     const [{ n: auditBeforeExpReplay }] = await sql<{ n: number }[]>`
       SELECT count(*)::int AS n FROM audit_log WHERE actor = ${actor} AND action = 'studio.seo_geo.record_citation'`;
     const replayedExp = await recordAiCitationCheck(sql, outcomeA.id, {
@@ -624,7 +628,6 @@ test('upsert validates draftVersion and site-host alignment, and citation checks
       query: 'oregon led wall electrical specs',
       status: 'mentioned',
       checkedAt: '2026-11-24',
-      qualifiedInquiriesCount: 8,
     }, actor, { idempotencyKey: expKey1 });
     const [{ n: auditAfterExpReplay }] = await sql<{ n: number }[]>`
       SELECT count(*)::int AS n FROM audit_log WHERE actor = ${actor} AND action = 'studio.seo_geo.record_citation'`;

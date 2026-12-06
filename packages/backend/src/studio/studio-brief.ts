@@ -116,7 +116,10 @@ export async function composeStudioBrief(raw: unknown, actor: string) {
   const key = sha256(JSON.stringify(materials.map(a => [a.id, a.revision, a.body_text, a.event_id, a.published_at])));
   const pages = await sql<{ url: string; title: string }[]>`SELECT document->>'existing_url' AS url,coalesce(nullif(document->>'question_en',''),document->>'question') AS title
     FROM studio_questions WHERE document->>'active'='true' AND document->>'existing_url'<>'' ORDER BY updated_at DESC LIMIT 30`;
-  const ownedPages = pages.filter(p => { try { const u = new URL(p.url); return u.protocol === 'https:' && u.hostname.replace(/^www\./, '') === 'chipshow.com' && !u.username && !u.password; } catch { return false; } });
+  const ownedPages = pages.filter(p => {
+    const u = URL.parse(p.url);
+    return u?.protocol === 'https:' && u.hostname.replace(/^www\./, '') === 'chipshow.com' && !u.username && !u.password;
+  });
   return sql.begin(async tx => {
     await tx`SELECT pg_advisory_xact_lock(hashtextextended(${`studio-brief:${key}`},0))`;
     const [previous] = await tx<{ after: { task_id: string } }[]>`SELECT after FROM audit_log WHERE action='studio.brief.selection' AND subject=${`studio-brief:${key}`} ORDER BY id DESC LIMIT 1`;

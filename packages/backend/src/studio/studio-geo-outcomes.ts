@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import {
-  AiCitationSnapshotSchema,
+  AiCitationSnapshotSchema, inferChipshowSiteFromUrl,
   CHIPSHOW_CRM_WIN_BASELINE,
   GscPageClickObservationSchema, qualifiedInquiryCommand, normalizedGeoUrl, normalizedCitationQuery, chipshowOwnedUrlSchema,
   type GeoOutcomesFilter, type GeoWindow, type GscPageClickObservation,
@@ -52,12 +52,6 @@ const recordCitationInputSchema = recordAiCitationCheckCommand.extend({
 const outcomesListSchema = z.array(PublishedGeoOutcomeSchema);
 const citationsListSchema = z.array(storedCitationSchema);
 
-const SITE_DOMAINS: Record<PublishedGeoOutcome['site'], string> = {
-  global: 'chipshow.com',
-  us: 'chipshowledusa.com',
-  eu: 'chipshow.eu',
-};
-
 const EMAIL_RE = /[\p{L}\p{N}._%+-]+\s*@\s*[\p{L}\p{N}.-]+/u;
 const PHONE_RE = /(?<![a-z0-9])(?:\+|00)?\d(?:[\s().\-\u2010-\u2015]*\d){6,}(?![a-z0-9])/iu;
 const UUID_RE = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
@@ -100,17 +94,10 @@ function assertCleanInputs(values: (string | null | undefined)[]) {
   }
 }
 
-function siteOwnsHost(site: PublishedGeoOutcome['site'], hostname: string) {
-  const host = hostname.toLowerCase().replace(/\.$/, '');
-  return host === SITE_DOMAINS[site] || host.endsWith('.' + SITE_DOMAINS[site]);
-}
-
 function assertSiteMatchesUrl(site: PublishedGeoOutcome['site'], url: string) {
-  const host = new URL(url).hostname.toLowerCase().replace(/\.$/, '');
-  const expected = SITE_DOMAINS[site];
-  if (!siteOwnsHost(site,host)) {
+  if (inferChipshowSiteFromUrl(url) !== site) {
     throw Object.assign(
-      new Error(`发布站点（${site}）与发布链接域名（${host}）不匹配，应属于 ${expected}`),
+      new Error(`发布站点（${site}）与发布链接域名（${new URL(url).hostname}）不匹配`),
       { statusCode: 400 },
     );
   }
@@ -146,7 +133,9 @@ async function readStoredState(db: Db) {
   const byKey = new Map(rows.map(r => [r.key, r.value]));
   return {
     outcomes: parseStoredCollection(byKey, GEO_OUTCOMES_SETTINGS_KEY, outcomesListSchema),
-    clicks: parseStoredCollection(byKey, GEO_PAGE_CLICKS_SETTINGS_KEY, z.array(GscPageClickObservationSchema)),
+    // Tracking aliases in older snapshots can resolve to the same page and window.
+    clicks: parseStoredCollection(byKey, GEO_PAGE_CLICKS_SETTINGS_KEY, z.array(GscPageClickObservationSchema))
+      .sort((a, b) => Date.parse(b.observedAt) - Date.parse(a.observedAt)),
     confirmations: parseStoredCollection(byKey, GEO_INQUIRIES_SETTINGS_KEY, z.array(storedConfirmationSchema)),
     citations: parseStoredCollection(byKey, GEO_CITATIONS_SETTINGS_KEY, citationsListSchema),
   };
@@ -243,13 +232,11 @@ export async function listPublishedGeoOutcomes(db: Db = sql, scope?: GeoOutcomes
     const checks = citations.filter(c => c.outcomeId === o.id);
     const snapshots: AiCitationSnapshot[] = checks.length ? checks.map(({outcomeId,seenKeys,...snap}) => snap) : o.citations;
     const evidence = snapshots.filter(c => (c.origin ?? o.origin) === origin && (!window || dayInWindow(c.checkedAt,timezone,window))
-      && (c.status !== 'cited' || !!c.citedUrl && chipshowOwnedUrlSchema.safeParse(c.citedUrl).success && siteOwnsHost(o.site,new URL(c.citedUrl).hostname)
+      && (c.status !== 'cited' || !!c.citedUrl && chipshowOwnedUrlSchema.safeParse(c.citedUrl).success && inferChipshowSiteFromUrl(c.citedUrl) === o.site
         && normalizedGeoUrl(c.citedUrl) === normalizedGeoUrl(o.publishedUrl)));
     const confirmed = window ? pageConfirmations.filter(c => pageIds.has(c.outcomeId) && sameWindow(c,window)) : [];
     const latest = confirmed.at(-1);
-    // Legacy board clients read their unwindowed manual tally. Scoped reports require CRM coverage.
-    let count = scope === undefined ? o.qualifiedInquiriesCount : null;
-    if (window) count = versionInWindow && latest && latest.count !== null
+    const count = versionInWindow && latest && latest.count !== null
       ? confirmed.reduce((n,c) => c.count === null ? n : n + c.count, 0) : null;
     const approved = draft?.status === 'approved' ? draft.version : null;
     const verified = o.origin === 'production_measured' && approved === o.draftVersion && receipts.some(r =>
@@ -266,7 +253,7 @@ export async function listPublishedGeoOutcomes(db: Db = sql, scope?: GeoOutcomes
     };
   }).sort((a,b) => b.publishedAt.localeCompare(a.publishedAt) || (b.updatedAt ?? '').localeCompare(a.updatedAt ?? '') || a.id.localeCompare(b.id));
   const summary = summarizeGeoOutcomes(views);
-  if (scope && !views.length) Object.assign(summary, {
+  if (!views.length) Object.assign(summary, {
     googleOrganicClicksTotal:null, googleOrganicClicksByPage:{}, citationChecksByStatus:{cited:0,mentioned:0,absent:0}, citationSampleCount:0,
   });
   return { origin, window, availableWindows, outcomes:views, summary, crmBaseline:CHIPSHOW_CRM_WIN_BASELINE };
@@ -276,7 +263,6 @@ async function savedView(tx: Tx, outcome: PublishedGeoOutcome, window?: GeoWindo
   const panel = await listPublishedGeoOutcomes(tx, {origin:outcome.origin, site:outcome.site, canonicalUrl:outcome.publishedUrl, ...window});
   const row = panel.outcomes.find(o => o.id === outcome.id);
   if (!row) throw new Error('Saved GEO registration missing: ' + outcome.id);
-  if (!panel.window) return {...row, qualifiedInquiriesCount:outcome.qualifiedInquiriesCount};
   return row;
 }
 
@@ -288,7 +274,6 @@ export async function upsertPublishedGeoOutcome(
   const parsed = upsertPublishedGeoOutcomeCommand.parse(input);
   assertCleanInputs([parsed.id, parsed.draftId, parsed.publishReceiptId, parsed.publishedUrl, parsed.whatsappShortcode, ...parsed.linkedSeries]);
   assertSiteMatchesUrl(parsed.site, parsed.publishedUrl);
-  if (parsed.qualifiedInquiriesCount != null) throw Object.assign(new Error('请通过销售核准接口登记询盘'), {statusCode:400});
   return inTx(db, async tx => {
     await tx`SELECT pg_advisory_xact_lock(hashtext('studio.geo_outcomes'))`;
     const [draft] = await tx<DraftMeta[]>`
@@ -323,9 +308,7 @@ export async function upsertPublishedGeoOutcome(
       targetGeoTopicId: parsed.targetGeoTopicId ?? null,
       linkedSeries: [...new Set(parsed.linkedSeries)],
       citations: [],
-      qualifiedInquiriesCount: parsed.qualifiedInquiriesCount !== undefined
-        ? parsed.qualifiedInquiriesCount
-        : (existing?.qualifiedInquiriesCount ?? null),
+      qualifiedInquiriesCount: existing?.qualifiedInquiriesCount ?? null,
       updatedAt: new Date().toISOString(),
     };
     const updated = index >= 0 ? outcomes.with(index, next) : [...outcomes, next];
@@ -350,9 +333,6 @@ export async function recordAiCitationCheck(
     const index = outcomes.findIndex(o => o.id === outcomeId);
     if (index < 0) return null;
     const current = outcomes[index]!;
-    if (parsed.qualifiedInquiriesCount != null && (current.origin === 'isolated_fixture' || parsed.origin)) {
-      throw Object.assign(new Error('请通过销售核准接口登记询盘'), {statusCode:400});
-    }
     if (parsed.origin && parsed.origin !== current.origin) throw Object.assign(new Error('引用来源与登记来源不匹配'), {statusCode:400});
     if (parsed.citedUrl && !/^https?:$/.test(new URL(parsed.citedUrl).protocol)) throw Object.assign(new Error('引用链接必须使用 HTTP(S)'),{statusCode:400});
     if (parsed.status === 'cited') {
@@ -413,19 +393,13 @@ export async function recordAiCitationCheck(
       ? citations.with(existingIndex, snapshot)
       : [...citations, snapshot];
     await writeSetting(tx, GEO_CITATIONS_SETTINGS_KEY, nextCitations, actor);
-    let nextOutcome = current;
-    if (parsed.qualifiedInquiriesCount !== undefined) {
-      nextOutcome = { ...current, qualifiedInquiriesCount: parsed.qualifiedInquiriesCount, updatedAt: new Date().toISOString() };
-      await writeSetting(tx, GEO_OUTCOMES_SETTINGS_KEY, outcomes.with(index, nextOutcome), actor);
-    }
     await audit(actor, 'studio.seo_geo.record_citation', 'studio-geo-outcome:' + outcomeId, null, existing ?? null, {
       citationId: snapshot.id,
       deduplicated: existingIndex >= 0,
       platform: snapshot.platform,
       status: snapshot.status,
-      qualifiedInquiriesCount: nextOutcome.qualifiedInquiriesCount,
     }, { db: tx });
-    return savedView(tx,nextOutcome);
+    return savedView(tx,current);
   });
 }
 

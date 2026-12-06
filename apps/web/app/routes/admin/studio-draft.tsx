@@ -248,10 +248,8 @@ function DraftFigures({id,version}:{id:string;version:number}){
 
 function evidenceUrl(value: string | undefined): string | null {
   if (!value) return null;
-  try {
-    const url = new URL(value);
-    return ['https:', 'http:'].includes(url.protocol) && !url.username && !url.password ? url.href : null;
-  } catch { return null; }
+  const url = URL.parse(value);
+  return url && ['https:', 'http:'].includes(url.protocol) && !url.username && !url.password ? url.href : null;
 }
 
 function evidenceEntries(document: Document, snapshots: SourceSnapshot[]) {

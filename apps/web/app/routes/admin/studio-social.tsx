@@ -1,3 +1,4 @@
+import { CHIPSHOW_OWNED_DOMAINS } from '@aihot/contracts/chipshow-sites';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useBeforeUnload, useBlocker, useLoaderData, useRevalidator, useSearchParams, type LoaderFunctionArgs } from 'react-router';
 import { PackageCheck } from 'lucide-react';
@@ -27,12 +28,10 @@ const languageName = (value: string) => value === 'zh' ? '中文' : '英文';
 const parentPath = (id: string) => `/admin/studio/drafts/${encodeURIComponent(id)}`;
 
 function validBlogUrl(value: string) {
-  try {
-    const url = new URL(value.trim());
-    return url.protocol === 'https:' && !url.username && !url.password && !url.port
-      && ['chipshow.com', 'chipshowledusa.com', 'chipshow.eu'].includes(url.hostname.replace(/^www\./, ''))
-      && !!url.pathname.replaceAll('/', '').trim();
-  } catch { return false; }
+  const url = URL.parse(value.trim());
+  return url?.protocol === 'https:' && !url.username && !url.password && !url.port
+    && CHIPSHOW_OWNED_DOMAINS.some(domain => domain === url.hostname.replace(/^www\./, ''))
+    && !!url.pathname.replaceAll('/', '').trim();
 }
 
 function postPreview(document: SocialDocument) {

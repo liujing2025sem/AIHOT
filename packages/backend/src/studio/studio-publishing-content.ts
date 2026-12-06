@@ -56,12 +56,9 @@ const secret = /(?:-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----|\b(?:sk-(?:proj-|
 const keyBlock = /-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----[\s\S]*?(?:-----END (?:[A-Z0-9 ]+ )?PRIVATE KEY-----|$)/g;
 const address = /(?:https?:\/\/[^\s<>"']+|(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?![\w.]|\s*(?:mm|cm|m)\b)|\[[0-9a-f:]+\]|(?<![\w.])(?:[a-z0-9-]+\.)+(?:internal|local|lan|corp|localhost)\b|\blocalhost(?=:\d|\b))/gi;
 const sensitive = (text: string) => secret.test(text) || [...text.matchAll(address)].some(([value]) => {
-  if (!value) return false;
-  try {
-    const u = new URL(value.startsWith('http') ? value : 'http://' + value);
-    return !!(u.username || u.password) || privateHost(u.hostname) ||
-      [...u.searchParams.keys()].some(key => /^(?:api[_-]?key|access[_-]?token|password|secret)$/i.test(key));
-  } catch { return false; }
+  const u = URL.parse(value.startsWith('http') ? value : 'http://' + value);
+  return !!u && (!!(u.username || u.password) || privateHost(u.hostname) ||
+    [...u.searchParams.keys()].some(key => /^(?:api[_-]?key|access[_-]?token|password|secret)$/i.test(key)));
 });
 const negative = /\b(?:inferior|lags? behind|obsolete|outdated|unreliable|substandard|unsafe|defective|overpriced|scam|fraud|poor quality|worst|worse than|fails? (?:to|under))\b|不如|落后|淘汰|劣质|质量差|不可靠|欺诈|有缺陷|故障频发/i;
 const negatedRisk = /\b(?:not|isn't|aren't|wasn't|weren't|never|no evidence (?:of|that))\s+(?:\w+\s+){0,3}(?:inferior|obsolete|outdated|unreliable|substandard|unsafe|defective|overpriced|a scam)\b|并不(?:落后|劣质|不可靠)/i;

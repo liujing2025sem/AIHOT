@@ -1,14 +1,9 @@
+import { isChipshowReleaseHost } from '@aihot/contracts/chipshow-sites';
 import { httpUrl } from '@aihot/contracts/studio-seo-geo';
 import type { Site } from '../kb-ingest/policy.ts';
 
 const SHA256_RE = /^[0-9a-f]{64}$/;
 export const QUARANTINED_MEDIA_RE = /(?:IMG-0006|IMG-0008|VID-0179|VID-0180|IMG-0046|CS-SRC-0873|CS-SRC-0903)/i;
-
-const mediaSiteHosts: Record<Site, readonly string[]> = {
-  GLOBAL: ['www.chipshow.com', 'chipshow.com'],
-  US: ['www.chipshowledusa.com', 'chipshowledusa.com'],
-  EU: ['chipshow.eu', 'www.chipshow.eu'],
-};
 
 export interface BoundMediaAsset {
   asset_id: string;
@@ -34,8 +29,7 @@ function mediaRegionCompatible(scope: BoundMediaAsset['region_scope'], site: Sit
 function validMediaUrl(raw: string, site: Site, ext: '.jpg' | '.webp') {
   const parsed = httpUrl(raw);
   if (!parsed || parsed.protocol !== 'https:' || parsed.port) return false;
-  if (site === 'EU' && parsed.hostname === 'www.chipshow.eu') return false;
-  return mediaSiteHosts[site].includes(parsed.hostname)
+  return isChipshowReleaseHost(site, parsed.hostname)
     && parsed.pathname.startsWith('/media/figures/')
     && parsed.pathname.endsWith(ext);
 }

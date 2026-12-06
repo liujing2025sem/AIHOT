@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate, useRevalidator } from 'react-router';
+import { Link, useRevalidator } from 'react-router';
 import type { Route } from './+types/studio-pitch';
 import { adminGet } from '../../lib/admin.server';
 import { copyText } from '../../lib/clipboard';
@@ -7,110 +7,17 @@ import { useAdminAction } from '../../features/admin/action';
 import { AdminPage, Badge, Button, ButtonLink, Card, Field, Input, Select, Textarea, Time } from '../../features/admin/ui';
 import { ArticleWorkflow } from '../../features/admin/workflow';
 import { CommercialKnowledgePanel } from '../../features/admin/geo-persona-ssr-card';
-
-const base = '/api/admin/studio';
-const desk = '/admin/studio/pitch';
-const pitchPath = (id: string) => base + '/pitches/' + encodeURIComponent(id);
-const pitchLink = (id: string) => desk + '?' + new URLSearchParams({ id });
-const taskLink = (id: string) => '/admin/studio?tab=tasks#task-' + encodeURIComponent(id);
-
-const outputLabels = { auto: '请系统建议', update: '升级已有页', guide: '新长文', short: '短文章' };
-type OutputType = keyof typeof outputLabels;
-type FinalOutput = Exclude<OutputType, 'auto'>;
-const outputChoices: FinalOutput[] = ['update', 'guide', 'short'];
-const isFinalOutput = (value: string): value is FinalOutput => outputChoices.some(choice => choice === value);
-const statusLabels = { unprepared: '待查资料', preparing: '查找资料中', ready: '待确认', insufficient: '待补依据', failed: '资料准备未完成', confirmed: '已确认' };
-type Status = keyof typeof statusLabels;
-
-type Brief = { output_type: OutputType; existing_url: string; links: string[] };
-type Material = {
-  id: string; title: string; url: string; revision: number | null; published_at: string | null;
-  publication_time: string | null; snippet: string; hit_count: number; first_party: boolean; existing_page?: boolean; body_status?: string;
-};
-type Section = { id: string; heading: string; evidence: { article_id: string; quote: string }[]; gap: string | null; action: string | null };
-type Title = { title: string; anchor: string; article_id?: string; quote?: string };
-type EngineerOption = { id: string; label: string; instruction: string; conservative: boolean };
-type EngineerQuestion = { id: string; question: string; section_ids: string[]; options: EngineerOption[]; withheld_numbers: string[] };
-const coverageLabels = {
-  page_good: '旧页已答好', page_weak: '旧页答得弱', direct: '有直接证据',
-  calc: '可计算', engineer: '需工程确认', missing: '缺证据',
-};
-type CoverageStatus = keyof typeof coverageLabels;
-type Fact = { id: string; kind: string; statement: string; quote?: string; url?: string; attribution?: string; article_id?: string };
-type OperatorFact = { id?: string; subquestion_id?: string; statement: string; attribution: string; url?: string; article_id?: string; quote?: string; verification?: 'source_verified' | 'operator_supplied' };
-type Subquestion = {
-  id: string; zh: string; en: string; need: string; answer_shape: string; terms: string[];
-  coverage: { status: CoverageStatus; page_paragraphs: string[]; evidence: (string | Partial<Fact>)[]; reason?: string; action?: string };
-  demand?: { queries: { query: string; impressions: number; position: number | null }[]; inquiries: number };
-};
-const opLabels = { keep: '保留', revise: '改写', insert_after: '新增' };
-type Edit = { op: keyof typeof opLabels; paragraph: string; subquestion?: string; reason?: string; heading?: string; facts?: string[] };
-const additionLabels = { comparison: '增加条件对照表', checklist: '增加买家核对清单', decision_summary: '先给结论与适用条件' };
-type Addition = keyof typeof additionLabels;
-type EditorialChoices = { revision: number; selected_title: string; article_ids: string[]; outline: { id: string; heading: string; include: boolean }[]; additions: Addition[]; note: string };
-type ScopeOption = { id: string; question: string; includes: string[]; omits: string[]; subquestion_ids: string[] };
-const fragmentLabels = { pending: '待处理', running: '生成中', done: '已完成', unknown: '结果待核对', failed: '未完成' };
-type Fragment = {
-  op_index: number; status: keyof typeof fragmentLabels; html_en?: string; zh_review?: string;
-  used_facts?: string[]; receipt_id?: string | number | null; error?: string;
-};
-type V2 = {
-  subquestions: Subquestion[]; facts: Fact[]; paragraphs: { id: string; text: string }[];
-  edit_plan: Edit[]; weak_material_ids: string[]; fragments: Fragment[];
-  assembled?: { diff: { op: Edit['op']; paragraph: string; before?: string | null; after?: string | null }[]; draft_id?: string | null } | null;
-  conclusion?: 'upgrade' | 'no_change';
-};
-type Prep = Brief & {
-  operator_facts?: OperatorFact[];
-  editorial_choices?: EditorialChoices;
-  research?: { state: 'complete' | 'partial' | 'unavailable'; queries: string[]; imported: number; failures: { url: string; reason: string }[] };
-  scope_options?: ScopeOption[];
-  scope?: { original_question: string; question: string; omitted_questions: string[] };
-  model_outcome?: 'unknown'; pending_receipt_id?: number | null;
-  question: string; question_en: string; keywords: string[]; materials: Material[]; related_pages: { url: string; title: string }[];
-  outline: Section[]; titles: Title[]; hooks: Title[]; engineer_questions: EngineerQuestion[];
-  blacklist?: { configured: boolean; blocked: number; pending: number }; error?: string | null;
-  link_errors?: { url: string; reason: string }[]; started_at?: string | null;
-  v2: V2 | null;
-};
-type PitchRow = { id: string; title: string; status: Status; version: number; task_id: string | null; task_state?: string | null };
-type Pitch = PitchRow & { prep: Prep | null };
-type PrepResults = 'question_en' | 'keywords' | 'materials' | 'related_pages' | 'outline' | 'titles' | 'hooks' | 'engineer_questions';
-type PitchResponse = PitchRow & { prep: (Omit<Prep, PrepResults | 'v2'> & Partial<Omit<Pick<Prep, PrepResults>, 'materials'>> &
-  Partial<V2> & { workflow_version?: number; materials?: (Material & { body_text?: string | null })[] }) | null };
-type SavedQuestion = { id: string; document: { question: string; existing_url: string; active: boolean } };
-type Preview = { text: string; redactions: { kind: string; count: number }[] };
-type Answer = { question_id: string; choice: string; note: string };
-type Engineer = { mode: 'conservative' | 'engineer'; name: string; reply: string; answers: Answer[] };
-type Run = ReturnType<typeof useAdminAction>['run'];
-
-const muted = 'text-sm leading-6 text-ink-3';
-const linkClass = 'break-all text-sm text-accent underline underline-offset-2';
-const warning = 'rounded-control bg-amber/10 p-3 text-sm leading-6 text-ink';
-const redactionLabels: Record<string, string> = {
-  email: '邮箱', phone: '电话', url: '网址', domain: '域名', name: '姓名', person: '姓名', company: '公司名',
-};
-
-function readPrep(raw: PitchResponse['prep']): Prep | null {
-  if (!raw) return null;
-  const { workflow_version, subquestions, facts, paragraphs, edit_plan, weak_material_ids, fragments, assembled, conclusion } = raw;
-  return {
-    question: raw.question, output_type: raw.output_type, existing_url: raw.existing_url, links: raw.links,
-    model_outcome:raw.model_outcome,pending_receipt_id:raw.pending_receipt_id,
-    editorial_choices: raw.editorial_choices, research: raw.research, scope_options: raw.scope_options, scope: raw.scope,
-    operator_facts: raw.operator_facts,
-    blacklist: raw.blacklist, error: raw.error, link_errors: raw.link_errors, started_at: raw.started_at,
-    question_en: raw.question_en ?? '', keywords: raw.keywords ?? [], related_pages: raw.related_pages ?? [],
-    outline: raw.outline ?? [], titles: raw.titles ?? [], hooks: raw.hooks ?? [], engineer_questions: raw.engineer_questions ?? [],
-    materials: (raw.materials ?? []).map(({ id, title, url, revision, published_at, publication_time, snippet, hit_count, first_party, existing_page, body_status }) =>
-      ({ id, title, url, revision, published_at, publication_time, snippet, hit_count, first_party, existing_page, body_status })),
-    v2: workflow_version === 2 ? {
-      subquestions: subquestions ?? [], facts: facts ?? [], paragraphs: (paragraphs ?? []).map(({ id, text }) => ({ id, text })), edit_plan: edit_plan ?? [],
-      weak_material_ids: weak_material_ids ?? [], fragments: fragments ?? [], conclusion,
-      assembled: assembled && { draft_id: assembled.draft_id, diff: assembled.diff.filter(change => change.op !== 'keep') },
-    } : null,
-  };
-}
+import {
+  base, desk, pitchPath, pitchLink, taskLink, outputLabels, type FinalOutput, outputChoices,
+  isFinalOutput, statusLabels, type Material, type Section, type Title, type EngineerQuestion,
+  coverageLabels, type CoverageStatus, type Fact, type OperatorFact, type Subquestion, opLabels,
+  type Edit, additionLabels, type Addition, fragmentLabels, type Fragment, type V2, type Prep, type PitchRow,
+  type Pitch, type PitchResponse, type SavedQuestion, type Answer, type Engineer, type Run, muted,
+  warning, readPrep
+} from '../../features/admin/studio-pitch-model';
+import {
+  httpUrl, SourceLink, History, NewPitch, Reprepare
+} from '../../features/admin/studio-pitch-intake';
 
 export async function loader({ request }: Route.LoaderArgs) {
   const query = new URL(request.url).searchParams;
@@ -128,130 +35,6 @@ export async function loader({ request }: Route.LoaderArgs) {
 }
 
 export const meta = () => [{ title: '买家问题 · Chipshow Studio' }];
-
-function httpUrl(value: string) {
-  try {
-    const url = new URL(value);
-    return (url.protocol === 'https:' || url.protocol === 'http:') && !url.username && !url.password ? url.href : '';
-  } catch { return ''; }
-}
-
-function SourceLink({ url, title }: { url: string; title: string }) {
-  const href = httpUrl(url);
-  return href ? <a href={href} target="_blank" rel="noreferrer" className={linkClass}>{title}</a> : <span className="break-all">{title}</span>;
-}
-
-function parseLinks(input: string) {
-  return [...new Set(input.split(/\r?\n/).map(value => value.trim()).filter(Boolean))];
-}
-
-function briefError(output: OutputType, existingUrl: string, links: string[]) {
-  if (output === 'update' && !existingUrl) return '升级已有页时，请填写已有页面 URL。';
-  if (existingUrl && !httpUrl(existingUrl)) return '已有页面 URL 应以 http:// 或 https:// 开头。';
-  if (links.length > 3) return '最多填写 3 条线索链接。';
-  if (links.some(link => !httpUrl(link))) return '每条线索都应是完整的 http:// 或 https:// 链接。';
-  return '';
-}
-
-function BriefFields({ output, setOutput, url, setUrl, links, setLinks, disabled }: {
-  output: OutputType; setOutput: (value: OutputType) => void; url: string; setUrl: (value: string) => void;
-  links: string; setLinks: (value: string) => void; disabled: boolean;
-}) {
-  return <fieldset disabled={disabled} className="min-w-0 space-y-4">
-    <Field label="产出类型">
-      <Select aria-label="产出类型" value={output} onChange={e => setOutput(isFinalOutput(e.target.value) ? e.target.value : 'auto')}>
-        <option value="auto">{outputLabels.auto}</option>
-        {outputChoices.map(choice => <option key={choice} value={choice}>{outputLabels[choice]}</option>)}
-      </Select>
-    </Field>
-    <Field label={'已有页面 URL' + (output === 'update' ? '（必填）' : '（可选）')}>
-      <Input type="url" aria-label="已有页面 URL" value={url} onChange={e => setUrl(e.target.value)} placeholder="https://" />
-    </Field>
-    <Field label="公开线索链接（可选）" hint="每行一个，最多 3 个。只填可用于采编的公开页面或 PDF。">
-      <Textarea aria-label="公开线索链接" rows={2} value={links} onChange={e => setLinks(e.target.value)} />
-    </Field>
-  </fieldset>;
-}
-
-function History({ rows, activeId }: { rows: PitchRow[]; activeId?: string }) {
-  return <Card title="已保存的买家问题">
-    {rows.length ? <ul className="max-h-80 divide-y divide-line overflow-y-auto">
-      {rows.map(row => <li key={row.id} className="flex min-w-0 flex-wrap items-start gap-2 py-2 first:pt-0 last:pb-0">
-        <Link to={pitchLink(row.id)} aria-current={activeId === row.id ? 'page' : undefined}
-          className="min-w-24 flex-1 break-words text-sm text-accent aria-[current=page]:font-semibold">{row.title}</Link>
-        <Badge tone={row.status === 'insufficient' || row.status === 'failed' ? 'warn' : 'muted'}>{statusLabels[row.status]}</Badge>
-      </li>)}
-    </ul> : <p className={muted}>保存的买家问题会显示在这里。</p>}
-  </Card>;
-}
-
-function NewPitch({ question, missing }: { question: SavedQuestion | null; missing: boolean }) {
-  const [raw, setRaw] = useState(question?.document.question ?? '');
-  const [preview, setPreview] = useState<Preview | null>(null);
-  const [checked, setChecked] = useState(false);
-  const [output, setOutput] = useState<OutputType>(question?.document.existing_url ? 'update' : 'auto');
-  const [url, setUrl] = useState(question?.document.existing_url ?? '');
-  const [links, setLinks] = useState('');
-  const { run, busy, pending } = useAdminAction();
-  const navigate = useNavigate();
-  const parsedLinks = parseLinks(links);
-  const error = briefError(output, url.trim(), parsedLinks);
-  const blocked = missing || question?.document.active === false;
-  const questionError = preview && (preview.text.trim().length < 4 || preview.text.trim().length > 1000)
-    ? '脱敏后的题目需有 4 至 1000 个字符。请修改后重新预览。' : '';
-
-  async function redact() {
-    setChecked(false);
-    setPreview(null);
-    const result = await run<Preview>('POST', base + '/pitch/redact', { question: raw }, { revalidate: false });
-    if (result) setPreview(result);
-  }
-
-  async function save() {
-    if (!preview || !checked || blocked || error || questionError) return;
-    const result = await run<{ id: string; reused: boolean; task_id?: string | null }>('POST', base + '/pitches', {
-      question: preview.text.trim(), privacy_confirmed: true, output_type: output, existing_url: url.trim(), links: parsedLinks,
-      ...(question ? { question_id: question.id } : {}),
-    }, { revalidate: false });
-    if (!result) return;
-    setRaw('');
-    setPreview(null);
-    setChecked(false);
-    navigate(result.task_id ? taskLink(result.task_id) : pitchLink(result.id));
-  }
-
-  return <div className="space-y-4">
-    <Card title="写下要回答的问题">
-      {blocked ? <p role="alert" className={warning}>{missing ? '问题地图里找不到这条记录。' : '这条问题已暂停。'} <Link to={desk} className="text-accent">另写一个题目</Link></p> :
-        <div className="space-y-4">
-          {question && <p className={muted}>已从问题地图带入题目，可以修改后再预览。</p>}
-          <Field label="买家问题" hint="先检查姓名、邮箱等客户信息，再保存处理后的问题。">
-            <Textarea aria-label="买家问题" disabled={busy} maxLength={4000} value={raw} onChange={e => { setRaw(e.target.value); setPreview(null); setChecked(false); }}
-              placeholder="输入一个客户问题，或写下你希望文章回答的问题" />
-          </Field>
-          <Button tone={preview ? 'secondary' : 'primary'} disabled={busy || !raw.trim()} busy={pending === 'POST ' + base + '/pitch/redact'} onClick={() => void redact()}>检查客户信息</Button>
-          {preview && <div className="space-y-2 rounded-control bg-bg-sunk p-3">
-            <p className="text-sm font-semibold">检查后的问题</p>
-            <p className="whitespace-pre-wrap break-words text-sm">{preview.text || '没有可保存的内容。'}</p>
-            <p className={muted}>{preview.redactions.length ? preview.redactions.map(item => (redactionLabels[item.kind] ?? item.kind) + ' ' + item.count + ' 处').join(' · ') : '未识别到需要替换的内容。'} 如仍有客户信息，请先改写原话，再重新预览。</p>
-            {questionError && <p className={warning}>{questionError}</p>}
-            <label htmlFor="pitch-privacy-confirmed" className="flex min-h-12 items-start gap-2 py-3 text-sm">
-              <input id="pitch-privacy-confirmed" type="checkbox" className="mt-1" checked={checked} disabled={busy || !!questionError} onChange={e => setChecked(e.target.checked)} />
-              已核对，可以保存这个问题
-            </label>
-          </div>}
-        </div>}
-    </Card>
-    {!blocked && checked && <Card title="文章设置">
-      <BriefFields output={output} setOutput={setOutput} url={url} setUrl={setUrl} links={links} setLinks={setLinks} disabled={busy} />
-      {error && <p className="mt-3 text-sm text-ink-3">{error}</p>}
-      <div className="mt-4 flex flex-wrap items-center gap-3">
-        <Button tone="primary" disabled={busy || !checked || !!error} onClick={() => void save()}>保存并查找资料</Button>
-        <p className={muted}>同时准备文章大纲。</p>
-      </div>
-    </Card>}
-  </div>;
-}
 
 const readable = (material: Material) => !material.body_status || material.body_status === 'ok';
 const disclosure = 'cursor-pointer break-words text-sm font-medium text-accent';
@@ -913,37 +696,6 @@ function PitchContext({ pitch }: { pitch: Pitch }) {
           ? prep.blacklist.configured && <p className={muted}>黑名单：禁止项 {prep.blacklist.blocked} 处 · 待确认 {prep.blacklist.pending} 处</p>
           : <p className={muted}>本次没有返回公司事实黑名单检查结果。</p>)}
       </div>
-  </Card>;
-}
-
-function Reprepare({ pitch, prep, run, busy }: { pitch: PitchRow; prep: Prep; run: Run; busy: boolean }) {
-  const [output, setOutput] = useState<OutputType>(prep.output_type);
-  const [url, setUrl] = useState(prep.existing_url);
-  const [links, setLinks] = useState(prep.links.join('\n'));
-  const parsed = parseLinks(links);
-  const error = briefError(output, url.trim(), parsed);
-  return <Card title="自选补充（不影响继续）">
-    <details>
-      <summary className="cursor-pointer text-sm font-medium text-accent">补参考链接或调整设置（选填）</summary>
-      <div className="mt-4 space-y-3">
-        {!!prep.link_errors?.length && <ul aria-label="未能读取的链接" className="space-y-2">
-          {prep.link_errors.map(({ url, reason }) => <li key={url} className={warning}><span className="break-all">{url}</span> · {reason}</li>)}
-        </ul>}
-        <BriefFields output={output} setOutput={setOutput} url={url} setUrl={setUrl} links={links} setLinks={setLinks} disabled={busy} />
-        {prep.related_pages.length > 0 && <div className="space-y-2">
-          <p className={muted}>也可以把相近页面用作升级目标：</p>
-          {prep.related_pages.filter(page => httpUrl(page.url)).map(page => <div key={page.url} className="flex flex-wrap items-center gap-2">
-            <SourceLink url={page.url} title={page.title || page.url} />
-            <Button size="sm" disabled={busy} onClick={() => { setUrl(page.url); setOutput('update'); }}>用作已有页面</Button>
-          </div>)}
-        </div>}
-        {error && <p className={muted}>{error}</p>}
-        <p className={muted}>重新备料会由后台再次调用模型，并更新当前的素材、大纲和标题候选。</p>
-        <Button disabled={busy || !!error} onClick={() => void run('PATCH', pitchPath(pitch.id), {
-          version: pitch.version, links: parsed, output_type: output, existing_url: url.trim(),
-        }, { success: '已请求重新备料。' })}>重新备料（调用模型）</Button>
-      </div>
-    </details>
   </Card>;
 }
 

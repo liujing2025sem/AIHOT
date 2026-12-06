@@ -163,6 +163,10 @@ test('five automatic filters remove content, keep WARN optional and preserve aut
   const clean=preparePublicationCopy({draft,packet});
   assert.match(clean.html,/Buyers can compare/);assert.doesNotMatch(clean.html,/buyer@example|inferior|api_key|long copied/);
   assert.ok(clean.issues.some(i=>i.code==='privacy'));assert.ok(clean.issues.some(i=>i.code==='copy'));
+  const links = preparePublicationCopy({draft:{...draft, body_en:'<p><a href="http://localhost/private">Private</a> <a href="https://example.org/?token=public">Public</a> http://[invalid</p>'}, packet, html:true, correction:true});
+  assert.doesNotMatch(links.html, /localhost/);
+  assert.match(links.html, /https:\/\/example.org/);
+  assert.match(links.html, /http:\/\/\[invalid/);
   const own=preparePublicationCopy({draft:{...draft,body_en:'<p>'+packet.articles[0].body_text+'</p>'},packet,existingUrl:packet.articles[0].binding.url,correction:true});
   assert.ok(own.html.includes(packet.articles[0].body_text!),'authorised old-page keep text is not plagiarism');
   assert.equal(fragmentSchema.parse({html_en:'<p>Readable text.</p>',zh_review:'文本',used_facts:['f1'],figure:{template:'invented'}}).figure,undefined,'a malformed optional figure does not block text');

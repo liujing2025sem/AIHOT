@@ -1,5 +1,6 @@
 import { type EvidenceIdentity, type VerificationStatus, d5GeoTopicIdSchema, evidenceIdentitySchema } from './d6-bridge.ts';
 import { type ProjectBidMaterialCheck } from './project-bid-contract.ts';
+import { chipshowSiteForHostname } from './chipshow-sites.ts';
 import { z } from 'zod';
 
 export const CHIPSHOW_WAREHOUSE_STOCK_SERIES = [
@@ -71,12 +72,10 @@ export const CHIPSHOW_CRM_WIN_BASELINE = {
   ],
 } as const;
 
-const OWNED_HOSTS = ['chipshow.com', 'chipshowledusa.com', 'chipshow.eu'] as const;
 function isOwnedChipshowUrl(value: string): boolean {
   const parsed = URL.parse(value);
   if (!parsed || !/^https?:$/i.test(parsed.protocol) || parsed.username || parsed.password) return false;
-  const host = parsed.hostname.toLowerCase().replace(/\.$/, '');
-  return OWNED_HOSTS.some(domain => host === domain || host.endsWith('.' + domain));
+  return !!chipshowSiteForHostname(parsed.hostname);
 }
 
 export const chipshowOwnedUrlSchema = z.url().refine(

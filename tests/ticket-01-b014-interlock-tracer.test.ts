@@ -36,15 +36,17 @@ const title = 'How to Check Front Service Access on a Steel Frame';
 const source = 'Mark the cabinet opening and frame members on the same drawing.';
 const lead = 'Check the service path for the power supply and receiving card against the cabinet drawing and the installed steel frame. Mark the opening, support rails and cable routes on the same drawing. Request a CAD layout for the installation under review so the project team can compare available access with the cabinet service instructions.';
 const faq = {q:'Which drawing should the installer bring?', a:source};
+const unsignedService = ['Maintenance is possible without shutting power off.', 'Service modules without turning power off.',
+  'Replace PSU without disconnecting mains.'];
 const proposed = ['The power supply has a 70 mm stroke.', 'A 7-pin connector supports hot-swap.',
   'The receiving card supports live maintenance.', 'This steel frame guarantees full front extraction.',
-  'The cabinet needs 92 mm clearance.'];
+  'The cabinet needs 92 mm clearance.', ...unsignedService];
 const sections = [lead, '## How should the installer check the opening?',
   '| Project input | What to mark |\n| --- | --- |\n| Frame drawing | Rails beside the service opening |',
   'For an 18 sqm example, request a CAD layout with the power supply and receiving card marked.', source, '[Service drawing]('+url+')'];
 const cleanBody = [...sections, '## Frequently Asked Questions', '**1. '+faq.q+'**\n\n'+faq.a].join('\n\n');
 const privateFaq = {q:'What connector does the schematic show?', a:proposed[1]};
-const body = [...sections, proposed[3], '## Frequently Asked Questions', '**1. '+faq.q+'**\n\n'+faq.a,
+const body = [...sections, proposed[3], ...unsignedService, '## Frequently Asked Questions', '**1. '+faq.q+'**\n\n'+faq.a,
   '**2. '+privateFaq.q+'**\n\n'+privateFaq.a].join('\n\n');
 
 test('B014 · isolated GSC signal to adopted GLOBAL draft, local RFQ and independent outcomes', async t => {
@@ -215,6 +217,7 @@ test('B014 · isolated GSC signal to adopted GLOBAL draft, local RFQ and indepen
   assert.equal($('figure').attr('data-source-sha256'), sha256(original));
   assert.equal(sha256(Buffer.from($('figure img').attr('src')!.split(',')[1],'base64')), sha256(jpg));
   assert.equal($('figcaption').text(), 'Cabinet service schematic.');
+  for (const claim of unsignedService) assert.ok(!pack.html.includes(claim), claim);
   assert.doesNotMatch(pack.html, /70\s*mm|7-pin|hot.swap|live maintenance|guarantee|92 mm/i);
   assert.doesNotMatch($('h1,h2,button,a,#direct-answer').text(), /for reference only|subject to actual|disclaimer|仅供参考|免责声明|具体以实际为准/i);
   assert.equal($('footer.eng-spec-note').length, 1);
@@ -291,4 +294,14 @@ test('only an exact site-compatible signed physical statement can survive the do
     'GLOBAL', wave12InterlockPreset).map(c => c.originalText), [proposed[1]]);
   assert.equal(downgradeUnverifiedPhysicalClaims([text], [{...claim,records:[{...record,region_scope:'EU'}]}], 'GLOBAL', wave12InterlockPreset).length, 1);
   assert.equal(downgradeUnverifiedPhysicalClaims([text], [{...claim,records:[{...record,signed_physical_text:null}]}], 'GLOBAL', wave12InterlockPreset).length, 1);
+  const extraEnergized = [
+    'Can be serviced with power on in rear-restricted steel frames.',
+    'Allows energized module swap.',
+    'Perform maintenance under power.',
+  ];
+  assert.equal(downgradeUnverifiedPhysicalClaims(extraEnergized, [], 'GLOBAL', wave12InterlockPreset).length, extraEnergized.length);
+  assert.deepEqual(downgradeUnverifiedPhysicalClaims([
+    'Disconnect mains power before servicing the power supply.',
+    'Use a hex key with a collar on the cabinet latch.',
+  ], [], 'GLOBAL', wave12InterlockPreset), []);
 });

@@ -6,12 +6,10 @@ import { sameWordPressHtml } from './studio-publishing-content.ts';
 
 export const publicStudioTitle = (title: string) => title.replace(/\[UPDATE\]\s*/gi, '').trim();
 export function samePage(first: string, second: string) {
-  try {
-    const a = new URL(first), b = new URL(second);
-    if ([a, b].some(u => u.protocol !== 'https:' || u.username || u.password || u.hash)) return false;
-    return a.hostname.replace(/^www\./, '') === b.hostname.replace(/^www\./, '') && a.port === b.port &&
-      a.pathname.replace(/\/+$/, '') === b.pathname.replace(/\/+$/, '') && a.search === b.search;
-  } catch { return false; }
+  const a = URL.parse(first), b = URL.parse(second);
+  if (!a || !b || [a, b].some(u => u.protocol !== 'https:' || u.username || u.password || u.hash)) return false;
+  return a.hostname.replace(/^www\./, '') === b.hostname.replace(/^www\./, '') && a.port === b.port &&
+    a.pathname.replace(/\/+$/, '') === b.pathname.replace(/\/+$/, '') && a.search === b.search;
 }
 export const updateBaselineHash = (title: string, html: string) => createHash('sha256')
   .update(JSON.stringify([title.replace(/\r\n?/g, '\n'), html.replace(/\r\n?/g, '\n')])).digest('hex');

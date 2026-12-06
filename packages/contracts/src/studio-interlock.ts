@@ -1,9 +1,12 @@
 import { z } from 'zod';
 import { evidenceIdentitySchema, VERIFICATION_STATUSES } from './d6-bridge.ts';
 
+import { CHIPSHOW_SITES } from './chipshow-sites.ts';
+export * from './chipshow-sites.ts';
+
 const id = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$/);
 const hash = z.string().regex(/^[0-9a-f]{64}$/);
-export const site = z.enum(['GLOBAL', 'US', 'EU']);
+export const site = z.enum(Object.values(CHIPSHOW_SITES).map(site => site.releaseKey));
 const version = z.number().int().positive();
 const text = z.string().trim().min(1);
 const faq = z.strictObject({ q: text, a: text });
@@ -13,9 +16,9 @@ export type InterlockDraftRequest = z.infer<typeof interlockDraftRequest>;
 const jurisdiction = z.enum(['GLOBAL','US','EU','UK']);
 const templateSlot = z.enum(['wp_acf_article','wp_beaver_youfind']);
 export const siteRouting = {
-  GLOBAL:{canonicalHost:'www.chipshow.com', templateSlot:'wp_acf_article'},
-  US:{canonicalHost:'www.chipshowledusa.com', templateSlot:'wp_beaver_youfind'},
-  EU:{canonicalHost:'chipshow.eu', templateSlot:'wp_beaver_youfind'},
+  GLOBAL:{canonicalHost:CHIPSHOW_SITES.GLOBAL.canonicalHost, templateSlot:'wp_acf_article'},
+  US:{canonicalHost:CHIPSHOW_SITES.US.canonicalHost, templateSlot:'wp_beaver_youfind'},
+  EU:{canonicalHost:CHIPSHOW_SITES.EU.canonicalHost, templateSlot:'wp_beaver_youfind'},
 } as const;
 const relatedLink = z.strictObject({label:text, url:z.httpUrl(), rel:z.literal('related').optional()});
 const alternate = z.strictObject({locale:text, url:z.httpUrl()});

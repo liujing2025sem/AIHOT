@@ -4,6 +4,8 @@ import { AlertTriangle, ExternalLink, PlusCircle } from 'lucide-react';
 import { beijingDate } from '@aihot/contracts/time';
 import {
   formatQualifiedInquiries,
+  inferChipshowSiteFromUrl,
+  CHIPSHOW_SITES,
   AI_CITATION_PLATFORMS,
   CHIPSHOW_SITE_CODES,
   CHIPSHOW_WAREHOUSE_STOCK_SERIES,
@@ -39,17 +41,10 @@ const CITATION_STATUS_META: Record<AiCitationStatus, { label: string; tone: 'ok'
   unmeasured: { label: '未测', tone: 'muted' },
 };
 const SITE_LABELS: Record<ChipshowSiteCode, string> = {
-  global: 'chipshow.com（主站）',
-  us: 'chipshowledusa.com（美站）',
-  eu: 'chipshow.eu（欧站）',
+  global: CHIPSHOW_SITES.GLOBAL.ownedDomain + '（主站）',
+  us: CHIPSHOW_SITES.US.ownedDomain + '（美站）',
+  eu: CHIPSHOW_SITES.EU.ownedDomain + '（欧站）',
 };
-
-function inferSiteFromUrl(value: string): ChipshowSiteCode {
-  const lower = value.toLowerCase();
-  if (lower.includes('chipshowledusa.com')) return 'us';
-  if (lower.includes('chipshow.eu')) return 'eu';
-  return 'global';
-}
 
 function CitationRecordForm({ outcome, command }: { outcome: ReconciledGeoOutcome; command: Command }) {
   const expert = useOperatorMode() === 'expert';
@@ -349,7 +344,8 @@ export function GeoOutcomesPanel({ panel, draftOptions, command }: Props) {
 
   function onUrlChange(nextUrl: string) {
     setPublishedUrl(nextUrl);
-    setSite(inferSiteFromUrl(nextUrl));
+    const inferred = inferChipshowSiteFromUrl(nextUrl);
+    if (inferred) setSite(inferred);
   }
 
   function toggleSeries(series: string) {

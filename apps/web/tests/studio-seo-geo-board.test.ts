@@ -214,7 +214,6 @@ for (const viewport of [{width:1440,height:900},{width:390,height:844}]) test('o
         checkedAt: input.checkedAt,
         notes: input.notes,
       });
-      if (input.qualifiedInquiriesCount !== undefined) target.qualifiedInquiriesCount = input.qualifiedInquiriesCount;
       target.platformStatus = latestPlatformCitationStatus(target.citations);
       return target;
     }
@@ -412,7 +411,12 @@ for (const viewport of [{width:1440,height:900},{width:390,height:844}]) test('o
     await expect(page.getByText('Google 页面点击（GSC 页级去重）')).toBeVisible();
     await page.getByText('登记页面与稿件版本',{exact:true}).click();
     await page.getByLabel('发布正文版本').fill('1');
-    await page.getByLabel('官网实际发布 URL').fill('https://www.chipshow.com/guides/cabinet-service-guide/');
+    const publishedUrl = page.getByLabel('官网实际发布 URL');
+    await publishedUrl.fill('https://chipshow.eu/guides/chipshowledusa.com');
+    await expect(page.getByLabel('所属站点')).toHaveValue('eu');
+    await publishedUrl.fill('https://');
+    await expect(page.getByLabel('所属站点')).toHaveValue('eu');
+    await publishedUrl.fill('https://www.chipshow.com/guides/cabinet-service-guide/');
     await page.getByLabel('WhatsApp / CAD 追踪短码').fill('CS-WA-CAB01');
     await page.getByRole('button',{name:'登记官网发布回流'}).click();
     await expect(page.getByText('稿件已升版待同步')).toBeVisible();

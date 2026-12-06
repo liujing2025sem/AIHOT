@@ -4,14 +4,54 @@ import { mkdtemp, readFile, rm, symlink, unlink, writeFile } from 'node:fs/promi
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { classifySourceUrlFromCatalog } from '@aihot/backend/studio/studio-geo-evidence';
 import Fastify from 'fastify';
 import { config } from '@aihot/backend/config';
-import { commercialKbQuery, COMMERCIAL_KB_PAGE_SIZE, type CommercialKbResult } from '@aihot/contracts/studio-seo-geo';
+import { CHIPSHOW_SITES, siteRouting, isChipshowReleaseHost, inferChipshowSiteFromUrl, normalizedGeoUrl, commercialKbQuery, COMMERCIAL_KB_PAGE_SIZE, type CommercialKbResult } from '@aihot/contracts/studio-seo-geo';
 import { createCommercialKbReader } from '@aihot/backend/studio/commercial-kb';
 import { registerAdminStudioSeoGeo } from '../apps/api/src/routes/admin-studio-seo-geo.ts';
 import { writeCommercialKbFixture } from '../apps/web/tests/web-server.ts';
 import { CHIPSHOW_DEFAULT_GEO_PERSONAS, evaluatePersonaSsrIntent, geoPersonaSchema, recordPersonaPreflightCommand, classifyChipshowLane, chipshowPageOwnership, evaluateSeoGeoReadiness, formatMicros, parseMicros,
   summarizeGlobalStudioReceipts, type GlobalReceiptAttemptInput, type GlobalReceiptLinks, type SeoGeoDraftAuditInput } from '@aihot/contracts/studio-seo-geo';
+
+test('release and GEO site keys agree for canonical hosts and owned subdomains', () => {
+  const expected = [
+    ['GLOBAL', 'global', 'chipshow.com', 'www.chipshow.com'],
+    ['US', 'us', 'chipshowledusa.com', 'www.chipshowledusa.com'],
+    ['EU', 'eu', 'chipshow.eu', 'chipshow.eu'],
+  ] as const;
+  for (const [release, geo, domain, canonical] of expected) {
+    assert.equal(CHIPSHOW_SITES[release].geoKey, geo);
+    assert.equal(siteRouting[release].canonicalHost, canonical);
+    assert.ok(isChipshowReleaseHost(release, canonical));
+    assert.ok(isChipshowReleaseHost(release, domain));
+    assert.equal(isChipshowReleaseHost(release, 'guides.' + domain), false);
+    for (const host of [canonical, domain, 'guides.' + domain, domain.toUpperCase() + '.']) {
+      assert.equal(inferChipshowSiteFromUrl('https://' + host), geo);
+    }
+    assert.equal(inferChipshowSiteFromUrl('https://' + domain + '.example'), null);
+  }
+  assert.equal(inferChipshowSiteFromUrl('https://chipshow.eu/guides/chipshowledusa.com'), 'eu');
+  for (const raw of ['', 'https://', 'chipshow.com', 'https://example.com/?site=chipshow.eu']) {
+    assert.equal(inferChipshowSiteFromUrl(raw), null);
+  }
+});
+
+test('canonical GEO URLs discard tracking and fragments and preserve sorted content selectors', () => {
+  const base = 'https://chipshow.eu/';
+  for (const key of ['UtM_source','gclid','gbraid','wbraid','fbclid','msclkid','mc_cid','mc_eid','yclid','_hsenc','_hsmi','igshid','si']) {
+    assert.equal(normalizedGeoUrl(base + 'guides/?b=2&' + key + '=x&a=1#part'), base + 'guides?a=1&b=2');
+  }
+  assert.equal(normalizedGeoUrl(base + '?utm_campaign=x'), base);
+  assert.notEqual(normalizedGeoUrl(base + '?page=2'), normalizedGeoUrl(base));
+});
+
+test('unknown evidence needs a readable catalog', () => {
+  const url = 'https://unknown.example/notice';
+  assert.equal(classifySourceUrlFromCatalog(url, []).verificationStatus, 'unverified');
+  const failure = new Error('Cannot read source-catalog.json');
+  assert.throws(() => classifySourceUrlFromCatalog(url, [], () => { throw failure; }), error => error === failure);
+});
 
 test('commercial knowledge uses the guarded GET, searches all installed rows and projects only the selected evidence or card', async t => {
   const root = await mkdtemp(path.join(tmpdir(), 'commercial-search-'));

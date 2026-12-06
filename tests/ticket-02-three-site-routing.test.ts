@@ -11,7 +11,7 @@ import { config } from '@aihot/backend/config';
 import { zipLocalSiteDraftPack } from '@aihot/backend/studio/studio-manual-package';
 import { syncTopicBridge322 } from '@aihot/backend/kb-ingest/topic-bridge';
 import { dryRunThreeSitePreflight } from '@aihot/backend/interlock/release';
-import { validateReciprocalHreflang } from '@aihot/backend/interlock/three-site-routing';
+import { checkSiteRouting, validateReciprocalHreflang } from '@aihot/backend/interlock/three-site-routing';
 import { sha256 } from '@aihot/backend/lib/ids';
 import { registerAdminStudioSeoGeo } from '../apps/api/src/routes/admin-studio-seo-geo.ts';
 import { exampleDraft, examples, guideUrl } from './ticket-02-fixture.ts';
@@ -121,7 +121,8 @@ test('three independent PG17 drafts, reviewed ZIPs, RFQs and routing failures', 
   assert.ok(!wrongWork.ok && wrongWork.errorCode === 'TOPIC_BRIDGE_SITE');
   const blockedUrl = 'https://www.chipshow.com/de/guide/';
   for (const override of [{canonicalUrl:blockedUrl},{relatedLinks:[{url:'https://www.chipshow.com/fr/guide/',label:'Guide'}]},
-    {changedPaths:['/csm-sitemap.xml']},{changedPaths:['de/guide/']},{changedPaths:['www.chipshow.com/fr/guide/']},{touchesSharedTemplate:true},{changedPaths:['wp-content/themes/theme/header.php']},
+    ...['//de/', '\\\\fr\\', '//chipshow.com/es/', '/csm-sitemap.xml', 'https://example.org/x'].map(path => ({changedPaths:[path]})),
+    {changedPaths:['de/guide/']},{changedPaths:['www.chipshow.com/fr/guide/']},{touchesSharedTemplate:true},{changedPaths:['wp-content/themes/theme/header.php']},
     {csmManagedPaths:[guideUrl('GLOBAL')]}]) {
     const draft = {...global.draft, interlock:{...global.review,...override}};
     await sql`UPDATE studio_drafts SET document=${JSON.stringify(draft)}::text::jsonb WHERE id=${global.input.draftId}`;
@@ -131,6 +132,15 @@ test('three independent PG17 drafts, reviewed ZIPs, RFQs and routing failures', 
   }
   assert.equal((await sql`SELECT count(*)::int AS n FROM interlock_releases`)[0].n,0);
   assert.equal(fetchSpy.mock.callCount(),0);
+});
+
+test('changed paths are site-relative on regional sites', async () => {
+  const {review} = await exampleDraft('EU');
+  const check = (path: string) => checkSiteRouting({...review, csmManagedPaths:['managed/guide'], changedPaths:[path]}, []).failures;
+  for (const path of ['', '  ', '//de/', '\\fr\\', '//chipshow.com/es/', '/csm-sitemap.xml', '/fr/guide', 'managed//guide']) {
+    assert.deepEqual(check(path), ['CSM_SOVEREIGNTY_BLOCKED'], path);
+  }
+  assert.deepEqual(check('guides//article'), []);
 });
 
 test('reciprocal approved equivalents are manifest-only and reject broken or protected targets', async () => {
