@@ -93,6 +93,7 @@ export const localSiteDraftPack = z.strictObject({
   fourChannelManifest: z.strictObject({ web: z.strictObject({ status: z.literal('READY_LOCAL_DRAFT'),
     file: z.literal('index.html'), draftVersion: version }), studio_configurator: planned, linkedin_sales_pdf: planned, video_16x9_9x16: planned }),
   receipt: z.strictObject({ ...packIdentity, sourceQuestionId: id, ownerSite: site, siteKey:site, projectJurisdiction:jurisdiction, templateSlot,
+    inventory:z.record(z.string(), z.strictObject({bytes:z.int().nonnegative(), sha256:hash})),
     verdict: z.literal('PASS'), ...localOnly, deliveryMode: z.literal('manual') }),
 });
 export type LocalSiteDraftPack = z.infer<typeof localSiteDraftPack>;

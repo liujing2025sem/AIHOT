@@ -133,9 +133,7 @@ async function readStoredState(db: Db) {
   const byKey = new Map(rows.map(r => [r.key, r.value]));
   return {
     outcomes: parseStoredCollection(byKey, GEO_OUTCOMES_SETTINGS_KEY, outcomesListSchema),
-    // Tracking aliases in older snapshots can resolve to the same page and window.
-    clicks: parseStoredCollection(byKey, GEO_PAGE_CLICKS_SETTINGS_KEY, z.array(GscPageClickObservationSchema))
-      .sort((a, b) => Date.parse(b.observedAt) - Date.parse(a.observedAt)),
+    clicks: parseStoredCollection(byKey, GEO_PAGE_CLICKS_SETTINGS_KEY, z.array(GscPageClickObservationSchema)),
     confirmations: parseStoredCollection(byKey, GEO_INQUIRIES_SETTINGS_KEY, z.array(storedConfirmationSchema)),
     citations: parseStoredCollection(byKey, GEO_CITATIONS_SETTINGS_KEY, citationsListSchema),
   };
@@ -192,11 +190,21 @@ export async function listPublishedGeoOutcomes(db: Db = sql, scope?: GeoOutcomes
   const filter = scope ?? {};
   const { outcomes, citations, clicks, confirmations } = await readStoredState(db);
   const origin = filter.origin ?? 'production_measured';
-  const selected = outcomes.filter(o => o.origin === origin && (!filter.site || filter.site === o.site)
-    && (!filter.canonicalUrl || normalizedGeoUrl(o.publishedUrl) === normalizedGeoUrl(filter.canonicalUrl)));
-  const ids = new Set(selected.map(o => o.id));
-  const pageClicks = clicks.filter(c => selected.some(o => observationForPage(o, c)));
-  const pageConfirmations = confirmations.filter(c => ids.has(c.outcomeId));
+  const canonical = filter.canonicalUrl && normalizedGeoUrl(filter.canonicalUrl);
+  const pageByOutcome = new Map<string,string>();
+  const selected = outcomes.filter(o => {
+    if (o.origin !== origin || filter.site && o.site !== filter.site) return false;
+    const url = normalizedGeoUrl(o.publishedUrl);
+    if (canonical && canonical !== url) return false;
+    pageByOutcome.set(o.id, o.site + '/' + url);
+    return true;
+  });
+  // All indexes below are scoped to one origin.
+  const outcomesByPage = Map.groupBy(selected, o => pageByOutcome.get(o.id)!);
+  const clicksByPage = Map.groupBy(clicks.filter(c => c.origin === origin), c => c.site + '/' + normalizedGeoUrl(c.canonicalUrl));
+  const pageClicks = [...outcomesByPage.keys()].flatMap(key => clicksByPage.get(key) ?? []);
+  const pageConfirmations = confirmations.filter(c => pageByOutcome.has(c.outcomeId));
+  const citationsByOutcome = Map.groupBy(citations, c => c.outcomeId);
   const windows = new Map<string,GeoWindow>();
   for (const {windowStart,windowEnd} of [...pageClicks, ...pageConfirmations]) {
     windows.set(windowStart + '/' + windowEnd, {windowStart, windowEnd});
@@ -216,40 +224,59 @@ export async function listPublishedGeoOutcomes(db: Db = sql, scope?: GeoOutcomes
       AND subject IN ${db(subjects)} ORDER BY subject,id DESC) latest
     WHERE r->>'status'='published' AND r->>'visibility'='public' AND r->>'url' IS NOT NULL` : [];
 
-  const views = selected.map((o): ReconciledGeoOutcome => {
-    const draft = draftById.get(o.draftId);
-    const page = selected.filter(row => samePage(o,row));
-    const pageIds = new Set(page.map(row => row.id));
+  const receiptById = new Map(receipts.map(r => [r.id, r]));
+  // Confirmations retain storage order across all sibling registrations of a page.
+  const confirmationsByPage = Map.groupBy(pageConfirmations.filter(c => window && sameWindow(c, window)),
+    c => pageByOutcome.get(c.outcomeId)!);
+  const pageStats = new Map([...outcomesByPage].map(([key,page]) => {
     const events = page.flatMap(row => [row, ...row.versionHistory ?? []].map(v => ({
       date:v.publishedAt, version:row.draftId + '/' + v.draftVersion,
     })));
-    const lastBefore = window && events.filter(e => e.date <= window.windowStart).map(e => e.date).sort().at(-1);
+    const lastBefore = window && events.reduce((last,e) => e.date <= window.windowStart && e.date > last ? e.date : last, '');
     const versions = new Set(events.filter(e => !window || e.date <= window.windowEnd && (!lastBefore || e.date >= lastBefore)).map(e => e.version));
-    const observations = window ? pageClicks.filter(c => observationForPage(o,c) && sameWindow(c, window)) : [];
-    const versionInWindow = versions.has(o.draftId + '/' + o.draftVersion);
-    const clickObservation = versionInWindow ? observations.find(c => c.granularity === 'page_total') ?? null : null;
-    const timezone = clickObservation?.timezone ?? observations[0]?.timezone ?? 'UTC';
-    const checks = citations.filter(c => c.outcomeId === o.id);
+    let latest:GscPageClickObservation | null = null;
+    let total:GscPageClickObservation | null = null;
+    for (const click of clicksByPage.get(key) ?? []) {
+      if (!window || !sameWindow(click,window)) continue;
+      if (!latest || Date.parse(click.observedAt) > Date.parse(latest.observedAt)) latest = click;
+      if (click.granularity === 'page_total' && (!total || Date.parse(click.observedAt) > Date.parse(total.observedAt))) total = click;
+    }
+    const confirmed = confirmationsByPage.get(key) ?? [];
+    const count = confirmed.at(-1)?.count == null ? null : confirmed.reduce((sum,c) => sum + (c.count ?? 0), 0);
+    return [key, {versions, total, timezone:latest?.timezone ?? 'UTC', count,
+      confirmationIds:confirmed.map(c => c.confirmationId)}] as const;
+  }));
+
+  const views = selected.map((o): ReconciledGeoOutcome => {
+    const draft = draftById.get(o.draftId);
+    const pageKey = pageByOutcome.get(o.id)!;
+    const page = pageStats.get(pageKey)!;
+    const versionInWindow = page.versions.has(o.draftId + '/' + o.draftVersion);
+    const clickObservation = versionInWindow ? page.total : null;
+    const timezone = clickObservation?.timezone ?? page.timezone;
+    const checks = citationsByOutcome.get(o.id) ?? [];
     const snapshots: AiCitationSnapshot[] = checks.length ? checks.map(({outcomeId,seenKeys,...snap}) => snap) : o.citations;
-    const evidence = snapshots.filter(c => (c.origin ?? o.origin) === origin && (!window || dayInWindow(c.checkedAt,timezone,window))
-      && (c.status !== 'cited' || !!c.citedUrl && chipshowOwnedUrlSchema.safeParse(c.citedUrl).success && inferChipshowSiteFromUrl(c.citedUrl) === o.site
-        && normalizedGeoUrl(c.citedUrl) === normalizedGeoUrl(o.publishedUrl)));
-    const confirmed = window ? pageConfirmations.filter(c => pageIds.has(c.outcomeId) && sameWindow(c,window)) : [];
-    const latest = confirmed.at(-1);
-    const count = versionInWindow && latest && latest.count !== null
-      ? confirmed.reduce((n,c) => c.count === null ? n : n + c.count, 0) : null;
+    const evidence = snapshots.filter(c => {
+      if ((c.origin ?? o.origin) !== origin || window && !dayInWindow(c.checkedAt,timezone,window)) return false;
+      if (c.status !== 'cited') return true;
+      if (!c.citedUrl || inferChipshowSiteFromUrl(c.citedUrl) !== o.site) return false;
+      return c.citedUrl === o.publishedUrl || chipshowOwnedUrlSchema.safeParse(c.citedUrl).success
+        && o.site + '/' + normalizedGeoUrl(c.citedUrl) === pageKey;
+    });
+    const count = versionInWindow ? page.count : null;
     const approved = draft?.status === 'approved' ? draft.version : null;
-    const verified = o.origin === 'production_measured' && approved === o.draftVersion && receipts.some(r =>
-      r.id === o.publishReceiptId && r.draft === o.draftId && r.version === String(o.draftVersion) && normalizedGeoUrl(r.url) === normalizedGeoUrl(o.publishedUrl));
+    const receipt = o.publishReceiptId && receiptById.get(o.publishReceiptId);
+    const verified = o.origin === 'production_measured' && approved === o.draftVersion && receipt &&
+      receipt.draft === o.draftId && receipt.version === String(o.draftVersion) && normalizedGeoUrl(receipt.url) === normalizedGeoUrl(o.publishedUrl);
     return {
       ...o, citations:evidence, platformStatus:latestPlatformCitationStatus(evidence),
       publicationState:verified ? 'published_verified' : draft && draft.status !== 'approved' ? 'draft_unreleased' : 'unverified_registration',
       latestApprovedDraftVersion:approved, needsRepublishSync:approved !== null && approved > o.draftVersion,
       draftTitleZh:draft?.titleZh ?? null, draftTitleEn:draft?.titleEn ?? null,
       qualifiedInquiriesCount:count, inquiryCoverage:count === null ? 'unmeasured' : 'covered',
-      confirmationIds:confirmed.map(c => c.confirmationId),
+      confirmationIds:page.confirmationIds,
       clickObservation, googleOrganicClicks:clickObservation?.clicks ?? null,
-      versionAttribution:versions.size > 1 ? 'mixed_versions' : 'single_version',
+      versionAttribution:page.versions.size > 1 ? 'mixed_versions' : 'single_version',
     };
   }).sort((a,b) => b.publishedAt.localeCompare(a.publishedAt) || (b.updatedAt ?? '').localeCompare(a.updatedAt ?? '') || a.id.localeCompare(b.id));
   const summary = summarizeGeoOutcomes(views);
@@ -428,6 +455,8 @@ export async function recordGscPageClickObservation(db: Db, input: unknown, acto
     const {outcomes,clicks} = await readStoredState(tx);
     if (!outcomes.some(o => observationForPage(o,row))) throw Object.assign(new Error('该来源尚未登记此页面'), {statusCode:400});
     const sampleId = row.id ?? 'gsc-sample-' + sha256(JSON.stringify(row)).slice(0,24);
+    // A pre-normalization snapshot can contain multiple tracking aliases for one window.
+    clicks.sort((a,b) => Date.parse(b.observedAt) - Date.parse(a.observedAt));
     const index = clicks.findIndex(c => c.origin === row.origin && c.site === row.site && sameWindow(c,row)
       && normalizedGeoUrl(c.canonicalUrl) === normalizedGeoUrl(row.canonicalUrl) && c.granularity === row.granularity
       && (row.granularity === 'page_total' || c.sourceBatch === row.sourceBatch && c.id === sampleId));

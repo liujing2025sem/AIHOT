@@ -54,13 +54,15 @@ export function normalizedCitationQuery(value: string): string {
 
 export function normalizedGeoUrl(url: string): string {
   const parsed = new URL(url);
+  const page = parsed.origin + (parsed.pathname.replace(/\/+$/, '') || '/');
+  if (!parsed.search) return page;
   for (const key of new Set(parsed.searchParams.keys())) {
     if (/^utm_|^(?:gclid|gbraid|wbraid|fbclid|msclkid|mc_cid|mc_eid|yclid|_hsenc|_hsmi|igshid|si)$/i.test(key)) {
       parsed.searchParams.delete(key);
     }
   }
   parsed.searchParams.sort();
-  return parsed.origin + (parsed.pathname.replace(/\/+$/, '') || '/') + parsed.search;
+  return page + parsed.search;
 }
 
 export function formatQualifiedInquiries(count: number | null): string {
@@ -190,9 +192,10 @@ export function summarizeGeoOutcomes(
 
   for (const item of outcomes) {
     if (item.needsRepublishSync) versionDriftCount++;
+    const url = normalizedGeoUrl(item.publishedUrl);
     for (const check of item.citations) {
       if (check.status === 'unmeasured') continue;
-      const key = JSON.stringify([item.site, normalizedGeoUrl(item.publishedUrl), check.platform, normalizedCitationQuery(check.query),
+      const key = JSON.stringify([item.site, url, check.platform, normalizedCitationQuery(check.query),
         check.checkedAt, check.status, check.sampleCount]);
       if (citationKeys.has(key)) continue;
       citationKeys.add(key);
@@ -201,13 +204,13 @@ export function summarizeGeoOutcomes(
       citationSampleCount += check.sampleCount;
     }
     // Legacy reports tracked coverage per registration. Reconciled reports track each canonical page once.
-    const page = item.inquiryCoverage === undefined ? item.id : JSON.stringify([item.site, normalizedGeoUrl(item.publishedUrl)]);
+    const page = item.inquiryCoverage === undefined ? item.id : JSON.stringify([item.site, url]);
     const checks = checksByPage.get(page);
     if (checks) checks.push(...item.citations);
     else checksByPage.set(page,[...item.citations]);
     const observation = item.clickObservation;
     if (observation?.granularity === 'page_total') {
-      const key = JSON.stringify([item.site, normalizedGeoUrl(item.publishedUrl), observation.windowStart, observation.windowEnd]);
+      const key = JSON.stringify([item.site, url, observation.windowStart, observation.windowEnd]);
       clicksByPage.set(key, observation.clicks);
     }
     if (!inquiryPages.has(page) || item.qualifiedInquiriesCount !== null) inquiryPages.set(page, item.qualifiedInquiriesCount);

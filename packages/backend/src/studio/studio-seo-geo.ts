@@ -14,19 +14,12 @@ import { sql, type Tx } from '../db.ts';
 import { newUuid, sha256 } from '../lib/ids.ts';
 import { demandProfiles, DemandCsvError } from './studio-demand.ts';
 import { demandCsvFields, demandCsvOptions, parseDemandCsv, piiCode } from './studio-demand-csv.ts';
-import {
-  deletePublishedGeoOutcome, listPublishedGeoOutcomes, recordAiCitationCheck, upsertPublishedGeoOutcome,
-} from './studio-geo-outcomes.ts';
+import { listPublishedGeoOutcomes } from './studio-geo-outcomes.ts';
 import { asRecord, asString, extractStructuredEvidence, type PreflightDraftRow } from './studio-geo-evidence.ts';
 export {
   CorruptedGeoOutcomesError, deletePublishedGeoOutcome, GEO_CITATIONS_SETTINGS_KEY, GEO_OUTCOMES_SETTINGS_KEY,
   listPublishedGeoOutcomes, recordAiCitationCheck, upsertPublishedGeoOutcome,
 } from './studio-geo-outcomes.ts';
-export const saveStudioGeoOutcome = (input: unknown, actor: string) => upsertPublishedGeoOutcome(sql, input, actor);
-export const saveStudioAiCitationCheck = (outcomeId: string, input: unknown, actor: string, opts?: { idempotencyKey?: string }) =>
-  recordAiCitationCheck(sql, outcomeId, input, actor, opts);
-export const removeStudioGeoOutcome = (outcomeId: string, actor: string) => deletePublishedGeoOutcome(sql, outcomeId, actor);
-
 type Signal = { kind: SignalKind; query: string; page: string; position: number; period: string | null;
   clicks: number | null; impressions: number | null; volume: number | null };
 type QuestionDoc = { question: string; question_en?: string; keywords: string[]; keywords_en?: string[]; keywords_zh?: string[];
@@ -455,7 +448,7 @@ async function preflightPanel(tx: Tx, outcomes: readonly PublishedGeoOutcomeView
 
 export function getSeoGeoCommandBoard(options?: SeoGeoBoardOptions & {view?: 'all'}): Promise<SeoGeoBoardResponse>;
 export function getSeoGeoCommandBoard(options: SeoGeoBoardOptions): Promise<ScopedSeoGeoBoard | SeoGeoBoardResponse>;
-export async function getSeoGeoCommandBoard({view = 'all', draftId, window = '30d'}: SeoGeoBoardOptions = {}): Promise<ScopedSeoGeoBoard | SeoGeoBoardResponse> {
+export async function getSeoGeoCommandBoard({view = 'all', draftId, window = '30d', ...scope}: SeoGeoBoardOptions = {}): Promise<ScopedSeoGeoBoard | SeoGeoBoardResponse> {
   return sql.begin('isolation level repeatable read read only', async tx => {
     const profiles = await demandProfiles(tx);
     const [batches] = await tx<{n:number}[]>`SELECT count(*)::int AS n FROM studio_import_batches WHERE kind='inquiry'`;
@@ -483,7 +476,7 @@ export async function getSeoGeoCommandBoard({view = 'all', draftId, window = '30
         count(*) FILTER (WHERE document->>'platform'='facebook')::int AS "facebookCount",
         count(*) FILTER (WHERE document->>'language'='en')::int AS "enCount",
         count(*) FILTER (WHERE document->>'language'='zh')::int AS "zhCount" FROM studio_social_drafts`;
-    const outcomesPanel = await listPublishedGeoOutcomes(tx);
+    const outcomesPanel = await listPublishedGeoOutcomes(tx, scope);
     const common = {
       demand: {...profiles.totals, roleCount: new Set(profiles.groups.map(g => g.role).filter(r => r !== '未知')).size, batchCount: batches.n},
       questions: counts.summary, recommendations: {...rec, adoptionRate: decided ? rec.adoptedCount / decided : null},

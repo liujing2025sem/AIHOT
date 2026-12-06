@@ -18,16 +18,35 @@ const draftFields = z.object({
 export type SiteDraftFields = z.infer<typeof draftFields>;
 export type CandidateDocument = Omit<ReleaseCandidate, 'claims'> & { proposedClaims?: readonly string[] };
 
-export function articleGraph(title: string, description: string, url: string, faqs: StudioInterlockReview['faqs']) {
+export function reviewedArticleGraph(title: string, description: string, url: string, faqs: StudioInterlockReview['faqs']) {
   return {'@context':'https://schema.org', '@graph':[
     {'@type':'TechArticle', headline:title, description, url, inLanguage:'en'},
     {'@type':'FAQPage', mainEntity:faqs.map(({q, a}) => ({'@type':'Question', name:q, acceptedAnswer:{'@type':'Answer', text:a}}))},
   ]};
 }
 
+export type DraftDates = {datePublished:string; dateModified:string};
+// Unbound local examples use the checked-in draft revision date.
+const previewDates:DraftDates = {datePublished:'2026-12-05T00:00:00.000Z', dateModified:'2026-12-05T00:00:00.000Z'};
+
+export function articleGraph(title:string, description:string, url:string, faqs:StudioInterlockReview['faqs'], meta:DraftDates = previewDates) {
+  const canonical = new URL(url);
+  const [article, faq] = reviewedArticleGraph(title,description,url,faqs)['@graph'];
+  const segments = canonical.pathname.split('/').filter(Boolean);
+  const section = segments[0];
+  const crumbs = [{name:'Home', item:canonical.origin + '/'}];
+  if (segments.length > 1) crumbs.push({name:section.replace(/-/g,' ').replace(/\b\w/g,c => c.toUpperCase()), item:canonical.origin + '/' + section + '/'});
+  crumbs.push({name:title, item:url});
+  return {'@context':'https://schema.org', '@graph':[
+    {...article, publisher:{'@type':'Organization', name:'Chipshow', url:canonical.origin},
+      author:{'@type':'Organization', name:'Chipshow Engineering'}, ...meta},
+    faq, {'@type':'BreadcrumbList', itemListElement:crumbs.map((crumb,i) => ({'@type':'ListItem', position:i+1, ...crumb}))},
+  ]};
+}
+
 /** Identity for the registering producer and the reader. JSONB key order has no bearing on the hash. */
 export function studioReleaseDocument(draftId: string, draft: SiteDraftFields, review: StudioInterlockReview): CandidateDocument {
-  const graph = articleGraph(draft.title_en, draft.meta_description_en, review.canonicalUrl, review.faqs);
+  const graph = reviewedArticleGraph(draft.title_en, draft.meta_description_en, review.canonicalUrl, review.faqs);
   const doc = {artifactId:review.artifactId, site:review.site, titleEn:draft.title_en, metaDescriptionEn:draft.meta_description_en,
     markdown:draft.body_en, url:review.canonicalUrl, sourceUrl:draft.source.url, evidence:draft.evidence,
     sidecarJson:stableJson({json_ld:graph, draftId, review, figures:draft.figures?.map(({alt_en, caption_en}) => ({alt_en, caption_en})),
@@ -38,7 +57,7 @@ export function studioReleaseDocument(draftId: string, draft: SiteDraftFields, r
 }
 
 export async function readStudioInterlockDocument(tx: Tx, request: InterlockDraftRequest) {
-  const [row] = await tx<{ version:number; document:unknown; targetUrl:string|null }[]>`SELECT d.version,d.document,
+  const [row] = await tx<{ version:number; document:unknown; targetUrl:string|null; created:Date; modified:Date }[]>`SELECT d.version,d.document,d.created_at AS created,d.updated_at AS modified,
     coalesce(t.request#>>'{writing,target_url}',
       CASE WHEN t.request#>>'{editorial_plan,action}'='update_page' THEN nullif(t.request#>>'{editorial_plan,existing_url}','') END,
       CASE WHEN t.request#>>'{pitch,output_type}'='update' THEN nullif(t.request#>>'{pitch,existing_url}','') END) AS "targetUrl"
@@ -54,7 +73,8 @@ export async function readStudioInterlockDocument(tx: Tx, request: InterlockDraf
   if (studioDeliveryCapabilities().mode !== 'manual') failures.push('DELIVERY_MODE');
   if (request.draftVersion !== row.version || review.draftVersion !== row.version) failures.push('DRAFT_VERSION');
   if (row.targetUrl && row.targetUrl !== review.canonicalUrl) failures.push('DRAFT_SITE_URL');
-  return {draft, review, failures, request, doc:studioReleaseDocument(request.draftId, draft, review)} as const;
+  const dates = {datePublished:row.created.toISOString(), dateModified:row.modified.toISOString()};
+  return {draft, review, failures, request, dates, doc:studioReleaseDocument(request.draftId, draft, review)} as const;
 }
 export type StudioInterlockDocument = Extract<Awaited<ReturnType<typeof readStudioInterlockDocument>>, { doc: CandidateDocument }>;
 export type AdoptedFigure = { media:AdoptedMedia; jpg:Buffer; alt:string; caption:string };

@@ -1,3 +1,4 @@
+import { sha256 } from '@aihot/backend/lib/ids';
 import './setup.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -7,7 +8,7 @@ import { load } from 'cheerio';
 import Fastify from 'fastify';
 import { cmaxCatalog, planUhd4kWall, resolveCabinetPixelMatrix, evaluateCmaxWall, encodeStudioIntentV1,
   decodeStudioIntentV1, replayCmaxInquiry, type StudioIntentV1 } from '@aihot/contracts/studio-seo-geo';
-import { cmaxCatalogClaim, renderCmax4kPack } from '@aihot/backend/studio/cmax-4k-draft-pack';
+import { cmaxCatalogClaim, compileCmax4kPack, renderCmax4kPack } from '@aihot/backend/studio/cmax-4k-draft-pack';
 import { registerAdminStudioSeoGeo } from '../apps/api/src/routes/admin-studio-seo-geo.ts';
 import { config } from '@aihot/backend/config';
 import { closeDb, sql } from '@aihot/backend/db';
@@ -60,7 +61,9 @@ test('codec accepts only engineering fields and preserves evaluated market suppl
 });
 
 test('static guide, worksheet, executable browser codec and four concrete channel outputs',async () => {
-  const {files,manifest} = await renderCmax4kPack(2);
+  const {files,manifest,receipt} = await renderCmax4kPack(2);
+  assert.deepEqual(receipt, JSON.parse(files['receipt.json'].toString()));
+  assert.deepEqual(receipt.inventory['index.html'],{bytes:files['index.html'].length, sha256:sha256(files['index.html'])});
   const read = (name:string) => files[name].toString();
   const $ = load(read('index.html'));
   assert.ok(files['index.html'].length < 45_000);
@@ -172,6 +175,9 @@ test('PG17 binds Ticket 03 to a reviewed GLOBAL draft and validates local inquir
   const result = await post('pack',f.input);
   assert.equal(result.statusCode,200,result.body);
   assert.equal(result.json().pack.receipt.contentHash,f.pack.contentHash);
+  const download = await compileCmax4kPack(sql,f.input);
+  assert.ok(download.ok);
+  assert.deepEqual(result.json().pack.receipt,JSON.parse(download.pack.files['receipt.json'].toString()));
   assert.deepEqual([result.json().externalWrites,result.json().releaseWritten],[0,false]);
   assert.equal((await post('pack',{...f.input,draftVersion:1})).statusCode,422);
   assert.equal((await post('pack',{...f.input,sku:'unverified'})).statusCode,400);

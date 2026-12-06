@@ -6,14 +6,14 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { unzipSync } from 'fflate';
 import { site } from '@aihot/contracts/studio-interlock';
-import { zipLocalSiteDraftPack } from '@aihot/backend/studio/studio-manual-package';
+import { zipDraftFiles } from '@aihot/backend/studio/draft-pack-assembler';
 import { exampleDraft } from '../tests/ticket-02-fixture.ts';
 
 const {values} = parseArgs({options:{cdp:{type:'string'}, 'skip-browser-in-sandbox':{type:'boolean'}}});
 const root = path.resolve(import.meta.dirname, '../.data/Ticket-02-ThreeSite');
 for (const target of site.options) {
-  const {pack} = await exampleDraft(target);
-  const archive = zipLocalSiteDraftPack(pack);
+  const {pack,files} = await exampleDraft(target);
+  const archive = zipDraftFiles(files);
   const folder = path.join(root, target.toLowerCase());
   await mkdir(path.join(folder, 'figures'), {recursive:true});
   for (const [file, bytes] of Object.entries(unzipSync(archive))) await writeFile(path.join(folder, file), bytes);

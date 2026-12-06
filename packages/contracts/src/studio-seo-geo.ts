@@ -1,5 +1,6 @@
 import { chipshowSiteForHostname } from './chipshow-sites.ts';
 import { z } from 'zod';
+import { geoOutcomesFilter } from './studio-geo-revenue.ts';
 import type { GeoPersona } from './studio-geo-personas.ts';
 import type {
   CommercialConversionReadiness,
@@ -240,11 +241,11 @@ export type SearchBatch = { id: string; kind: SignalKind; row_count: number; cre
 type SearchPanel<T> = { totalRows: number; latestPeriod: string | null; rows: T[]; batches: SearchBatch[] };
 export type DraftAudit = Pick<SeoGeoDraftAuditInput, 'draftId'|'taskId'|'version'|'status'|'updatedAt'|'titleEn'|'titleZh'>
   & ReturnType<typeof evaluateSeoGeoReadiness>;
-export const seoGeoBoardOptions = z.object({
+export const seoGeoBoardOptions = geoOutcomesFilter.safeExtend({
   view: z.enum(['discover', 'preflight', 'ops', 'outcomes', 'all']).optional(),
   draftId: z.string().min(1).max(120).optional(),
   window: z.enum(['7d', '30d', 'all']).optional(),
-});
+}).strip();
 export type SeoGeoBoardOptions = z.infer<typeof seoGeoBoardOptions>;
 export type DraftOption = Pick<SeoGeoDraftAuditInput, 'draftId'|'titleEn'|'titleZh'|'version'|'status'>;
 export type PersonaJudgment = { draftId: string; personaId: string; rating: number; rationale: string; buyerReactionPreview: string; recordedAt: string };

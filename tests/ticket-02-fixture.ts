@@ -74,6 +74,6 @@ export async function exampleDraft(site:Site, hreflangPages?:LocalizedPage[], ov
     alt:figureSpec.alt_en, caption:figureSpec.caption_en}], [claim], wave12InterlockPreset);
   const verdict = evaluateRelease({...copy.candidate, claims:copy.claims, mediaAssets:[{...media,...binding}], topicBridge:topic}, wave12InterlockPreset);
   assert.deepEqual([...copy.failures,...verdict.failures], [], questionId+' '+JSON.stringify(verdict));
-  const pack = renderLocalSiteDraftPack(input, review, doc, artifactHash(copy.candidate), copy);
-  return {site, input, draft, review, topic, media, binding, jpg, claim, recordId, pack};
+  const {pack,files} = renderLocalSiteDraftPack(input, review, doc, artifactHash(copy.candidate), copy);
+  return {site, input, draft, review, topic, media, binding, jpg, claim, recordId, pack, files};
 }

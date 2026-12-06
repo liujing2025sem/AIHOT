@@ -4,7 +4,7 @@ import { after, test } from 'node:test';
 import Fastify from 'fastify';
 import { config } from '@aihot/backend/config';
 import { closeDb, sql } from '@aihot/backend/db';
-import { GEO_OUTCOMES_SETTINGS_KEY, GEO_INQUIRIES_SETTINGS_KEY, GEO_PAGE_CLICKS_SETTINGS_KEY, listPublishedGeoOutcomes } from '@aihot/backend/studio/studio-geo-outcomes';
+import { GEO_CITATIONS_SETTINGS_KEY, GEO_OUTCOMES_SETTINGS_KEY, GEO_INQUIRIES_SETTINGS_KEY, GEO_PAGE_CLICKS_SETTINGS_KEY, listPublishedGeoOutcomes } from '@aihot/backend/studio/studio-geo-outcomes';
 import { formatQualifiedInquiries, type GeoOutcomesPanel, type PublishedGeoOutcomeView } from '@aihot/contracts/studio-seo-geo';
 import { registerAdminStudioSeoGeo } from '../apps/api/src/routes/admin-studio-seo-geo.ts';
 import { registration, window, observation, citation, confirmation } from '../scripts/export-ticket09-outcomes-preview.ts';
@@ -69,6 +69,12 @@ test('PG17 reconciles page windows, citation evidence and sales coverage under c
   await ok('/gsc-clicks', {...observation, id:'model-clicks', canonicalUrl:modelUrl, clicks:5});
   assert.equal((await get(fixture)).summary.googleOrganicClicksTotal, 17);
   assert.equal((await get({...fixture, canonicalUrl:modelUrl})).summary.googleOrganicClicksTotal, 5);
+  const scope = {...fixture, site:registration.site, canonicalUrl:modelUrl};
+  const board = await app.inject('/api/admin/studio/seo-geo?' + new URLSearchParams({view:'outcomes', ...scope}));
+  assert.equal(board.statusCode,200,board.body);
+  assert.deepEqual(board.json().outcomesPanel,await get(scope));
+  const invalid = await app.inject('/api/admin/studio/seo-geo?view=outcomes&windowStart=2026-11-01');
+  assert.equal(invalid.statusCode,400);
   assert.equal((await app.inject({method:'DELETE',url:base+'/'+model.id,headers:{'x-csrf-token':'dev'}})).statusCode,200);
   await Promise.all([ok(citePath,citation,'cite-once'),ok(citePath,citation,'cite-once')]);
   await ok(citePath,citation);
@@ -185,4 +191,33 @@ test('PG17 reconciles page windows, citation evidence and sales coverage under c
   assert.equal(removed.statusCode,200);
   assert.deepEqual(await get(production),baseline);
   assert.equal(fetchSpy.mock.callCount(),0);
+});
+
+test('2,000 distinct pages reconcile in under 500 ms with in-memory settings', async t => {
+  const pages = Array.from({length:2000}, (_,i) => ({id:'p'+i, url:registration.publishedUrl+i}));
+  const settings = [
+    {key:GEO_OUTCOMES_SETTINGS_KEY, value:pages.map(({id,url}) => ({...registration,id,publishedUrl:url}))},
+    {key:GEO_PAGE_CLICKS_SETTINGS_KEY, value:pages.map(({id,url}) => ({...observation,id,canonicalUrl:url}))},
+    {key:GEO_CITATIONS_SETTINGS_KEY, value:pages.map(({id,url}) => ({...citation,id,outcomeId:id,citedUrl:url}))},
+    {key:GEO_INQUIRIES_SETTINGS_KEY, value:pages.map(({id}) => ({...confirmation,confirmationId:id,outcomeId:id,origin:registration.origin,keys:[]}))},
+  ];
+  // Warm the storage validators on a separate small snapshot before timing the full panel.
+  let rows = settings.map(row => ({key:row.key, value:row.value.slice(0,100)}));
+  const db = new Proxy(sql, {apply(_target,_this,[query]) {
+    if (!query.raw) return query; // Parameter list for WHERE id IN.
+    if (query[0].includes('FROM settings')) return rows;
+    assert.match(query[0],/FROM studio_drafts/);
+    return [];
+  }});
+  await listPublishedGeoOutcomes(db,{origin:registration.origin});
+  rows = settings;
+  const start = performance.now();
+  const panel = await listPublishedGeoOutcomes(db,{origin:registration.origin});
+  const elapsed = performance.now() - start;
+  t.diagnostic('2,000 pages in '+elapsed.toFixed(2)+' ms');
+  assert.equal(panel.outcomes.length,2000);
+  assert.equal(panel.summary.googleOrganicClicksTotal,24000);
+  assert.equal(panel.summary.citationSampleCount,2000);
+  assert.equal(panel.summary.qualifiedInquiriesTotal,2000);
+  assert.ok(elapsed < 500, '2,000 pages took '+elapsed.toFixed(2)+' ms');
 });

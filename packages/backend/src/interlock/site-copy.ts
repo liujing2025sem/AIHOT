@@ -5,7 +5,7 @@ import { artifactHash, type BoundClaim } from '../geo-gate/index.ts';
 import { hasMarketBasis, hygieneFailures } from '../geo-gate/hygiene.ts';
 import { publicBody, schemaFailures, visibleFaqs } from '../geo-gate/schema.ts';
 import type { GateConfig } from '../kb-ingest/policy.ts';
-import { articleGraph, type AdoptedFigure, type CandidateDocument } from '../studio/studio-interlock-document.ts';
+import { reviewedArticleGraph, type AdoptedFigure, type CandidateDocument } from '../studio/studio-interlock-document.ts';
 import type { StudioInterlockReview } from '@aihot/contracts/studio-interlock';
 import { stableJson } from '../lib/ids.ts';
 import { renderReviewedBody } from '../studio/studio-reviewed-html.ts';
@@ -27,7 +27,7 @@ export function projectSiteCopy(doc: CandidateDocument, review: StudioInterlockR
   }
   for (const text of review.proposedClaims) eligible(text);
   const body = publicBody(doc.markdown);
-  const rawGraph = articleGraph(doc.titleEn, doc.metaDescriptionEn, doc.url, review.faqs);
+  const rawGraph = reviewedArticleGraph(doc.titleEn, doc.metaDescriptionEn, doc.url, review.faqs);
   const failures = schemaFailures(rawGraph, body, doc.expectedFaqs);
   const [article, faqSection = ''] = body.split(faqHeading);
   const remainder = faqSection.match(/^## [\s\S]+/m)?.[0];
@@ -44,7 +44,7 @@ export function projectSiteCopy(doc: CandidateDocument, review: StudioInterlockR
   const validTitle = eligible(doc.titleEn), validDescription = eligible(doc.metaDescriptionEn);
   if (!validTitle || !validDescription) failures.push('PUBLIC_HEADLINE');
   const markdown = [safeMarkdown, '## Frequently Asked Questions', ...faqs.map(({q,a}, i) => '**'+(i+1)+'. '+q+'**\n\n'+a)].join('\n\n');
-  const graph = articleGraph(doc.titleEn, doc.metaDescriptionEn, doc.url, faqs);
+  const graph = reviewedArticleGraph(doc.titleEn, doc.metaDescriptionEn, doc.url, faqs);
   const publicClaims = claims.filter(c => eligible(c.text));
   const removedIds = new Set(claims.filter(c => !publicClaims.includes(c)).map(c => c.claim_id));
   const claimIds = review.claimIds.filter(id => !removedIds.has(id));

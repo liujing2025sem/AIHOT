@@ -8,7 +8,7 @@ import { site, localDraftPackResult, type LocalizedPage, type ThreeSiteRequests 
 import { closeDb, sql } from '@aihot/backend/db';
 import { hygieneFailures } from '@aihot/backend/geo-gate/hygiene';
 import { config } from '@aihot/backend/config';
-import { zipLocalSiteDraftPack } from '@aihot/backend/studio/studio-manual-package';
+import { zipDraftFiles } from '@aihot/backend/studio/draft-pack-assembler';
 import { syncTopicBridge322 } from '@aihot/backend/kb-ingest/topic-bridge';
 import { dryRunThreeSitePreflight } from '@aihot/backend/interlock/release';
 import { checkSiteRouting, validateReciprocalHreflang } from '@aihot/backend/interlock/three-site-routing';
@@ -69,6 +69,12 @@ test('three independent PG17 drafts, reviewed ZIPs, RFQs and routing failures', 
     assert.ok(words >= 45 && words <= 60);
     const [article, faq] = JSON.parse($('script').text())['@graph'];
     assert.equal(article['@type'],'TechArticle');
+    assert.deepEqual(article.publisher,{'@type':'Organization',name:'Chipshow',url:new URL(f.review.canonicalUrl).origin});
+    assert.equal(article.author.name,'Chipshow Engineering');
+    assert.equal(article.dateModified,'2026-12-05T00:00:00.000Z');
+    assert.equal(JSON.parse($('script').text())['@graph'][2]['@type'],'BreadcrumbList');
+    assert.equal($('meta[property="og:url"]').attr('content'),guideUrl(f.site));
+    assert.equal($('meta[name="twitter:title"]').attr('content'),$('h1').text());
     assert.equal(faq['@type'],'FAQPage');
     assert.deepEqual(faq.mainEntity,$('#faq h3').toArray().map(h => ({'@type':'Question',name:$(h).text(),
       acceptedAnswer:{'@type':'Answer',text:$(h).next().text()}})));
@@ -150,8 +156,8 @@ test('reciprocal approved equivalents are manifest-only and reject broken or pro
   const pages:LocalizedPage[] = [{...common,locale:'en',site:'GLOBAL',canonicalUrl:canonical},
     {...common,locale:'en-US',site:'US',canonicalUrl:translated}];
   assert.deepEqual(validateReciprocalHreflang(pages),[]);
-  const {pack} = await exampleDraft('GLOBAL',pages);
-  const files = unzipSync(zipLocalSiteDraftPack(pack));
+  const {files:entries} = await exampleDraft('GLOBAL',pages);
+  const files = unzipSync(zipDraftFiles(entries));
   assert.deepEqual(JSON.parse(strFromU8(files['hreflang-candidates.json'])),alternates);
   assert.doesNotMatch(strFromU8(files['index.html']),/hreflang|localized-front-service/i);
   const failures = (second:Partial<LocalizedPage>) => validateReciprocalHreflang([pages[0],{...pages[1],...second}]);

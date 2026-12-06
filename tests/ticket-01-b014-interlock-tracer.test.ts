@@ -204,7 +204,8 @@ test('B014 · isolated GSC signal to adopted GLOBAL draft, local RFQ and indepen
   assert.ok(built.ok);
   const {pack} = built;
   assert.deepEqual(built.downgradedClaims, preflight.downgradedClaims);
-  assert.deepEqual(pack.receipt, {siteKey:'GLOBAL',templateSlot:'wp_acf_article',projectJurisdiction:'GLOBAL',sourceQuestionId:'CS-GEO-041',ownerSite:'GLOBAL',...input,artifactId:doc.artifactId,
+  const {inventory, ...identity} = pack.receipt;
+  assert.deepEqual(identity, {siteKey:'GLOBAL',templateSlot:'wp_acf_article',projectJurisdiction:'GLOBAL',sourceQuestionId:'CS-GEO-041',ownerSite:'GLOBAL',...input,artifactId:doc.artifactId,
     contentHash,verdict:'PASS',releaseWritten:false,externalWrites:0,deliveryMode:'manual'});
   assert.equal(pack.workItemId, review.workItemId);
   assert.deepEqual(Object.values(pack.fourChannelManifest).map(c => c.status), ['READY_LOCAL_DRAFT',...Array(3).fill('PLANNED_TICKET_05')]);
@@ -245,6 +246,10 @@ test('B014 · isolated GSC signal to adopted GLOBAL draft, local RFQ and indepen
   assert.equal(load(receipt.body)(submit.hash).text(), 'Receiving card · Frame drawing available');
   const archive = await app.inject(geo+'local-draft-pack/draft.zip?'+queryString);
   const files = unzipSync(archive.rawPayload);
+  assert.deepEqual(JSON.parse(strFromU8(files['receipt.json'])),pack.receipt);
+  for (const [file, bytes] of Object.entries(files).filter(([name]) => name !== 'receipt.json')) {
+    assert.deepEqual(inventory[file],{bytes:bytes.length,sha256:sha256(Buffer.from(bytes))});
+  }
   assert.equal(sha256(Buffer.from(files['figures/'+sha256(jpg)+'.jpg'])), sha256(jpg));
   assert.deepEqual(JSON.parse(strFromU8(files['media-lineage.json'])), pack.adoptedMedia);
   assert.equal(strFromU8(files['project-rfq.html']), pack.rfqDraftHtml);

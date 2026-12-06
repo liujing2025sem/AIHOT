@@ -21,6 +21,7 @@ export async function registerInterlockFixture(f:Awaited<ReturnType<typeof examp
   await bindArtifactMedia(sql, binding);
   await selectStudioFigure(id,{version:1,figureIndex:0,artifactId:review.artifactId,assetId:media.asset_id,
     sourceSha256:media.source_sha256,derivativeSha256:media.derivative_sha256},'fixture');
+  await sql`UPDATE studio_drafts SET created_at='2026-12-05T00:00:00Z', updated_at='2026-12-05T00:00:00Z' WHERE id=${id}`;
   await sql`INSERT INTO kb_records(record_id,cfg_id,record_type,display_title,item_label,source_value,commercial_copy,record_status,
     use_permission,scope_text,source_family,requested_family,source_locator,source_doc_ref,source_snapshot_ref,source_url,
     content_hash,normalized_state,region_scope,publishable) VALUES(${recordId},'','ANSWER',${draft.title_en},'Project check',${claim.text},'',

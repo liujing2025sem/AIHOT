@@ -1,7 +1,10 @@
 import type postgres from 'postgres';
-import type { InterlockDraftRequest, LocalDraftPackResult, LocalSiteDraftPack, StudioInterlockReview } from '@aihot/contracts/studio-interlock';
+import type { InterlockDraftRequest, StudioInterlockReview } from '@aihot/contracts/studio-interlock';
 import type { projectSiteCopy } from '../interlock/site-copy.ts';
+import { stableJson } from '../lib/ids.ts';
 import { escapeUTF8 } from 'entities';
+import { draftDocument, finalizeReceipt } from './draft-pack-assembler.ts';
+import { articleGraph, type DraftDates } from './studio-interlock-document.ts';
 import { dryRunInterlockPreflight } from '../interlock/release.ts';
 
 const css = `*{box-sizing:border-box}html{overflow-x:clip}body{margin:0 auto;max-width:52rem;padding:clamp(1rem,4vw,3rem);overflow-wrap:anywhere;color:#173039;background:#fff;font:1rem/1.6 system-ui,sans-serif}
@@ -25,19 +28,20 @@ const inquiry = {
     basis:'Match the cabinet revision and batch identifiers to the approved sample and shipment documents.'},
 } as const;
 
-export async function compileLocalSiteDraftPack(db: postgres.Sql, input: InterlockDraftRequest): Promise<LocalDraftPackResult> {
+export async function compileLocalSiteDraftPack(db: postgres.Sql, input: InterlockDraftRequest, srcMode:FigureSrcMode = 'data-uri') {
   const {page, ...preflight} = await dryRunInterlockPreflight(db, input);
-  if (preflight.verdict.status !== 'PASS') return {...preflight, ok:false, errorCode:preflight.verdict.failures[0], pack:null};
+  if (preflight.verdict.status !== 'PASS') return {...preflight, ok:false, errorCode:preflight.verdict.failures[0], pack:null} as const;
   if (!page) throw Error('A passing Studio draft must have a reviewed page');
-  const pack = renderLocalSiteDraftPack(input, page.studio.review, page.studio.doc, page.contentHash, page);
-  return {...preflight, ok:true, pack};
+  const rendered = renderLocalSiteDraftPack(input, page.studio.review, page.studio.doc, page.contentHash, page, srcMode, page.studio.dates);
+  return {...preflight, ok:true, ...rendered} as const;
 }
 
-type PageCopy = Pick<ReturnType<typeof projectSiteCopy>,'articleHtml'|'faqs'|'figures'|'graph'|'routing'|'candidates'>;
+type FigureSrcMode = 'data-uri' | 'archive';
+type PageCopy = Pick<ReturnType<typeof projectSiteCopy>,'articleHtml'|'faqs'|'figures'|'routing'|'candidates'>;
 
 export function renderLocalSiteDraftPack(input:InterlockDraftRequest, review:StudioInterlockReview,
-  doc:{titleEn:string; metaDescriptionEn:string}, contentHash:string, page:PageCopy):LocalSiteDraftPack {
-  const {articleHtml, faqs, figures, graph} = page;
+  doc:{titleEn:string; metaDescriptionEn:string}, contentHash:string, page:PageCopy, srcMode:FigureSrcMode = 'data-uri', dates?:DraftDates) {
+  const {articleHtml, faqs, figures} = page;
   const {workItemId, questionId, site, canonicalUrl, artifactId} = review;
   const {draftId, draftVersion} = input;
   const {routing, candidates} = page;
@@ -50,29 +54,33 @@ export function renderLocalSiteDraftPack(input:InterlockDraftRequest, review:Stu
   const form = drawings.map(([drawing,label]) => `<details><summary>${label}</summary><form method="get" action="project-rfq.html">${hidden}
     <input type="hidden" name="drawing" value="${drawing}"><fieldset><legend>${local.legend}</legend>${components.map(([key,name]) =>
       `<button type="submit" name="component" value="${key}" formaction="project-rfq.html#${drawing}-${key}">${name}</button>`).join(' ')}</fieldset></form></details>`).join('');
-  const head = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex, nofollow"><style>${css}</style>`;
-  const figureHtml = figures.map(({media, jpg, alt, caption}) =>
-    `<figure id="figure-${media.slot}" data-asset-id="${escape(media.assetId)}" data-source-sha256="${media.sourceSha256}" data-jpg-sha256="${media.derivedJpgSha256}"><img src="data:image/jpeg;base64,${jpg.toString('base64')}" alt="${escape(alt)}"><figcaption>${escape(caption)}</figcaption>
+  const figurePath = (sha:string) => 'figures/' + sha + '.jpg';
+  const figureHtml = (mode:FigureSrcMode) => figures.map(({media, jpg, alt, caption}) =>
+    `<figure id="figure-${media.slot}" data-asset-id="${escape(media.assetId)}" data-source-sha256="${media.sourceSha256}" data-jpg-sha256="${media.derivedJpgSha256}"><img src="${mode === 'archive' ? figurePath(media.derivedJpgSha256) : 'data:image/jpeg;base64,'+jpg.toString('base64')}" alt="${escape(alt)}"><figcaption>${escape(caption)}</figcaption>
 <details><summary>Figure source and permitted use</summary><dl><dt>Asset</dt><dd>${escape(media.assetId)} · ${media.evidenceLevel}</dd><dt>Web license</dt><dd>${media.licenseScope}</dd>
 <dt>Source SHA-256</dt><dd>${media.sourceSha256}</dd><dt>Adopted JPG SHA-256</dt><dd>${media.derivedJpgSha256}</dd></dl></details></figure>`).join('\n');
   const faqHtml = faqs.map(({q,a}) => `<h3>${escape(q)}</h3><p>${escape(a)}</p>`).join('\n');
-  const schema = JSON.stringify(graph).replaceAll('<', '\\u003c');
+  const graph = articleGraph(doc.titleEn,doc.metaDescriptionEn,canonicalUrl,faqs,dates);
   const relatedLinks = review.relatedLinks ?? [];
   const related = relatedLinks.length ? '<nav aria-label="Related buyer guides"><h2>Related buyer guides</h2><ul>'+
     relatedLinks.map(l => '<li><a href="'+escape(l.url)+'">'+escape(l.label)+'</a></li>').join('')+'</ul></nav>' : '';
-  const html = `${head}<title>${escape(doc.titleEn)}</title><meta name="description" content="${escape(doc.metaDescriptionEn)}"><link rel="canonical" href="${escape(canonicalUrl)}"><script type="application/ld+json">${schema}</script></head>
-<body><main><article><h1>${escape(doc.titleEn)}</h1>${articleHtml}${figureHtml}<section id="faq"><h2>Frequently asked questions</h2>${faqHtml}</section></article>${related}
+  const html = (mode:FigureSrcMode) => draftDocument({title:doc.titleEn, description:doc.metaDescriptionEn, canonical:canonicalUrl, graph,
+    style:css, engineeringBasis:review.engineeringBasis ?? local.basis, body:`<main><article><h1>${escape(doc.titleEn)}</h1>${articleHtml}${figureHtml(mode)}<section id="faq"><h2>Frequently asked questions</h2>${faqHtml}</section></article>${related}
 <p><a href="#project-rfq">Request a ${local.title.toLowerCase()}</a></p><section id="project-rfq"><h2>${local.title}</h2>
-<p>${local.prompt}</p>${form}<a href="project-rfq.html?${escape(replay)}#project-rfq">Open project inquiry draft</a></section></main>
-<footer class="eng-spec-note">Engineering basis · ${escape(review.engineeringBasis ?? local.basis)}</footer></body></html>`;
-  const rfqDraftHtml = `${head}<title>${local.title} inquiry</title></head><body><main id="project-rfq"><h1>${local.title} inquiry</h1>
+<p>${local.prompt}</p>${form}<a href="project-rfq.html?${escape(replay)}#project-rfq">Open project inquiry draft</a></section></main>`});
+  const rfqDraftHtml = draftDocument({title:local.title+' inquiry', style:css, body:`<main id="project-rfq"><h1>${local.title} inquiry</h1>
 <p>${escape(doc.titleEn)}</p><p>Owner ${site} · Project jurisdiction ${routing.projectJurisdiction} · Question ${escape(questionId)} · Draft v${draftVersion} · Artifact ${escape(artifactId)}</p>
 ${drawings.flatMap(([drawing,label]) => components.map(([key,name]) => `<p class="receipt-option" id="${drawing}-${key}">${name} · ${label}</p>`)).join('')}
-<p>Keep this local URL to replay the project conditions.</p>${form}<a href="index.html?${escape(replay)}#project-rfq">Return to the guide</a></main></body></html>`;
+<p>Keep this local URL to replay the project conditions.</p>${form}<a href="index.html?${escape(replay)}#project-rfq">Return to the guide</a></main>`});
   const planned = {status:'PLANNED_TICKET_05', source:site === 'GLOBAL' && questionId === 'CS-GEO-041' ? 'B014 / A01' : questionId+' / '+artifactId, draftVersion, footage:'NEED_FOOTAGE', physicalSignOff:'PENDING'} as const;
-  const pack = {siteManifest:{...routing, canonicalUrl, questionId, relatedLinks}, hreflangCandidates:candidates, site, canonicalUrl, draftId, draftVersion, workItemId, artifactId, contentHash, questionId, adoptedMedia:figures.map(f => f.media), html, rfqDraftHtml,
+  const identity = {siteManifest:{...routing, canonicalUrl, questionId, relatedLinks}, hreflangCandidates:candidates, site, canonicalUrl, draftId, draftVersion, workItemId, artifactId, contentHash, questionId, adoptedMedia:figures.map(f => f.media), rfqDraftHtml,
     fourChannelManifest:{web:{status:'READY_LOCAL_DRAFT', file:'index.html', draftVersion},
-      studio_configurator:{...planned, owner:'Studio'}, linkedin_sales_pdf:{...planned, owner:'Sales editorial'}, video_16x9_9x16:{...planned, owner:'Video production'}},
-    receipt:{siteKey:site, templateSlot:routing.templateSlot, projectJurisdiction:routing.projectJurisdiction, sourceQuestionId:questionId, ownerSite:site, draftId, draftVersion, artifactId, contentHash, verdict:'PASS', releaseWritten:false, externalWrites:0, deliveryMode:'manual'}} as const;
-  return pack;
+      studio_configurator:{...planned, owner:'Studio'}, linkedin_sales_pdf:{...planned, owner:'Sales editorial'}, video_16x9_9x16:{...planned, owner:'Video production'}}} as const;
+  const archiveHtml = html('archive');
+  const files:Record<string,Buffer> = {'index.html':Buffer.from(archiveHtml), 'project-rfq.html':Buffer.from(rfqDraftHtml)};
+  for (const [name,value] of Object.entries({'media-lineage':identity.adoptedMedia, 'four-channel-manifest':identity.fourChannelManifest,
+    'site-manifest':identity.siteManifest, 'hreflang-candidates':candidates})) files[name+'.json'] = Buffer.from(stableJson(value));
+  for (const {media,jpg} of figures) files[figurePath(media.derivedJpgSha256)] = jpg;
+  const receipt = finalizeReceipt(files,{siteKey:site, templateSlot:routing.templateSlot, projectJurisdiction:routing.projectJurisdiction, sourceQuestionId:questionId, ownerSite:site, draftId, draftVersion, artifactId, contentHash, verdict:'PASS', releaseWritten:false, externalWrites:0, deliveryMode:'manual'} as const);
+  return {pack:{...identity, receipt, html:srcMode === 'archive' ? archiveHtml : html(srcMode)}, files};
 }

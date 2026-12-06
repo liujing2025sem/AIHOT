@@ -43,6 +43,12 @@ export async function loader({ request }: Route.LoaderArgs) {
   const query = new URLSearchParams({view, window});
   const draftId = params.get('draftId');
   if (view === 'preflight' && draftId) query.set('draftId', draftId);
+  if (view === 'outcomes') {
+    for (const key of ['origin','site','canonicalUrl','windowStart','windowEnd']) {
+      const value = params.get(key);
+      if (value) query.set(key,value);
+    }
+  }
   const board = await adminGet<ScopedSeoGeoBoard>(request, endpoint+'?'+query);
   const {demand, questions, recommendations, drafts, social} = board;
   const funnel = {demand, questions, recommendations, drafts, social};
@@ -59,13 +65,7 @@ export async function loader({ request }: Route.LoaderArgs) {
     } as const;
   }
   if (board.view === 'outcomes') {
-    const scope = new URLSearchParams();
-    for (const key of ['origin','site','canonicalUrl','windowStart','windowEnd']) {
-      const value = params.get(key);
-      if (value) scope.set(key,value);
-    }
-    const legacyTally = !board.outcomesPanel?.window && board.outcomesPanel?.summary.qualifiedInquiriesTotal != null;
-    const outcomesPanel = scope.size || legacyTally ? await adminGet<GeoOutcomesPanelData>(request, endpoint + '/outcomes?' + scope) : board.outcomesPanel;
+    const outcomesPanel = board.outcomesPanel;
     const selected = board.draftOptions?.find(d => d.draftId === draftId);
     const version = params.has('draftVersion') ? Number(params.get('draftVersion')) : selected?.version;
     const unpublished = selected && version && Number.isSafeInteger(version) && version > 0 && version <= selected.version

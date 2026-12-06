@@ -2,21 +2,21 @@ import type { FastifyInstance } from 'fastify';
 import path from 'node:path';
 import { z } from 'zod';
 import { geoOutcomesFilter, commercialKbQuery, interlockDraftRequest, threeSitePreflightRequest, seoGeoBoardOptions } from '@aihot/contracts/studio-seo-geo';
-import { recordGscPageClickObservation, recordQualifiedInquiryConfirmation } from '@aihot/backend/studio/studio-geo-outcomes';
+import { listPublishedGeoOutcomes, upsertPublishedGeoOutcome, recordAiCitationCheck, deletePublishedGeoOutcome, recordGscPageClickObservation, recordQualifiedInquiryConfirmation } from '@aihot/backend/studio/studio-geo-outcomes';
 import { sql } from '@aihot/backend/db';
 import { dryRunInterlockPreflight, dryRunThreeSitePreflight } from '@aihot/backend/interlock/release';
 import { compileLocalSiteDraftPack } from '@aihot/backend/studio/site-draft-pack';
 import { compileCmax4kPack } from '@aihot/backend/studio/cmax-4k-draft-pack';
 import { replayCmaxInquiry } from '@aihot/contracts/studio-4k-configurator';
-import { zipLocalSiteDraftPack } from '@aihot/backend/studio/studio-manual-package';
+import { zipDraftFiles } from '@aihot/backend/studio/draft-pack-assembler';
 import { createCommercialKbReader } from '@aihot/backend/studio/commercial-kb';
 import { verifyTenderNotice } from '@aihot/backend/sources/tender-probe';
 import { actorOf } from '@aihot/backend/admin/auth';
 import { changeProjectCard } from '@aihot/backend/studio/studio';
 import { REPO_ROOT } from '@aihot/backend/config';
 import {
-  createSignalRecommendationCard, getSeoGeoCommandBoard, listPublishedGeoOutcomes, promoteSearchSignalToQuestion,
-  recordStudioPersonaPreflight, removeStudioGeoOutcome, saveStudioAiCitationCheck, saveStudioGeoOutcome,
+  createSignalRecommendationCard, getSeoGeoCommandBoard, promoteSearchSignalToQuestion,
+  recordStudioPersonaPreflight,
   saveStudioGeoPersonas, seedChipshowSeoGeoBaseline, withdrawChipshowSeoGeoBaseline,
 } from '@aihot/backend/studio/studio-seo-geo';
 import { sendProblem } from '../http/respond.ts';
@@ -59,20 +59,22 @@ export function registerAdminStudioSeoGeo(app: FastifyInstance, readKnowledge = 
     dryRunThreeSitePreflight(sql, threeSitePreflightRequest.parse(body(req)).drafts)));
   app.post(base + '/local-draft-pack', adminHandler(async (req, reply) => {
     const result = await compileLocalSiteDraftPack(sql, interlockDraftRequest.parse(body(req)));
-    return reply.code(result.ok ? 200 : 422).send(result);
+    if (!result.ok) return reply.code(422).send(result);
+    const {files, ...response} = result;
+    return response;
   }));
   // Native links work without JS and recheck the current version before serving any bytes.
   app.get(base + '/local-draft-pack/:file', adminHandler(async (req, reply) => {
     const file = z.enum(['index.html', 'project-rfq.html', 'draft.zip']).parse(param(req, 'file'));
     const input = interlockDraftRequest.extend({draftVersion:z.coerce.number().int().positive()}).strip().parse(req.query);
-    const result = await compileLocalSiteDraftPack(sql, input);
+    const result = await compileLocalSiteDraftPack(sql, input, file === 'draft.zip' ? 'archive' : 'data-uri');
     if (!result.ok) return reply.code(422).send(result);
     if (file === 'draft.zip') return reply.header('Content-Disposition', 'attachment; filename="site-draft-v'+input.draftVersion+'.zip"')
-      .type('application/zip').send(zipLocalSiteDraftPack(result.pack));
+      .type('application/zip').send(zipDraftFiles(result.files));
     return reply.header('X-Robots-Tag', 'noindex, nofollow').type('text/html; charset=utf-8')
       .send(file === 'index.html' ? result.pack.html : result.pack.rfqDraftHtml);
   }));
-  app.post(base + '/outcomes', adminHandler(async (req, _reply, admin) => saveStudioGeoOutcome(body(req), actorOf(admin))));
+  app.post(base + '/outcomes', adminHandler(async (req, _reply, admin) => upsertPublishedGeoOutcome(sql, body(req), actorOf(admin))));
   app.post(base + '/outcomes/gsc-clicks', adminHandler(async (req, _reply, admin) =>
     recordGscPageClickObservation(sql,body(req),actorOf(admin))));
   app.post(base + '/outcomes/:id/inquiry-confirmation', adminHandler(async (req, reply, admin) => {
@@ -86,10 +88,10 @@ export function registerAdminStudioSeoGeo(app: FastifyInstance, readKnowledge = 
   }));
   app.post(base + '/outcomes/:id/citation', adminHandler(async (req, reply, admin) => {
     const idempotencyKey = z.string().trim().min(1).max(200).optional().parse(req.headers['idempotency-key']);
-    return orNotFound(req, reply, await saveStudioAiCitationCheck(param(req, 'id'), body(req), actorOf(admin), { idempotencyKey }));
+    return orNotFound(req, reply, await recordAiCitationCheck(sql, param(req, 'id'), body(req), actorOf(admin), { idempotencyKey }));
   }));
   app.delete(base + '/outcomes/:id', adminHandler(async (req, reply, admin) =>
-    orNotFound(req, reply, await removeStudioGeoOutcome(param(req, 'id'), actorOf(admin)))));
+    orNotFound(req, reply, await deletePublishedGeoOutcome(sql, param(req, 'id'), actorOf(admin)))));
   app.post(base + '/persona-preflight', adminHandler(async (req, _reply, admin) => recordStudioPersonaPreflight(body(req), actorOf(admin))));
   app.post(base + '/personas', adminHandler(async (req, _reply, admin) => saveStudioGeoPersonas(body(req), actorOf(admin))));
   app.post(base + '/seed-baseline', adminHandler(async (_req, _reply, admin) => seedChipshowSeoGeoBaseline(actorOf(admin))));

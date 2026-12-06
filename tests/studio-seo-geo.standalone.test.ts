@@ -280,6 +280,25 @@ test('receipt status preserves the strongest outstanding qualification across cu
   rows.push(attempt(3,null,{cost:'0.000000',costBasis:null})); assert.equal(status(),'unspecified_basis');
   rows.push(attempt(4,null,{currency:null})); assert.equal(status(),'unverified');
 });
+test('filtered outcomes load with one board GET', async t => {
+  const {createServer} = await import('vite');
+  const vite = await createServer({root:path.resolve('apps/web'), configFile:false, appType:'custom',
+    server:{middlewareMode:true, hmr:false}, optimizeDeps:{noDiscovery:true}, resolve:{preserveSymlinks:true, tsconfigPaths:true}});
+  t.after(() => vite.close());
+  const {loader} = await vite.ssrLoadModule('/app/routes/admin/studio-seo-geo.tsx');
+  const scope = {view:'outcomes', origin:'isolated_fixture', site:'eu', canonicalUrl:'https://chipshow.eu/guides/cabinet/',
+    windowStart:'2026-11-01', windowEnd:'2026-11-30'};
+  const calls:URL[] = [];
+  t.mock.method(globalThis,'fetch', (url:string) => {
+    calls.push(new URL(url));
+    return Response.json({view:'outcomes', outcomesPanel:{outcomes:[]}, draftOptions:[]});
+  });
+  await loader({request:new Request('http://localhost/admin/studio/seo-geo?' + new URLSearchParams(scope))});
+  assert.equal(calls.length,1);
+  assert.equal(calls[0].pathname,'/api/admin/studio/seo-geo');
+  assert.deepEqual(Object.fromEntries(calls[0].searchParams),{...scope,window:'30d'});
+});
+
 test('board UI respects HTTP, clipboard, radius, cost wording and active-filter boundaries', () => {
   const src = ['routes/admin/studio-seo-geo.tsx','features/admin/geo-persona-ssr-card.tsx']
     .map(file => readFileSync(new URL('../apps/web/app/'+file,import.meta.url),'utf8')).join('\n');
