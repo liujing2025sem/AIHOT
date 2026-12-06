@@ -164,7 +164,7 @@ test('PG17 compiles two independently reviewed work items without release or net
     await sql`UPDATE articles SET body_text=${outdoorCatalogClaim + ' Cabinet depth is 90 mm with 6,000–7,000 nit and 10,000–11,000 nit options for an 18 sqm site.'} WHERE id=${f.input.draftId}`;
     const task = await createStudioTask({article_ids:[f.input.draftId]}, 'Local outdoor review');
     const packet = (await exportStudioTask(task.id))!.request;
-    const bodyEn = f.draft.body_en.replace('\n\n## ', '\n\nAll specifications are stated in the source.\n\n## ');
+    const bodyEn = f.draft.body_en.replace('\n\n## ', `\n\nAll specifications are stated in the source. Bring an approved ${market} site photograph for mounting review.\n\n## `);
     const approvedVersion = f.input.draftVersion + 2;
     const approvedReview = {...f.review, draftVersion:approvedVersion, readability:{...f.review.readability!, bodyHash:sha256(bodyEn)}};
     const fullDoc = {...f.draft, body_en:bodyEn,
@@ -187,6 +187,12 @@ test('PG17 compiles two independently reviewed work items without release or net
     const manualFiles = unzipSync(manualZip.body);
     assert.ok(manualFiles['sales-card.pdf']?.length, market + ' ordinary download must dispatch outdoor pack with sales-card.pdf');
     assert.match(Buffer.from(manualFiles['project-rfq.html']).toString(), new RegExp(market + ' outdoor project inquiry'));
+    const exportedIndex = Buffer.from(manualFiles['index.html']).toString();
+    assert.ok(exportedIndex.includes(`Bring an approved ${market} site photograph for mounting review.`), market + ' must preserve approved editorial guidance');
+    assert.equal(load(exportedIndex)('#direct-answer').length, 1, market + ' must keep single unique #direct-answer');
+    const adoptedPath = `figures/${f.review.figures[0].derivedJpgSha256}.jpg`;
+    assert.deepEqual(Buffer.from(manualFiles[adoptedPath]), f.jpg, market + ' must include adopted figure bytes');
+    assert.ok(exportedIndex.includes(adoptedPath), market + ' index.html must reference adopted figure');
     assert.equal((await post('pack',{draftId:f.input.draftId,draftVersion:approved.version,market:market==='EU'?'US':'EU'})).statusCode,422);
     assert.equal((await post('pack',{draftId:f.input.draftId,draftVersion:1})).statusCode,422);
   }

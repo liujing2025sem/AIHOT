@@ -10,7 +10,7 @@ import { dryRunInterlockPreflight } from '../interlock/release.ts';
 import { assertDraftTargets, csmSovereigntyFailures } from '../interlock/three-site-routing.ts';
 import { hygieneFailures } from '../geo-gate/hygiene.ts';
 import { draftDocument, finalizeReceipt, zipDraftFiles } from './draft-pack-assembler.ts';
-import { articleGraph, attachmentMetadata, type DraftDates } from './studio-interlock-document.ts';
+import { articleGraph, attachmentMetadata, type AdoptedFigure, type DraftDates } from './studio-interlock-document.ts';
 import { dimensionsSvg, energySvg, rearSealing, salesPdf, tonalSamples } from './outdoor-cslim-artwork.ts';
 
 const [high, normal] = outdoorCatalog.cabinets;
@@ -54,8 +54,9 @@ for (const button of document.querySelectorAll('[data-save]')) {
 const json = (value:unknown) => JSON.stringify(value,null,2);
 type Binding = Pick<StudioInterlockReview,'workItemId'|'artifactId'|'canonicalUrl'|'csmManagedPaths'> & {draftId:string; contentHash:string};
 type Economics = Pick<Parameters<typeof evaluateOutdoorBrightnessOption>[0],'asOf'|'avgPowerW'|'tariffSample'>;
+type ReviewedOverlay = {articleHtml:string; figures:readonly AdoptedFigure[]};
 
-export async function renderOutdoorCslimPack(market:OutdoorMarket, draftVersion:number, binding?:Binding, dates?:DraftDates, highEconomics:Economics = {}) {
+export async function renderOutdoorCslimPack(market:OutdoorMarket, draftVersion:number, binding?:Binding, dates?:DraftDates, highEconomics:Economics = {}, reviewed?:ReviewedOverlay) {
   const host = CHIPSHOW_SITES[market].canonicalHost;
   const canonical = binding?.canonicalUrl ?? `https://${host}/guides/c-slim-outdoor-brightness/`;
   assertDraftTargets(market,canonical,[],binding?.csmManagedPaths);
@@ -86,11 +87,16 @@ export async function renderOutdoorCslimPack(market:OutdoorMarket, draftVersion:
   const toggle = `<fieldset><legend>Choose a cabinet for your inquiry</legend>${options.map((o,i) =>
     `<input type="radio" name="brightness" id="${o.intent.lamp}" data-summary="${o.name} selected." ${i===0?'checked':''}><label for="${o.intent.lamp}">${o.name}</label> `).join('')}
     <output aria-live="polite" id="selection"></output>${options.map(o => `<div class="choice ${o.intent.lamp==='std'?'normal':'bright'}"><p>${o.label}. ${o.result.psuReviewReason ?? 'Record the daytime viewing conditions for this option.'}</p><a href="project-rfq.html#${o.intent.lamp}">Prepare ${market} project inquiry</a></div>`).join('')}</fieldset>`;
+  const reviewedFigures = (reviewed?.figures ?? []).map(f => ({file:`figures/${f.media.derivedJpgSha256}.jpg`, alt:f.alt, caption:f.caption, jpg:f.jpg, evidenceLevel:f.media.evidenceLevel}));
+  const reviewedNotesHtml = reviewed
+    ? `<section id="approved-project-notes"><h2>Project review guidance</h2>${reviewed.articleHtml.replace(/\s+id="direct-answer"/g, '')}${reviewedFigures.map(f =>
+      `<figure${f.evidenceLevel === 'schematic' ? ' data-evidence-kind="schematic"' : ''}><img src="${escape(f.file)}" alt="${escape(f.alt)}"><figcaption>${escape(f.caption)}</figcaption></figure>`).join('')}</section>`
+    : '';
   const index = draftDocument({title,description:lead,canonical,graph:articleGraph(title,lead,canonical,faqs,dates),style,engineeringBasis:basis,scriptSrc:'brightness.js',
     body:header+`<main><h1>${title}</h1><p id="direct-answer">${lead}</p><h2>Compare cabinet options</h2>${table}${toggle}
     <h2>Inspect the rear seal</h2><figure data-evidence-kind="schematic"><img src="rear-sealing-r4.svg" width="540" height="224" alt="Rear cover separated from its seal and cabinet cavity"><figcaption>Rear sealing schematic. Request spray-test footage for the selected cabinet revision.</figcaption></figure>
     <h2>Cabinet dimensions</h2><img src="geometry-r5.svg" width="520" height="190" alt="960 by 960 millimetre face and 90 millimetre depth">
-    <h2>High-bright annual electricity cost</h2><p id="annual-cost">${costLine}</p><section id="faq"><h2>Project questions</h2>${faqs.map(f=>'<h3>'+f.q+'</h3><p>'+f.a+'</p>').join('')}</section></main>`});
+    <h2>High-bright annual electricity cost</h2><p id="annual-cost">${costLine}</p>${reviewedNotesHtml}<section id="faq"><h2>Project questions</h2>${faqs.map(f=>'<h3>'+f.q+'</h3><p>'+f.a+'</p>').join('')}</section></main>`});
   const rfq = html(market+' outdoor project inquiry','Prepare a project request for the selected cabinet.',
     '<nav aria-label="Cabinet option">'+options.map(o=>`<a href="#${o.intent.lamp}">${o.name}</a>`).join(' · ')+'</nav>'+
     options.map(o=>`<section id="${o.intent.lamp}" class="rfq-option"><h2>${o.name} · ${o.label}</h2><pre style="white-space:pre-wrap;overflow-wrap:anywhere">${escape(worksheet(o))}</pre>
@@ -116,19 +122,20 @@ export async function renderOutdoorCslimPack(market:OutdoorMarket, draftVersion:
   for (const o of options) files[o.intent.lamp+'-worksheet.txt']=Buffer.from(worksheet(o)+'\nSite voltage and phases:\nOperating hours:\nTariff and bill date:\nViewing direction:\n');
   files['sales-card.pdf']=salesPdf(market+' outdoor cabinet evaluation',sections);
   files['tco-chart-r2@2x.png']=await sharp(files['tco-chart-r2.svg'],{density:144}).png().toBuffer();
+  for (const figure of reviewedFigures) files[figure.file]=figure.jpg;
   const targets = Object.keys(files);
   assertDraftTargets(market,canonical,targets,binding?.csmManagedPaths);
   const pathFailures = csmSovereigntyFailures([],canonical,binding?.csmManagedPaths,false,targets);
   if (pathFailures.length) throw Error(pathFailures[0]);
   for (const [name,bytes] of Object.entries(files)) {
-    if (name.endsWith('.png')) continue;
+    if (/\.(?:png|jpe?g|webp)$/i.test(name)) continue;
     const failures = hygieneFailures(bytes.toString(),market);
     if (failures.length) throw Error(name+' '+failures.join(', '));
   }
   const artifact = (id:keyof typeof outdoorArtifacts, file:string) => ({id,file,dependsOn:[outdoorArtifacts[id]],
     version:outdoorArtifacts[id]==='geometry' ? bright.result.tco.geometryHash : bright.result.tco.tcoTariffHash});
   const manifest = {
-    web:{...facts,files:['index.html','llms-entry.txt','geometry-r5.svg','rear-sealing-r4.svg','tco-chart-r2.svg','tco-chart-r2@2x.png'],
+    web:{...facts,files:['index.html','llms-entry.txt','geometry-r5.svg','rear-sealing-r4.svg','tco-chart-r2.svg','tco-chart-r2@2x.png',...reviewedFigures.map(f=>f.file)],
       artifacts:[artifact('geometry_r5','geometry-r5.svg'),artifact('rear_sealing_r4','rear-sealing-r4.svg'),artifact('body_tco_numbers','index.html#annual-cost'),
         artifact('tco_chart_r2','tco-chart-r2.svg'),artifact('tco_chart_r2','tco-chart-r2@2x.png')],tonalSamples,liveSprayTest:'NEED_SPRAY_FOOTAGE'},
     studio_configurator:{...facts,files:['project-rfq.html','brightness.js',...options.map(o=>o.intent.lamp+'-worksheet.txt')],dependsOn:['geometry']},
@@ -153,7 +160,9 @@ export async function compileOutdoorCslimPack(db:postgres.Sql,input:InterlockDra
     || !review.structuredEvidenceRefs.some(r=>r.claim===outdoorCatalogClaim && r.identity==='SPEC_CATALOG_BOUND' && r.verificationStatus==='verified_primary'))
     return {ok:false,errorCode:'UNVERIFIED_SKU_CLAIM',...local} as const;
   const pack = await renderOutdoorCslimPack(market,input.draftVersion,{draftId:input.draftId,artifactId:review.artifactId,workItemId:review.workItemId,
-    canonicalUrl:review.canonicalUrl,contentHash:page.contentHash,csmManagedPaths:review.csmManagedPaths},page.studio.dates);
+    canonicalUrl:review.canonicalUrl,contentHash:page.contentHash,csmManagedPaths:review.csmManagedPaths},page.studio.dates,{},{
+    articleHtml:page.articleHtml, figures:page.figures,
+  });
   return {ok:true,pack,...local} as const;
 }
 
