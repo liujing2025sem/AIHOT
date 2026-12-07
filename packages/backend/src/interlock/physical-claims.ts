@@ -14,7 +14,7 @@ const serviceSpace = /\b(?:clearance|gap|travel|stroke|depth|opening|extraction|
 // Fail-closed boundary: any unsigned physical maintenance/replacement claim or electrical-energy field-work claim
 // is held unless the ENTIRE sentence (^...$, zero wildcards, finite closed vocabulary) matches an unconditional
 // mains-isolation, live-work-prohibition, or pre-service drawing-check rule.
-const benignServiceNoun = /\b(?:front\s+service\s+access|service\s+(?:access|path|opening|instructions?|drawing|schematic|photograph|guide)|project\s+service)\b/gi;
+const benignServiceNoun = /\b(?:front\s+service\s+access|axial\s+front-service\s+module|service\s+(?:access|path|opening|instructions?|drawing|schematic|photograph|guide)|project\s+service)\b/gi;
 const benignElectricalNoun = /\b(?:power\s+suppl(?:y|ies)|power(?:\s+and\s+data)?\s+cables?|power\s+rating|power\s+review|power\s+draw|supply\s+drawing|project\s+service)\b/gi;
 const mainsTarget = '(?:the\\s+)?(?:mains(?:\\s+power)?|electrical\\s+supply|ac\\s+power|power)';
 const hardwareUnit = '(?:the\\s+)?(?:cabinet|display|screen|wall|unit)';

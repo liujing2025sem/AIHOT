@@ -60,6 +60,9 @@ export async function renderOutdoorCslimPack(market:OutdoorMarket, draftVersion:
     {q:'How is annual electricity cost calculated?', a:'Multiply average cabinet power in kilowatts by operating hours per year and the local energy rate. Use a dated bill for the project site.'},
     {q:'Which records confirm availability and approvals?', a:'Request a dated C-Slim local warehouse inventory record for the exact cabinet revision. Ask for the matching conformity documents when preparing the project submittal.'}];
   const header = masthead(market+' outdoor displays');
+  const assembly = await visualPlate('t04-cslim-exploded-cad.jpg','cslim-exploded-cad.jpg','CAD',
+    'Exploded louver modules, frame, perimeter gasket, power bay and rear door with four detail views',
+    'Exploded weatherproof CAD schematic · Louver face, perimeter frame, compression gasket, sealed power bay and latched rear door. Request spray-test footage for the selected cabinet revision.');
   const rear = await visualPlate('t04_r4_cslim_960x960_blender_rear.png','cslim-960x960-rear.png','R4',
     'Rear casting with reinforcing ribs and central power box','Blender rendering · C-Slim 960×960 mm rear casting.');
   const html = (name:string, description:string, body:string) => draftDocument({...attachmentMetadata(name,description,canonical,title,dates),
@@ -86,8 +89,9 @@ export async function renderOutdoorCslimPack(market:OutdoorMarket, draftVersion:
       `<figure${f.evidenceLevel === 'schematic' ? ' data-evidence-kind="schematic"' : ''}><img src="${escape(f.file)}" alt="${escape(f.alt)}"><figcaption>${escape(f.caption)}</figcaption></figure>`).join('')}</section>`
     : '';
   const index = draftDocument({title,description:lead,canonical,graph:articleGraph(title,lead,canonical,faqs,dates),style,engineeringBasis:basis,scriptSrc:'brightness.js',
-    body:header+`<main><h1>${title}</h1><p id="direct-answer">${lead}</p><h2>Compare cabinet options</h2>${table}${toggle}
-    <h2>Inspect the rear seal</h2><figure data-evidence-kind="schematic"><img src="rear-sealing-r4.svg" width="540" height="260" alt="Rear cover separated from its seal and cabinet cavity"><figcaption>Rear sealing schematic · 1 Face modules &nbsp; 2 Continuous perimeter seal &nbsp; 3 Removable service door.</figcaption><details><summary>Drawing basis</summary>R3 · Exploded view of the rear joint. Request spray-test footage for the selected cabinet revision.</details></figure>
+    body:header+`<main><h1>${title}</h1><p id="direct-answer">${lead}</p><h2>Inspect the rear seal</h2>${assembly.html}
+    <figure data-evidence-kind="schematic"><img src="rear-sealing-r4.svg" width="540" height="260" alt="Rear cover separated from its seal and cabinet cavity"><figcaption>Rear sealing schematic · 1 Face modules &nbsp; 2 Continuous perimeter seal &nbsp; 3 Removable service door.</figcaption><details><summary>Drawing basis</summary>R3 · Exploded view of the rear joint. Request spray-test footage for the selected cabinet revision.</details></figure>
+    <h2>Compare cabinet options</h2>${table}${toggle}
     <h2>Cabinet dimensions</h2><div class="hardware">${rear.html}<figure><img src="geometry-r5.svg" width="520" height="190" alt="960 by 960 millimetre face and 90 millimetre depth"><figcaption>Front and side elevations · dimensions in millimetres.</figcaption></figure></div>
     <h2>High-bright annual electricity cost</h2><p id="annual-cost">${costLine}</p><figure><img src="tco-chart-r2.svg" alt="Daily energy at four operating schedules for one kilowatt of load"><figcaption>Energy scales with operating hours at constant average load.</figcaption></figure>${reviewedNotesHtml}<section id="faq"><h2>Project questions</h2>${faqs.map(f=>'<h3>'+f.q+'</h3><p>'+f.a+'</p>').join('')}</section></main>`});
   const rfq = html(market+' outdoor project inquiry','Prepare a project request for the selected cabinet.',
@@ -102,7 +106,7 @@ export async function renderOutdoorCslimPack(market:OutdoorMarket, draftVersion:
     {heading:'Annual electricity estimate',lines:[costLine,'Use measured average cabinet power and a dated local energy tariff.']},
     {heading:'Project basis',lines:[volts.join(' / ')+' V at '+hz+' Hz. '+standards.join(' / ')+'.',currency+' per kWh. Catalog '+catalogVersion+' / draft '+draftVersion]}];
   const facts = {siteKey:market,questionId,catalogVersion,draftVersion,options:options.map(o=>o.intent)};
-  const files:Record<string,Buffer> = {[rear.path]:rear.bytes};
+  const files:Record<string,Buffer> = {[assembly.path]:assembly.bytes,[rear.path]:rear.bytes};
   const outputs = {'index.html':index,'project-rfq.html':rfq,'brightness.js':script,'rear-sealing-r4.svg':rearSealing,
     'geometry-r5.svg':dimensionsSvg(high.wMm,high.hMm,high.dMm),'tco-chart-r2.svg':energySvg(costLine),
     'llms-entry.txt':title+'\n'+canonical+'\n'+lead+'\n'+basis,
@@ -128,7 +132,7 @@ export async function renderOutdoorCslimPack(market:OutdoorMarket, draftVersion:
   const artifact = (id:keyof typeof outdoorArtifacts, file:string) => ({id,file,dependsOn:[outdoorArtifacts[id]],
     version:outdoorArtifacts[id]==='geometry' ? bright.result.tco.geometryHash : bright.result.tco.tcoTariffHash});
   const manifest = {
-    web:{...facts,files:['index.html','llms-entry.txt',rear.path,'geometry-r5.svg','rear-sealing-r4.svg','tco-chart-r2.svg','tco-chart-r2@2x.png',...reviewedFigures.map(f=>f.file)],
+    web:{...facts,files:['index.html','llms-entry.txt',assembly.path,rear.path,'geometry-r5.svg','rear-sealing-r4.svg','tco-chart-r2.svg','tco-chart-r2@2x.png',...reviewedFigures.map(f=>f.file)],
       artifacts:[artifact('geometry_r5','geometry-r5.svg'),artifact('rear_sealing_r4','rear-sealing-r4.svg'),artifact('body_tco_numbers','index.html#annual-cost'),
         artifact('tco_chart_r2','tco-chart-r2.svg'),artifact('tco_chart_r2','tco-chart-r2@2x.png')],tonalSamples,liveSprayTest:'NEED_SPRAY_FOOTAGE'},
     studio_configurator:{...facts,files:['project-rfq.html','brightness.js',...options.map(o=>o.intent.lamp+'-worksheet.txt')],dependsOn:['geometry']},

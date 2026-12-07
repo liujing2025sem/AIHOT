@@ -53,8 +53,9 @@ export async function renderCmax4kPack(draftVersion:number, binding?:Binding, da
   const canonical = binding?.canonicalUrl ?? previewUrl;
   assertDraftTargets('GLOBAL', canonical, []);
   const graph = articleGraph(title,lead,canonical,faqs,dates);
-  const room = await visualPlate('t03_r1_cmax_4k_executive_room_16x9.jpg','assets/cmax-4k-executive-room.jpg','R1',
-    'Inset display on a stone wall facing the meeting table',`Illustrative architectural scene · ${grid} C-MAX-A P1.25 fine-pitch array (${physical})`);
+  const assembly = await visualPlate('t03-cmax-4k-exploded-cad.jpg','assets/cmax-4k-exploded-cad.jpg','CAD',
+    'Modular wall elevation behind an exploded cabinet and its four front modules',
+    'Exploded CAD schematic · 8×6 modular array proportion grid and 640×480 mm three-stage COB cabinet assembly');
   const cabinet = await visualPlate('t03_r4_cmax_640x480_blender_front_exploded.png','assets/cmax-640x480-cabinet.png','R4',
     'Front module lifted away from the cabinet','Blender rendering · 640×480 mm die-cast cabinet with front-removable module.');
   const diagram = cmaxElevation(wall);
@@ -76,7 +77,7 @@ export async function renderCmax4kPack(draftVersion:number, binding?:Binding, da
   <button id="copy" disabled>Copy Engineering Config Link</button><a id="send" class="action" hidden>Send Config to Project Inquiry</a></fieldset>
   <p id="notice" role="status"></p><p id="copy-status" role="status"></p>`;
   const scriptSrc = 'assets/stage-loader.js';
-  const index = html(title,`<p id="direct-answer">${lead}</p>${room.html}<h2>Fit the UHD picture to the cabinet grid</h2>${diagram}<h2>Cabinet and wall dimensions</h2><div class="hardware">${cabinet.html}${table}</div><h2>Configure the wall</h2>
+  const index = html(title,`<p id="direct-answer">${lead}</p>${assembly.html}<h2>Fit the UHD picture to the cabinet grid</h2>${diagram}<h2>Cabinet and wall dimensions</h2><div class="hardware">${cabinet.html}${table}</div><h2>Configure the wall</h2>
   <button hidden data-stage-trigger="lazy-3d" aria-controls="stage" aria-expanded="false">Launch 3D Wall Stage (On Demand)</button>
   <div id="stage" hidden><p id="stage-note" role="status">Opening cabinet geometry…</p></div>${controls(false)}
   <a class="action" href="project-rfq.html">Start a project inquiry</a><section id="faq"><h2>Project questions</h2>
@@ -89,7 +90,7 @@ export async function renderCmax4kPack(draftVersion:number, binding?:Binding, da
   }));
   // Downloads own their bytes so one caller cannot modify subsequent archives.
   const files:Record<string,Buffer> = Object.fromEntries(Object.entries(assets).map(([name,bytes]) => [name,Buffer.from(bytes)]));
-  files[room.path]=room.bytes;
+  files[assembly.path]=assembly.bytes;
   files[cabinet.path]=cabinet.bytes;
   const channels = {
     web:['index.html','project-rfq.html','project-worksheet.txt',...Object.keys(files)],

@@ -14,7 +14,7 @@ export const examples = {
     description:'Check cabinet access against the steel frame, trace the service path on the installation drawing and identify the component that needs a clearance review.',
     lead:'Check the service path for the power supply and receiving card against the cabinet drawing and the installed steel frame. Mark the opening, support rails and cable routes on the same drawing. Request a CAD layout for the installation under review so the project team can compare available access with the cabinet service instructions.',
     question:'Which drawing should the installer bring?', answer:'Mark the cabinet opening and frame members on the same drawing.',
-    figure:'Illustrative studio demonstration — verify exact frame layout against project CAD', labels:['Frame','Opening','Rail'], basis:'Use the cabinet revision and frame drawing approved for the installation.'},
+    figure:'Exploded CAD schematic · Steel sub-frame, die-cast chassis opening, rail-mounted PSU/receiver assembly and axial front-service module. Verify exact member positions against project CAD.', labels:['Frame','Opening','Rail'], basis:'Use the cabinet revision and frame drawing approved for the installation.'},
   US:{questionId:'CS-GEO-064', slug:'power-data-cable-labels', title:'How to Label Power and Data Cables on an LED Wall',
     description:'Trace each cable between cabinet positions, label both ends and match the cable schedule to the layout before the crew closes the back of the display.',
     lead:'Give each power and data cable a label that identifies its function, origin and destination. Repeat the identifier at both ends and on the cable schedule. Walk the installation with the crew according to the latest cabinet layout, then record any changes before the connectors disappear behind the finished wall.',
@@ -55,9 +55,9 @@ export async function exampleDraft(site:Site, hreflangPages?:LocalizedPage[], ov
   const input = {draftId:'draft-'+questionId, draftVersion:2};
   const recordId = 'record-'+questionId, claimId = 'claim-'+questionId;
   const original = site === 'GLOBAL'
-    ? await readFile(new URL('../packages/backend/src/studio/visual-assets/t01_r1_steel_frame_front_service_16x9.jpg',import.meta.url))
+    ? await readFile(new URL('../packages/backend/src/studio/visual-assets/t01-steel-frame-exploded-cad.jpg',import.meta.url))
     : Buffer.from(regionalDiagram(site));
-  const [jpg,webp] = await Promise.all([sharp(original).jpeg().toBuffer(), sharp(original).webp().toBuffer()]);
+  const [jpg,webp] = await Promise.all([site === 'GLOBAL' ? original : sharp(original).jpeg().toBuffer(), sharp(original).webp().toBuffer()]);
   const mediaUrl = 'https://'+siteRouting[site].canonicalHost+'/media/figures/'+spec.slug;
   const figure = {slot:0, assetId:'figure-'+questionId, sourceSha256:sha256(original), derivedJpgSha256:sha256(jpg),
     webpPath:mediaUrl+'.webp', webpSha256:sha256(webp), evidenceLevel:'schematic', licenseScope:'GLOBAL_WEB'} as const;
@@ -73,7 +73,7 @@ export async function exampleDraft(site:Site, hreflangPages?:LocalizedPage[], ov
     llms:{GLOBAL:'Cabinet access guide',US:'Cable label guide',EU:'Cabinet traceability guide'},
     structuredEvidenceRefs:[{id:recordId, claim:spec.answer, quote:spec.answer, sourceUrl:url, identity:'SPEC_CATALOG_BOUND',
       verificationStatus:'verified_primary', reuseMode:'link_and_summary'}]};
-  const figureSpec = {template:'signal-flow', params:{}, alt_en:spec.figure, caption_en:spec.figure+'.'};
+  const figureSpec = {template:'signal-flow', params:{}, alt_en:spec.figure, caption_en:site === 'GLOBAL' ? spec.figure : spec.figure+'.'};
   const draft = {source:{url}, title_en:spec.title, meta_description_en:spec.description, body_en:body,
     figures:[figureSpec], evidence:[{claim:spec.answer, quote:spec.answer}], interlock:review};
   const doc = studioReleaseDocument(input.draftId, draft, review);

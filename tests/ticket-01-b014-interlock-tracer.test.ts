@@ -250,7 +250,7 @@ test('B014 · isolated GSC signal to adopted GLOBAL draft, local RFQ and indepen
   assert.deepEqual(await readFile(jpgPath), jpg);
 
   // Frozen B014 signing fixture. This exercises Studio's binding and revocation before authoring UI exists.
-  const expectedDigest = 'f9616426354ceb46fd2c0c8d391f743f82d4ca7e43591b58c9c834f9d33fb375';
+  const expectedDigest = 'ce20b53bc998dbf10b2cc5b0228880bf7d2eb48821fa810eb1fd6ce19f4a55fd';
   const signedFigures = draft.figures.map(f => ({alt:f.alt_en, caption:f.caption_en}));
   assert.equal(signedDocumentHash(doc, review, signedFigures), expectedDigest);
   await sql`UPDATE kb_records SET use_permission='SIGNED_PHYSICAL_SCOPE',source_value=${proposed[3]},source_snapshot_ref=${expectedDigest}
@@ -278,6 +278,7 @@ test('only an exact site-compatible signed physical statement can survive the do
   assert.equal(downgradeUnverifiedPhysicalClaims([text], [{...claim,records:[{...record,region_scope:'EU'}]}], 'GLOBAL', wave12InterlockPreset).length, 1);
   assert.equal(downgradeUnverifiedPhysicalClaims([text], [{...claim,records:[{...record,signed_physical_text:null}]}], 'GLOBAL', wave12InterlockPreset).length, 1);
   const extraEnergized = [
+    'Replace the axial front-service module while the wall stays on.',
     'Can be serviced with power on in rear-restricted steel frames.',
     'Allows energized module swap.',
     'Perform maintenance under power.',

@@ -100,12 +100,16 @@ test('each market owns its copy, figures, CTA and local inquiry with JS disabled
     const zip = unzipSync(archive);
     for (const [name,data] of Object.entries(files)) {
       assert.deepEqual(Buffer.from(zip[name]),data);
-      if (/\.png$/.test(name)) continue;
+      if (/\.(?:png|jpg)$/.test(name)) continue;
       assert.doesNotMatch(data.toString(),market==='EU' ? /UL\s*48|NFPA\s*70|120\s*V|60\s*Hz/i : /\bCE\b|EN\s*55032|IEC\s*60364|230\s*V|50\s*Hz/i);
       assert.doesNotMatch(data.toString(),/EN\s*12966|110\s*V|144\s*[×x]\s*144|in stock|csm-sitemap/i);
     }
     assert.doesNotMatch(files['index.html'].toString(),amount);
     const $ = load(files['index.html'].toString()), rfq = load(files['project-rfq.html'].toString());
+    const hero = $('figure').first();
+    assert.equal(hero.attr('data-evidence-kind'),'schematic');
+    assert.ok(manifest.web.files.includes(hero.find('img').attr('src')!));
+    assert.match(hero.find('figcaption').text(),/Request spray-test footage/);
     const words = $('#direct-answer').text().trim().split(/\s+/).length;
     assert.ok(words>=45 && words<=60,String(words));
     assert.equal($('link[rel=canonical]').attr('href'),receipt.canonicalUrl);

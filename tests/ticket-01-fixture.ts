@@ -23,9 +23,10 @@ const body = [...sections, proposed[3], ...unsignedService, '## Frequently Asked
   '**2. '+privateFaq.q+'**\n\n'+privateFaq.a].join('\n\n');
 
 export async function b014Fixture() {
-  const original = await readFile(new URL('../packages/backend/src/studio/visual-assets/t01_r1_steel_frame_front_service_16x9.jpg',import.meta.url));
-  const [jpg, webp] = await Promise.all([sharp(original).jpeg().toBuffer(), sharp(original).webp().toBuffer()]);
-  const figure = {slot:0, assetId:'B014-illustrative-studio', sourceSha256:sha256(original), derivedJpgSha256:sha256(jpg),
+  const original = await readFile(new URL('../packages/backend/src/studio/visual-assets/t01-steel-frame-exploded-cad.jpg',import.meta.url));
+  const jpg = original;
+  const webp = await sharp(original).webp().toBuffer();
+  const figure = {slot:0, assetId:'B014-exploded-cad', sourceSha256:sha256(original), derivedJpgSha256:sha256(jpg),
     webpPath:'https://www.chipshow.com/media/figures/b014-service.webp', webpSha256:sha256(webp),
     evidenceLevel:'schematic', licenseScope:'GLOBAL_WEB'} as const;
   const review: StudioInterlockReview = {workItemId:'B014-work', artifactId:'B014-artifact', draftVersion:2, questionId:'CS-GEO-041',
@@ -37,7 +38,7 @@ export async function b014Fixture() {
   const draft = {source:{url}, title_en:title, title_zh:'钢架前维护检查', body_en:body,
     meta_description_en:'Compare the cabinet service opening with the steel frame drawing and bring the component layout to a project clearance review.',
     review_zh:'结合项目图纸核对检修开口和钢架位置。', evidence:[{claim:source,quote:source}], questions_zh:[],
-    figures:[{template:'layer-stack', params:{}, alt_en:'Steel-frame mounting rails, exposed cabinet interior and tile with suction grip', caption_en:'Illustrative studio demonstration — verify exact frame layout against project CAD'}],
+    figures:[{template:'layer-stack', params:{}, alt_en:'Exploded steel frame, chassis, rail-mounted electronics and front module with four detail views', caption_en:'Exploded CAD schematic · Steel sub-frame, die-cast chassis opening, rail-mounted PSU/receiver assembly and axial front-service module. Verify exact member positions against project CAD.'}],
     keyword_hypothesis:query, interlock:review};
   return {draft, review, figure, original, jpg, webp};
 }
