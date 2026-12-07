@@ -248,11 +248,20 @@ test('B014 · isolated GSC signal to adopted GLOBAL draft, local RFQ and indepen
   assert.equal(fetchSpy.mock.callCount(), 0);
   assert.deepEqual(await readFile(jpgPath), jpg);
 
-  await sql`UPDATE kb_records SET use_permission='SIGNED_PHYSICAL_SCOPE',source_value=${proposed[3]}
+  // Frozen B014 signing fixture. This exercises Studio's binding and revocation before authoring UI exists.
+  const expectedDigest = 'de6caa6844024600219425b29807ea4d71aac69ded7c43929453154d49d01676';
+  const signedFigures = draft.figures.map(f => ({alt:f.alt_en, caption:f.caption_en}));
+  assert.equal(signedDocumentHash(doc, review, signedFigures), expectedDigest);
+  await sql`UPDATE kb_records SET use_permission='SIGNED_PHYSICAL_SCOPE',source_value=${proposed[3]},source_snapshot_ref=${expectedDigest}
     WHERE record_id='B014-fact'`;
   const signed = await readBoundClaims(sql, ['B014-extraction']);
-  assert.ok(signed[0].records[0].signed_document_sha256);
-  assert.deepEqual(downgradeUnverifiedPhysicalClaims([proposed[3]],signed,'GLOBAL',wave12InterlockPreset), []);
+  const digest = signed[0].records[0].signed_document_sha256;
+  assert.equal(digest, expectedDigest);
+  assert.match(digest, /^[0-9a-f]{64}$/);
+  const checkDocument = (titleEn:string) => downgradeUnverifiedPhysicalClaims([proposed[3]],signed,'GLOBAL',wave12InterlockPreset,
+    {requiredDocumentSha256:signedDocumentHash({...doc, titleEn}, review, signedFigures)});
+  assert.deepEqual(checkDocument(doc.titleEn), []);
+  assert.equal(checkDocument(doc.titleEn + '!')[0].status, 'PENDING');
   await sql`UPDATE kb_promotions SET target_site='US' WHERE record_id='B014-fact'`;
   const otherSite = await readBoundClaims(sql,['B014-extraction']);
   assert.equal(downgradeUnverifiedPhysicalClaims([proposed[3]],otherSite,'GLOBAL',wave12InterlockPreset)[0].status,'PENDING');

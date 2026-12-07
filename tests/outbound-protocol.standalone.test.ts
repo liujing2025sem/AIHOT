@@ -7,16 +7,22 @@ import { execFile } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { after, test } from "node:test";
+import { after, before, test } from "node:test";
 import { promisify } from "node:util";
 
 const exec = promisify(execFile);
 const directory = await mkdtemp(path.join(os.tmpdir(), "outbound-protocol-"));
 const cert = path.join(directory, "cert.pem");
 const key = path.join(directory, "key.pem");
-await exec("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", key, "-out", cert,
-  "-days", "1", "-subj", "/CN=outbound.invalid", "-addext",
-  "subjectAltName=DNS:outbound.invalid,DNS:cloudflare-dns.com,IP:127.0.0.1,IP:93.184.216.34"]);
+before(async () => {
+  // Git for Windows ships OpenSSL outside the default PATH.
+  const openssl = process.platform === "win32"
+    ? path.resolve((await exec("git", ["--exec-path"])).stdout.trim(), "../../bin/openssl.exe")
+    : "openssl";
+  await exec(openssl, ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", key, "-out", cert,
+    "-days", "1", "-subj", "/CN=outbound.invalid", "-addext",
+    "subjectAltName=DNS:outbound.invalid,DNS:cloudflare-dns.com,IP:127.0.0.1,IP:93.184.216.34"]);
+});
 after(() => rm(directory, { recursive: true, force: true }));
 
 for (const route of ["direct", "proxy", "secure-proxy", "dns"] as const) {
@@ -83,7 +89,7 @@ for (const route of ["direct", "proxy", "secure-proxy", "dns"] as const) {
           const response = await fetch('https://outbound.invalid/item', { dispatcher: agent, signal: AbortSignal.timeout(2000) });
           if (await response.text() !== 'ok') throw new Error('response lost');
         }
-      } catch (failure) { error = String(failure); }
+      } catch (failure) { error = [failure, failure.cause].filter(Boolean).map(String).join(': '); }
       finally {
         await agent?.destroy();
         for (const socket of sockets) socket.destroy();
