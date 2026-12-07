@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import sharp from 'sharp';
 import { sha256 } from '@aihot/backend/lib/ids';
 import type { StudioInterlockReview } from '@aihot/contracts/studio-interlock';
@@ -22,9 +23,9 @@ const body = [...sections, proposed[3], ...unsignedService, '## Frequently Asked
   '**2. '+privateFaq.q+'**\n\n'+privateFaq.a].join('\n\n');
 
 export async function b014Fixture() {
-  const original = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="310" height="180" viewBox="0 0 310 180"><rect width="310" height="180" fill="white"/><g fill="none" stroke="#265866" stroke-width="4"><rect x="24" y="18" width="262" height="144"/><rect x="45" y="36" width="84" height="100"/><rect x="153" y="58" width="94" height="64"/><path d="M170 90h92m-12-10 12 10-12 10"/></g></svg>');
+  const original = await readFile(new URL('../packages/backend/src/studio/visual-assets/t01_r1_steel_frame_front_service_16x9.jpg',import.meta.url));
   const [jpg, webp] = await Promise.all([sharp(original).jpeg().toBuffer(), sharp(original).webp().toBuffer()]);
-  const figure = {slot:0, assetId:'B014-schematic', sourceSha256:sha256(original), derivedJpgSha256:sha256(jpg),
+  const figure = {slot:0, assetId:'B014-illustrative-studio', sourceSha256:sha256(original), derivedJpgSha256:sha256(jpg),
     webpPath:'https://www.chipshow.com/media/figures/b014-service.webp', webpSha256:sha256(webp),
     evidenceLevel:'schematic', licenseScope:'GLOBAL_WEB'} as const;
   const review: StudioInterlockReview = {workItemId:'B014-work', artifactId:'B014-artifact', draftVersion:2, questionId:'CS-GEO-041',
@@ -36,7 +37,7 @@ export async function b014Fixture() {
   const draft = {source:{url}, title_en:title, title_zh:'钢架前维护检查', body_en:body,
     meta_description_en:'Compare the cabinet service opening with the steel frame drawing and bring the component layout to a project clearance review.',
     review_zh:'结合项目图纸核对检修开口和钢架位置。', evidence:[{claim:source,quote:source}], questions_zh:[],
-    figures:[{template:'layer-stack', params:{}, alt_en:'Cabinet outline and service opening shown on the frame drawing', caption_en:proposed[2]}],
+    figures:[{template:'layer-stack', params:{}, alt_en:'Steel-frame mounting rails, exposed cabinet interior and tile with suction grip', caption_en:'Illustrative studio demonstration — verify exact frame layout against project CAD'}],
     keyword_hypothesis:query, interlock:review};
   return {draft, review, figure, original, jpg, webp};
 }

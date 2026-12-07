@@ -1,3 +1,4 @@
+import { brandTheme } from './chipshow-brand-theme.ts';
 import { z } from 'zod';
 import { draftDocument, fileInventory, zipDraftFiles } from './draft-pack-assembler.ts';
 import { escapeUTF8 as escape } from 'entities';
@@ -52,7 +53,7 @@ export async function exportStudioManualPackage(id: string, input: unknown) {
     const coverHtml = selected ? `<figure><img src="cover.png" alt="${escape(selected.alt_en)}">${selected.caption_en ? `<figcaption>${escape(selected.caption_en)}</figcaption>` : ''}</figure>` : '';
     const upgrade = studioUpgradeContext(publication.packet);
     const html = draftDocument({title:publication.title, description:publication.meta_description, canonical:upgrade?.target_existing_url ?? undefined,
-      style:'body{max-width:72ch;margin:40px auto;padding:20px;font:18px/1.75 Georgia,serif;color:#000}img{max-width:100%;height:auto}table{border-collapse:collapse}td,th{border:1px solid #ccd3df;padding:8px}a{color:#2c4fc4}',
+      style:brandTheme,
       body:`<article><h1>${escape(publication.title)}</h1>${coverHtml}${content}</article>`});
     files['article.html']=Buffer.from(html);files['article.md']=Buffer.from(markdown);files['content.html']=Buffer.from(content);
     files['seo.json'] = Buffer.from(JSON.stringify({ title: publication.title, meta_description: publication.meta_description,

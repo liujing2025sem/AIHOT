@@ -143,6 +143,9 @@ test('PG17 compiles two independently reviewed work items without release or net
   {skip:process.env.DATABASE_URL?.endsWith(':1/standalone_test')},async t => {
   t.after(closeDb);
   const admin = config.devAdmin;
+  const previousMode = process.env.STUDIO_DELIVERY_MODE;
+  process.env.STUDIO_DELIVERY_MODE = 'manual';
+  t.after(()=>{if(previousMode===undefined) delete process.env.STUDIO_DELIVERY_MODE; else process.env.STUDIO_DELIVERY_MODE=previousMode;});
   config.devAdmin = {displayName:'Local outdoor review'};
   t.after(()=>{config.devAdmin=admin;});
   const fetchSpy = t.mock.method(globalThis,'fetch',()=>assert.fail('External fetch'));

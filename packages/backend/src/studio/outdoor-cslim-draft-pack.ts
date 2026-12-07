@@ -1,3 +1,5 @@
+import { brandTheme as style, masthead } from './chipshow-brand-theme.ts';
+import { visualPlate } from './studio-visual-plate.ts';
 import type postgres from 'postgres';
 import sharp from 'sharp';
 import { escapeUTF8 as escape } from 'entities';
@@ -23,17 +25,6 @@ export const outdoorGlobalHold = {siteKey:'GLOBAL', host:CHIPSHOW_SITES.GLOBAL.c
   note:'Select the US or EU project jurisdiction before evaluating the site supply and electricity costs.',
   destinations:{US:CHIPSHOW_SITES.US.canonicalHost,EU:CHIPSHOW_SITES.EU.canonicalHost}, ...local} as const;
 
-const style = `*{box-sizing:border-box}html{background:#fbfaf6;color:#203c3e;font:17px/1.55 "Source Sans 3",Arial,sans-serif}
-body{max-width:58rem;margin:auto;padding:1.3rem clamp(1rem,5vw,4rem) 3rem}header{padding:.6rem 0;border-bottom:2px solid #365957;font-size:.84rem;letter-spacing:.09em}
-h1{font:normal clamp(2.1rem,5vw,3.4rem)/1.06 Georgia,serif;max-width:22ch;margin:1.5rem 0 1rem}h2{font-size:1.45rem;margin:1.8rem 0 .5rem}h3{font-size:1.08rem}
-#direct-answer{max-width:65ch}table{width:100%;border-collapse:collapse;table-layout:fixed}td,th{text-align:left;vertical-align:top;border-bottom:1px solid #bdc9c5;padding:.55rem .3rem}
-fieldset{min-width:0;margin:1rem 0;border:1px solid #a0b2a9;padding:1rem}label{cursor:pointer}fieldset input{accent-color:#315e54}
-.choice{display:none}.choice a,.download{display:inline-block;background:#21584e;color:white;padding:.55rem .85rem;border-radius:3px}
-#std:checked~.normal,#high-bright:checked~.bright{display:block}.badge{display:inline-block;color:#733512;background:#fae4ce;padding:.15rem .45rem;font-size:.9rem}
-img{display:block;max-width:100%;height:auto}figure{margin:1.4rem 0}figcaption,footer{font-size:.88rem}footer{margin-top:2rem;padding-top:.7rem;border-top:1px solid #a5b5b0}a{color:#15554c}
-.rfq-option{display:none}.rfq-option:target{display:block}textarea{display:block;width:100%;min-height:6rem;font:inherit}
-@media(max-width:430px){body{font-size:1rem}td,th{overflow-wrap:anywhere}fieldset label{margin-right:.2rem}}
-@media print{body{max-width:none}button,.download,nav{display:none}}`;
 const script = `for (const input of document.querySelectorAll('[name="brightness"]')) {
   input.addEventListener('change', () => { document.getElementById('selection').textContent = input.dataset.summary; });
 }
@@ -68,7 +59,9 @@ export async function renderOutdoorCslimPack(market:OutdoorMarket, draftVersion:
   const faqs = [{q:'What should I bring to the power review?', a:'Bring a supply drawing, photos of the viewing direction and a daily operating schedule. Identify how the site feed will supply the cabinet input.'},
     {q:'How is annual electricity cost calculated?', a:'Multiply average cabinet power in kilowatts by operating hours per year and the local energy rate. Use a dated bill for the project site.'},
     {q:'Which records confirm availability and approvals?', a:'Request a dated C-Slim local warehouse inventory record for the exact cabinet revision. Ask for the matching conformity documents when preparing the project submittal.'}];
-  const header = `<header>CHIPSHOW &nbsp; / &nbsp; ${market} PROJECT ENGINEERING</header>`;
+  const header = masthead(market+' outdoor displays');
+  const rear = await visualPlate('t04_r4_cslim_960x960_blender_rear.png','cslim-960x960-rear.png','R4',
+    'Rear casting with reinforcing ribs and central power box','Blender rendering · C-Slim 960×960 mm rear casting.');
   const html = (name:string, description:string, body:string) => draftDocument({...attachmentMetadata(name,description,canonical,title,dates),
     style, engineeringBasis:basis, scriptSrc:'brightness.js', body:header+'<main><h1>'+escape(name)+'</h1>'+body+'</main>'});
   const options = ([{variantId:normal.id,lamp:'std'},{variantId:high.id,lamp:'high-bright'}] as const).map(selection => {
@@ -94,9 +87,9 @@ export async function renderOutdoorCslimPack(market:OutdoorMarket, draftVersion:
     : '';
   const index = draftDocument({title,description:lead,canonical,graph:articleGraph(title,lead,canonical,faqs,dates),style,engineeringBasis:basis,scriptSrc:'brightness.js',
     body:header+`<main><h1>${title}</h1><p id="direct-answer">${lead}</p><h2>Compare cabinet options</h2>${table}${toggle}
-    <h2>Inspect the rear seal</h2><figure data-evidence-kind="schematic"><img src="rear-sealing-r4.svg" width="540" height="224" alt="Rear cover separated from its seal and cabinet cavity"><figcaption>Rear sealing schematic. Request spray-test footage for the selected cabinet revision.</figcaption></figure>
-    <h2>Cabinet dimensions</h2><img src="geometry-r5.svg" width="520" height="190" alt="960 by 960 millimetre face and 90 millimetre depth">
-    <h2>High-bright annual electricity cost</h2><p id="annual-cost">${costLine}</p>${reviewedNotesHtml}<section id="faq"><h2>Project questions</h2>${faqs.map(f=>'<h3>'+f.q+'</h3><p>'+f.a+'</p>').join('')}</section></main>`});
+    <h2>Inspect the rear seal</h2><figure data-evidence-kind="schematic"><img src="rear-sealing-r4.svg" width="540" height="260" alt="Rear cover separated from its seal and cabinet cavity"><figcaption>Rear sealing schematic · 1 Face modules &nbsp; 2 Continuous perimeter seal &nbsp; 3 Removable service door.</figcaption><details><summary>Drawing basis</summary>R3 · Exploded view of the rear joint. Request spray-test footage for the selected cabinet revision.</details></figure>
+    <h2>Cabinet dimensions</h2><div class="hardware">${rear.html}<figure><img src="geometry-r5.svg" width="520" height="190" alt="960 by 960 millimetre face and 90 millimetre depth"><figcaption>Front and side elevations · dimensions in millimetres.</figcaption></figure></div>
+    <h2>High-bright annual electricity cost</h2><p id="annual-cost">${costLine}</p><figure><img src="tco-chart-r2.svg" alt="Daily energy at four operating schedules for one kilowatt of load"><figcaption>Energy scales with operating hours at constant average load.</figcaption></figure>${reviewedNotesHtml}<section id="faq"><h2>Project questions</h2>${faqs.map(f=>'<h3>'+f.q+'</h3><p>'+f.a+'</p>').join('')}</section></main>`});
   const rfq = html(market+' outdoor project inquiry','Prepare a project request for the selected cabinet.',
     '<nav aria-label="Cabinet option">'+options.map(o=>`<a href="#${o.intent.lamp}">${o.name}</a>`).join(' · ')+'</nav>'+
     options.map(o=>`<section id="${o.intent.lamp}" class="rfq-option"><h2>${o.name} · ${o.label}</h2><pre style="white-space:pre-wrap;overflow-wrap:anywhere">${escape(worksheet(o))}</pre>
@@ -109,7 +102,7 @@ export async function renderOutdoorCslimPack(market:OutdoorMarket, draftVersion:
     {heading:'Annual electricity estimate',lines:[costLine,'Use measured average cabinet power and a dated local energy tariff.']},
     {heading:'Project basis',lines:[volts.join(' / ')+' V at '+hz+' Hz. '+standards.join(' / ')+'.',currency+' per kWh. Catalog '+catalogVersion+' / draft '+draftVersion]}];
   const facts = {siteKey:market,questionId,catalogVersion,draftVersion,options:options.map(o=>o.intent)};
-  const files:Record<string,Buffer> = {};
+  const files:Record<string,Buffer> = {[rear.path]:rear.bytes};
   const outputs = {'index.html':index,'project-rfq.html':rfq,'brightness.js':script,'rear-sealing-r4.svg':rearSealing,
     'geometry-r5.svg':dimensionsSvg(high.wMm,high.hMm,high.dMm),'tco-chart-r2.svg':energySvg(costLine),
     'llms-entry.txt':title+'\n'+canonical+'\n'+lead+'\n'+basis,
@@ -135,7 +128,7 @@ export async function renderOutdoorCslimPack(market:OutdoorMarket, draftVersion:
   const artifact = (id:keyof typeof outdoorArtifacts, file:string) => ({id,file,dependsOn:[outdoorArtifacts[id]],
     version:outdoorArtifacts[id]==='geometry' ? bright.result.tco.geometryHash : bright.result.tco.tcoTariffHash});
   const manifest = {
-    web:{...facts,files:['index.html','llms-entry.txt','geometry-r5.svg','rear-sealing-r4.svg','tco-chart-r2.svg','tco-chart-r2@2x.png',...reviewedFigures.map(f=>f.file)],
+    web:{...facts,files:['index.html','llms-entry.txt',rear.path,'geometry-r5.svg','rear-sealing-r4.svg','tco-chart-r2.svg','tco-chart-r2@2x.png',...reviewedFigures.map(f=>f.file)],
       artifacts:[artifact('geometry_r5','geometry-r5.svg'),artifact('rear_sealing_r4','rear-sealing-r4.svg'),artifact('body_tco_numbers','index.html#annual-cost'),
         artifact('tco_chart_r2','tco-chart-r2.svg'),artifact('tco_chart_r2','tco-chart-r2@2x.png')],tonalSamples,liveSprayTest:'NEED_SPRAY_FOOTAGE'},
     studio_configurator:{...facts,files:['project-rfq.html','brightness.js',...options.map(o=>o.intent.lamp+'-worksheet.txt')],dependsOn:['geometry']},
@@ -165,4 +158,3 @@ export async function compileOutdoorCslimPack(db:postgres.Sql,input:InterlockDra
   });
   return {ok:true,pack,...local} as const;
 }
-

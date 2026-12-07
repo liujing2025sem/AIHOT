@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { closeSync, mkdirSync, mkdtempDisposableSync, openSync, readFileSync, writeFileSync } from 'node:fs';
+import { closeSync, mkdirSync, mkdtempDisposableSync, openSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { registerHooks } from 'node:module';
 import { test } from 'node:test';
 import { load } from 'cheerio';
@@ -25,6 +26,46 @@ import { exampleDraft, guideUrl } from './ticket-02-fixture.ts';
 
 const protectedTargets = ['https://www.chipshow.com/de/guide/', '//de/', '/csm-sitemap.xml', '/wp-content/themes/shared/header.php'];
 const disclaimers = /for reference only|non[- ]binding|not a guarantee|subject to actual (?:conditions|circumstances)|disclaimer|仅供参考|不构成承诺|具体以实际为准/i;
+const retiredTheme = /#(?:fbfaf6|f3f4ee|183d45|18575a|27656a|21584e|203c3e|265866)\b|\bGeorgia\b/i;
+
+function checkArtwork(source:string, name:string) {
+  assert.doesNotMatch(source, retiredTheme, name);
+  const $ = load(source, {xml:name.endsWith('.svg')});
+  $('svg').each((_,node)=>{
+    const svg=$(node), width=svg.attr('width')?.match(/^(\d+(?:\.\d+)?)(?:px)?$/);
+    if (width && Number(width[1])<=24) return;
+    const count=svg.find('path,polygon,rect,circle,line').length;
+    assert.ok(count>=25,'SLOP_PRIMITIVE_SVG_FORBIDDEN '+name+' '+count);
+    const route=svg.attr('data-visual-route');
+    if (route==='R3') {
+      assert.equal(svg.attr('data-generator'),'anatomy-iso-kit',name);
+      assert.ok(count>=45,name);
+    } else {
+      assert.equal(route,'R2',name);
+      assert.ok(count>=30,name);
+    }
+  });
+  $('img[src^="data:image/svg+xml"]').each((_,node)=>{
+    const src=$(node).attr('src')!, comma=src.indexOf(',');
+    const svg=src.slice(0,comma).includes(';base64') ? Buffer.from(src.slice(comma+1),'base64').toString() : decodeURIComponent(src.slice(comma+1));
+    checkArtwork(svg,name+'.svg');
+  });
+}
+
+test('Studio sources and visual masters use the current industrial palette', () => {
+  const root=fileURLToPath(new URL('../packages/backend/src/studio/',import.meta.url));
+  for (const name of readdirSync(root,{recursive:true,encoding:'utf8'})) {
+    if (/\.(ts|html|svg)$/.test(name)) assert.doesNotMatch(readFileSync(path.join(root,name),'utf8'),retiredTheme,name);
+  }
+});
+
+test('diagram guard rejects primitive standalone and inline drawings and checks regional raster sources', async () => {
+  const primitive='<svg width="310"><rect/><rect/><path/></svg>';
+  for (const source of [primitive,'<html><body>'+primitive+'</body></html>']) {
+    assert.throws(()=>checkArtwork(source,'sample'),/SLOP_PRIMITIVE_SVG_FORBIDDEN/);
+  }
+  for (const market of ['US','EU'] as const) checkArtwork((await exampleDraft(market)).original.toString(),market+'.svg');
+});
 const pageNode = z.object({
   publisher:z.object({'@type':z.literal('Organization'), name:z.literal('Chipshow')}),
   author:z.object({'@type':z.literal('Organization'), name:z.literal('Chipshow')}),
@@ -113,6 +154,7 @@ function checkPack(label:string, base:string, files:Record<string,Buffer>) {
   }
   assert.ok(files['index.html'], label);
   for (const [name, bytes] of Object.entries(files)) {
+    if (/\.(?:html|svg)$/.test(name)) checkArtwork(bytes.toString(),label+'/'+name);
     if (name.endsWith('.json')) checkJson(bytes.toString());
     if (!name.endsWith('.html')) continue;
     const $ = load(bytes.toString()), context = label+'/'+name;

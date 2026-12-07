@@ -185,7 +185,8 @@ test('B014 · isolated GSC signal to adopted GLOBAL draft, local RFQ and indepen
   assert.ok(lead.split(/\s+/).length >= 45 && lead.split(/\s+/).length <= 60);
   assert.equal($('figure').attr('data-source-sha256'), sha256(original));
   assert.equal(sha256(Buffer.from($('figure img').attr('src')!.split(',')[1],'base64')), sha256(jpg));
-  assert.equal($('figcaption').text(), 'Cabinet service schematic.');
+  assert.equal($('figcaption').first().text(), draft.figures[0].caption_en);
+  assert.match($('figcaption').last().text(), /Steel-frame front-service clearance cutaway/);
   for (const claim of unsignedService) assert.ok(!pack.html.includes(claim), claim);
   assert.doesNotMatch(pack.html, /70\s*mm|7-pin|hot.swap|live maintenance|guarantee|92 mm/i);
   assert.doesNotMatch($('h1,h2,button,a,#direct-answer').text(), /for reference only|subject to actual|disclaimer|仅供参考|免责声明|具体以实际为准/i);
@@ -249,7 +250,7 @@ test('B014 · isolated GSC signal to adopted GLOBAL draft, local RFQ and indepen
   assert.deepEqual(await readFile(jpgPath), jpg);
 
   // Frozen B014 signing fixture. This exercises Studio's binding and revocation before authoring UI exists.
-  const expectedDigest = 'de6caa6844024600219425b29807ea4d71aac69ded7c43929453154d49d01676';
+  const expectedDigest = 'f9616426354ceb46fd2c0c8d391f743f82d4ca7e43591b58c9c834f9d33fb375';
   const signedFigures = draft.figures.map(f => ({alt:f.alt_en, caption:f.caption_en}));
   assert.equal(signedDocumentHash(doc, review, signedFigures), expectedDigest);
   await sql`UPDATE kb_records SET use_permission='SIGNED_PHYSICAL_SCOPE',source_value=${proposed[3]},source_snapshot_ref=${expectedDigest}

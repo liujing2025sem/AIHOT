@@ -1,3 +1,6 @@
+import { brandTheme as style, masthead } from './chipshow-brand-theme.ts';
+import { cmaxElevation } from './cmax-elevation.ts';
+import { visualPlate } from './studio-visual-plate.ts';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { rolldown } from 'rolldown';
@@ -16,17 +19,6 @@ const previewUrl = 'https://www.chipshow.com/guides/c-max-a-4k-cabinet-layout/';
 export const cmaxCatalogClaim = `${model.publicModelName} uses a ${model.wMm}×${model.hMm} mm cabinet at ${model.pitchUm[0]} µm pitch.`;
 const json = (value:unknown) => JSON.stringify(value,null,2);
 const local = {externalWrites:0, releaseWritten:false} as const;
-
-const style = `
-*{box-sizing:border-box}body{max-width:920px;margin:auto;padding:28px clamp(16px,5vw,56px) 48px;color:#142c31;background:#fbfaf6;font:17px/1.55 "Source Sans 3",Arial,sans-serif}
-header{color:#27656a;font-size:.82rem;font-weight:700;letter-spacing:.08em;border-bottom:2px solid #25595f;padding-bottom:12px}
-h1,h2{line-height:1.12;letter-spacing:-.025em}h1{font:500 clamp(32px,6vw,58px)/1.06 Georgia,serif;max-width:22ch;margin:32px 0 18px}h2{font-size:1.5rem;margin:32px 0 12px}
-p{max-width:72ch}figure{margin:24px 0}svg,canvas{width:100%;height:auto;display:block}canvas{aspect-ratio:16/9;touch-action:none}
-figcaption,footer{color:#455e60;font-size:.9rem}table{width:100%;border-collapse:collapse}th,td{padding:8px;text-align:left;border-bottom:1px solid #bbc9c7}th{width:40%}
-fieldset{margin:16px 0;border:1px solid #a9bcb8;padding:12px;min-width:0}label{display:inline-grid;gap:3px;margin:4px 8px 8px 0;font-weight:bold}
-button,select,textarea,.action{font:inherit;padding:8px;border:1px solid #39676a;border-radius:3px}button,.action{display:inline-block;color:white;background:#18575a;cursor:pointer;margin:4px 4px 4px 0}.action{text-decoration:none}button:disabled{opacity:.55;cursor:default}textarea{width:100%}
-#notice,#copy-status{white-space:pre-line;overflow-wrap:anywhere}footer{margin-top:32px;padding-top:12px;border-top:1px solid #a9bcb8}[hidden]{display:none!important}
-@media print{body{background:white;padding:0;font-size:11pt}h1{font-size:24pt;margin:8pt 0}h2{margin:10pt 0}figure{max-width:15cm;margin:8pt 0}footer{margin-top:12pt}tr,figure{break-inside:avoid}@page{margin:15mm}}`;
 
 let browserAssets:Promise<Record<string,Buffer>> | undefined;
 async function buildBrowserAssets() {
@@ -61,9 +53,11 @@ export async function renderCmax4kPack(draftVersion:number, binding?:Binding, da
   const canonical = binding?.canonicalUrl ?? previewUrl;
   assertDraftTargets('GLOBAL', canonical, []);
   const graph = articleGraph(title,lead,canonical,faqs,dates);
-  const diagram = `<figure><svg xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="elevation" width="800" height="450" viewBox="0 0 ${wall.nativeWidthPx} ${wall.nativeHeightPx}"><title id="elevation">${grid} cabinet elevation with centered UHD window</title>
-  <defs><pattern id="cells" patternUnits="userSpaceOnUse" width="${wall.cabinetWidthPx}" height="${wall.cabinetHeightPx}"><rect width="100%" height="100%" fill="#183d45"/><path d="M${wall.cabinetWidthPx} 0H0V${wall.cabinetHeightPx}" fill="none" stroke="#9ec5c2" stroke-width="10"/></pattern></defs>
-  <rect width="100%" height="100%" fill="url(#cells)"/><rect x="${wall.cropLeftPx}" y="${wall.cropTopPx}" width="${wall.targetWidthPx}" height="${wall.targetHeightPx}" fill="none" stroke="#ffd077" stroke-width="12" stroke-dasharray="36 18"/></svg><figcaption>Front elevation · ${grid} cabinet grid. The gold outline marks the active ${target} UHD window at 1:1.</figcaption></figure>`;
+  const room = await visualPlate('t03_r1_cmax_4k_executive_room_16x9.jpg','assets/cmax-4k-executive-room.jpg','R1',
+    'Inset display on a stone wall facing the meeting table',`Illustrative architectural scene · ${grid} C-MAX-A P1.25 fine-pitch array (${physical})`);
+  const cabinet = await visualPlate('t03_r4_cmax_640x480_blender_front_exploded.png','assets/cmax-640x480-cabinet.png','R4',
+    'Front module lifted away from the cabinet','Blender rendering · 640×480 mm die-cast cabinet with front-removable module.');
+  const diagram = cmaxElevation(wall);
   const rows = [['Target UHD',target+' px'],['Cabinet',size+' · '+matrix],['Actual wall',grid+' = '+wall.totalCabinets+' cabinets'],
     ['Installed dimensions',physical],['Native wall raster',native],['Excess width / height',`+${wall.excessWidthPx} px / +${wall.excessHeightPx} px`],
     ['1:1 center crop / letterbox',`Keep the source intact. Mask ${wall.cropLeftPx} px left and right, ${wall.cropTopPx} px top and bottom.`],
@@ -73,7 +67,7 @@ export async function renderCmax4kPack(draftVersion:number, binding?:Binding, da
   const html = (heading:string,body:string,options:{scriptSrc?:string; canonical?:string; description?:string; graph?:typeof graph} = {}) =>
     draftDocument({...(options.graph ? {title:heading} : attachmentMetadata(heading, summary, canonical, title, dates)),
       style, engineeringBasis, ...options,
-      body:`<header>CHIPSHOW / INDOOR LED ENGINEERING</header><main><h1>${heading}</h1>${body}</main>`});
+      body:`${masthead('Indoor LED walls')}<main><h1>${heading}</h1>${body}</main>`});
   const controls = (rfq:boolean) => `<script type="application/json" id="wall-facts">${JSON.stringify(facts)}</script><fieldset id="config" hidden><legend>Project configuration</legend>
   <label>Project market<select id="market"><option value="">Choose a market</option><option>US</option><option>EU</option></select></label>
   <label>Site voltage<select id="siteV"></select></label><label>Phases<select id="phases"></select></label>
@@ -82,7 +76,7 @@ export async function renderCmax4kPack(draftVersion:number, binding?:Binding, da
   <button id="copy" disabled>Copy Engineering Config Link</button><a id="send" class="action" hidden>Send Config to Project Inquiry</a></fieldset>
   <p id="notice" role="status"></p><p id="copy-status" role="status"></p>`;
   const scriptSrc = 'assets/stage-loader.js';
-  const index = html(title,`<p id="direct-answer">${lead}</p>${diagram}${table}<h2>Configure the wall</h2>
+  const index = html(title,`<p id="direct-answer">${lead}</p>${room.html}<h2>Fit the UHD picture to the cabinet grid</h2>${diagram}<h2>Cabinet and wall dimensions</h2><div class="hardware">${cabinet.html}${table}</div><h2>Configure the wall</h2>
   <button hidden data-stage-trigger="lazy-3d" aria-controls="stage" aria-expanded="false">Launch 3D Wall Stage (On Demand)</button>
   <div id="stage" hidden><p id="stage-note" role="status">Opening cabinet geometry…</p></div>${controls(false)}
   <a class="action" href="project-rfq.html">Start a project inquiry</a><section id="faq"><h2>Project questions</h2>
@@ -95,6 +89,8 @@ export async function renderCmax4kPack(draftVersion:number, binding?:Binding, da
   }));
   // Downloads own their bytes so one caller cannot modify subsequent archives.
   const files:Record<string,Buffer> = Object.fromEntries(Object.entries(assets).map(([name,bytes]) => [name,Buffer.from(bytes)]));
+  files[room.path]=room.bytes;
+  files[cabinet.path]=cabinet.bytes;
   const channels = {
     web:['index.html','project-rfq.html','project-worksheet.txt',...Object.keys(files)],
     studio_configurator:['intent-config.json'],linkedin_sales_pdf:['linkedin-engineering-post.md','sales-one-pager.html'],
@@ -135,4 +131,3 @@ export async function compileCmax4kPack(db:postgres.Sql, input:InterlockDraftReq
     contentHash:page.contentHash,workItemId:review.workItemId,canonicalUrl:review.canonicalUrl},page.studio.dates);
   return {ok:true,pack,...local} as const;
 }
-

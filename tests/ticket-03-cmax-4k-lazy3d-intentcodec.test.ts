@@ -158,6 +158,9 @@ test('PG17 binds Ticket 03 to a reviewed GLOBAL draft and validates local inquir
   {skip:new URL(process.env.DATABASE_URL!).port === '1' && new URL(process.env.DATABASE_URL!).pathname === '/standalone_test'},async t => {
   t.after(closeDb);
   const original = config.devAdmin;
+  const previousMode = process.env.STUDIO_DELIVERY_MODE;
+  process.env.STUDIO_DELIVERY_MODE = 'manual';
+  t.after(()=>{if(previousMode===undefined) delete process.env.STUDIO_DELIVERY_MODE; else process.env.STUDIO_DELIVERY_MODE=previousMode;});
   config.devAdmin = {displayName:'Local configurator review'};
   t.after(()=>{config.devAdmin=original;});
   t.mock.method(globalThis,'fetch',()=>{throw Error('Unexpected external request');});

@@ -1,7 +1,9 @@
+import { readFileSync } from 'node:fs';
+import { brandTheme as css, masthead } from './chipshow-brand-theme.ts';
 import type postgres from 'postgres';
 import type { InterlockDraftRequest, StudioInterlockReview } from '@aihot/contracts/studio-interlock';
 import type { projectSiteCopy } from '../interlock/site-copy.ts';
-import { stableJson } from '../lib/ids.ts';
+import { sha256, stableJson } from '../lib/ids.ts';
 import { escapeUTF8 } from 'entities';
 import { load } from 'cheerio';
 import { assertDraftTargets } from '../interlock/three-site-routing.ts';
@@ -9,11 +11,8 @@ import { draftDocument, finalizeReceipt } from './draft-pack-assembler.ts';
 import { articleGraph, attachmentMetadata, type DraftDates } from './studio-interlock-document.ts';
 import { dryRunInterlockPreflight } from '../interlock/release.ts';
 
-const css = `*{box-sizing:border-box}html{overflow-x:clip}body{margin:0 auto;max-width:52rem;padding:clamp(1rem,4vw,3rem);overflow-wrap:anywhere;color:#173039;background:#fff;font:1rem/1.6 system-ui,sans-serif}
-h1,h2,h3{line-height:1.2}h1{font-size:clamp(2rem,5vw,3rem)}h2,fieldset{margin-top:2rem}figure{margin:2rem 0}img{display:block;max-width:100%;height:auto}
-figcaption,footer{font-size:.9rem}table{width:100%;table-layout:fixed;border-collapse:collapse}th,td{padding:.4rem;text-align:left;border-bottom:1px solid #cad4d5}
-fieldset{min-width:0;border:1px solid #cad4d5}button,select{font:inherit;max-width:100%;margin:.35rem;padding:.35rem}a{color:#125867}.eng-spec-note{margin-top:2rem;border-top:1px solid #cad4d5;padding-top:1rem}
-.receipt-option{display:none}.receipt-option:target{display:block}`;
+const cutawayFile = 't01_r3_b014_steel_frame_front_service_anatomy.svg';
+const frontServiceCutaway = readFileSync(new URL('./visual-assets/'+cutawayFile,import.meta.url));
 const escape = escapeUTF8;
 const inquiry = {
   GLOBAL:{title:'Project clearance review', prompt:'Identify the component and the drawing available for your steel frame.',
@@ -69,17 +68,20 @@ export function renderLocalSiteDraftPack(input:InterlockDraftRequest, review:Stu
     `<figure id="figure-${media.slot}" data-asset-id="${escape(media.assetId)}" data-source-sha256="${media.sourceSha256}" data-jpg-sha256="${media.derivedJpgSha256}"><img src="${mode === 'archive' ? figurePath(media.derivedJpgSha256) : 'data:image/jpeg;base64,'+jpg.toString('base64')}" alt="${escape(alt)}"><figcaption>${escape(caption)}</figcaption>
 <details><summary>Figure source and permitted use</summary><dl><dt>Asset</dt><dd>${escape(media.assetId)} · ${media.evidenceLevel}</dd><dt>Web license</dt><dd>${media.licenseScope}</dd>
 <dt>Source SHA-256</dt><dd>${media.sourceSha256}</dd><dt>Adopted JPG SHA-256</dt><dd>${media.derivedJpgSha256}</dd></dl></details></figure>`).join('\n');
+  const hasCutaway = site === 'GLOBAL' && questionId === 'CS-GEO-041';
+  const cutaway = (mode:FigureSrcMode) => hasCutaway
+    ? `<figure><img src="${mode === 'archive' ? 'figures/'+cutawayFile : 'data:image/svg+xml;base64,'+frontServiceCutaway.toString('base64')}" alt="Axial separation of the tile, service opening and support rails"><figcaption><strong>Fig 1 · Steel-frame front-service clearance cutaway</strong><br>1 · Steel frame &nbsp; 2 · Power supply and receiving card &nbsp; 3 · Magnetic tile and suction grip</figcaption><details><summary>Drawing source and interpretation</summary>R3 · Anatomy isometric schematic. Compare the rail positions with the opening on the project drawing.<p>SVG SHA-256 · ${sha256(frontServiceCutaway)}</p></details></figure>` : '';
   const faqHtml = faqs.map(({q,a}) => `<h3>${escape(q)}</h3><p>${escape(a)}</p>`).join('\n');
   const graph = articleGraph(titleEn,metaDescriptionEn,canonicalUrl,faqs,dates);
   const relatedLinks = page.relatedLinks;
   const related = relatedLinks.length ? '<nav aria-label="Related buyer guides"><h2>Related buyer guides</h2><ul>'+
     relatedLinks.map(l => '<li><a href="'+escape(l.url)+'">'+escape(l.label)+'</a></li>').join('')+'</ul></nav>' : '';
   const html = (mode:FigureSrcMode) => draftDocument({title:titleEn, description:metaDescriptionEn, canonical:canonicalUrl, graph,
-    style:css, engineeringBasis:page.engineeringBasis ?? local.basis, body:`<main><article><h1>${escape(titleEn)}</h1>${articleHtml}${figureHtml(mode)}<section id="faq"><h2>Frequently asked questions</h2>${faqHtml}</section></article>${related}
-<p><a href="#project-rfq">Request a ${local.title.toLowerCase()}</a></p><section id="project-rfq"><h2>${local.title}</h2>
+    style:css, engineeringBasis:page.engineeringBasis ?? local.basis, body:`${masthead(local.title)}<main><article><h1>${escape(titleEn)}</h1>${figureHtml(mode)}${articleHtml}${cutaway(mode)}<section id="faq"><h2>Frequently asked questions</h2>${faqHtml}</section></article>${related}
+<p><a class="action" href="#project-rfq">Request a ${local.title.toLowerCase()}</a></p><section id="project-rfq"><h2>${local.title}</h2>
 <p>${local.prompt}</p>${form}<a href="project-rfq.html?${escape(replay)}#project-rfq">Open project inquiry draft</a></section></main>`});
   const rfqMeta = attachmentMetadata(local.title+' inquiry', local.prompt, canonicalUrl, titleEn, dates);
-  const rfqDraftHtml = draftDocument({...rfqMeta, style:css, body:`<main id="project-rfq"><h1>${local.title} inquiry</h1>
+  const rfqDraftHtml = draftDocument({...rfqMeta, style:css, body:`${masthead(local.title)}<main id="project-rfq"><h1>${local.title} inquiry</h1>
 <p>${escape(titleEn)}</p><p>Owner ${site} · Project jurisdiction ${routing.projectJurisdiction} · Question ${escape(questionId)} · Draft v${draftVersion} · Artifact ${escape(artifactId)}</p>
 ${drawings.flatMap(([drawing,label]) => components.map(([key,name]) => `<p class="receipt-option" id="${drawing}-${key}">${name} · ${label}</p>`)).join('')}
 <p>Keep this local URL to replay the project conditions.</p>${form}<a href="index.html?${escape(replay)}#project-rfq">Return to the guide</a></main>`});
@@ -91,6 +93,7 @@ ${drawings.flatMap(([drawing,label]) => components.map(([key,name]) => `<p class
   const files:Record<string,Buffer> = {'index.html':Buffer.from(archiveHtml), 'project-rfq.html':Buffer.from(rfqDraftHtml)};
   for (const [name,value] of Object.entries({'media-lineage':identity.adoptedMedia, 'four-channel-manifest':identity.fourChannelManifest,
     'site-manifest':identity.siteManifest, 'hreflang-candidates':candidates})) files[name+'.json'] = Buffer.from(stableJson(value));
+  if (hasCutaway) files['figures/'+cutawayFile] = frontServiceCutaway;
   for (const {media,jpg} of figures) files[figurePath(media.derivedJpgSha256)] = jpg;
   const receipt = finalizeReceipt(files,{siteKey:site, templateSlot:routing.templateSlot, projectJurisdiction:routing.projectJurisdiction, sourceQuestionId:questionId, ownerSite:site, draftId, draftVersion, artifactId, contentHash, verdict:'PASS', releaseWritten:false, externalWrites:0, deliveryMode:'manual'} as const);
   return {pack:{...identity, receipt, html:srcMode === 'archive' ? archiveHtml : html(srcMode)}, files};
