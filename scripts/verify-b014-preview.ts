@@ -6,6 +6,8 @@ import { parseArgs } from 'node:util';
 import { load } from 'cheerio';
 import { unzipSync } from 'fflate';
 import { chromium } from 'playwright-core';
+import { extname } from 'node:path';
+import { checkMedia,imageMime } from './supervision/preview-checks.ts';
 import { sha256 } from '@aihot/backend/lib/ids';
 
 const {values, positionals} = parseArgs({allowPositionals:true, options:{
@@ -17,10 +19,19 @@ const $ = load(Buffer.from(files['index.html']));
 assert.equal($('meta[name=robots]').attr('content'), 'noindex, nofollow');
 assert.equal($('script:not([type="application/ld+json"])').length, 0);
 assert.equal($('#project-rfq form').length > 0, true);
+const receipt=JSON.parse(Buffer.from(files['receipt.json']).toString());
+for (const [name, entry] of Object.entries(receipt.inventory) as [string,{sha256:string;bytes:number}][]) {
+  const bytes=Buffer.from(files[name]);
+  assert.equal(bytes.length,entry.bytes,name);
+  assert.equal(sha256(bytes),entry.sha256,name);
+}
 for (const img of $('figure img').toArray()) {
   const file = $(img).attr('src');
   assert.ok(file);
-  assert.equal(sha256(Buffer.from(files[file])), $(img).closest('figure').attr('data-jpg-sha256'));
+  const figure=$(img).closest('figure');
+  const mime=checkMedia(file,Buffer.from(files[file]),receipt.inventory[file].sha256);
+  if (mime==='image/jpeg') assert.equal(figure.attr('data-jpg-sha256'),receipt.inventory[file].sha256);
+  if (mime==='image/svg+xml') assert.ok(figure.text().includes(receipt.inventory[file].sha256));
 }
 if (values['skip-browser-in-sandbox']) {
   console.log('Static archive passed. Browser pass requires the host CDP connection.');
@@ -29,7 +40,7 @@ if (values['skip-browser-in-sandbox']) {
   const server = createServer((req,res) => {
     const file = new URL(req.url!, 'http://localhost').pathname.slice(1);
     if (!Object.hasOwn(files, file)) { res.writeHead(404).end(); return; }
-    res.setHeader('Content-Type', file.endsWith('.html') ? 'text/html; charset=utf-8' : 'image/jpeg');
+    res.setHeader('Content-Type', file.endsWith('.html') ? 'text/html; charset=utf-8' : imageMime[extname(file)] ?? 'application/octet-stream');
     res.end(files[file]);
   });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -47,7 +58,7 @@ if (values['skip-browser-in-sandbox']) {
           await page.goto('http://127.0.0.1:'+addr.port+'/index.html');
           assert.equal(await page.locator('h1').textContent(), $('h1').text());
           assert.equal(await page.locator('#direct-answer').isVisible(), true);
-          assert.ok(await page.locator('figure img').evaluate(img => img instanceof HTMLImageElement && img.naturalWidth > 0));
+          assert.ok(await page.locator('figure img').evaluateAll(images => images.every(img => img instanceof HTMLImageElement && img.naturalWidth > 0)));
           assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), true);
           await page.getByRole('link', {name:'Request a project clearance review'}).click();
           await page.getByText('Frame drawing available', {exact:true}).click();

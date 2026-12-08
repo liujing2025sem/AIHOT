@@ -3,18 +3,25 @@ import { createServer } from 'node:http';
 import { readFile,writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
+import { load } from 'cheerio';
+import { coldRequests,checkMedia,imageMime } from './supervision/preview-checks.ts';
 import { chromium } from 'playwright-core';
 
-const {values} = parseArgs({options:{cdp:{type:'string'},serve:{type:'boolean'},'skip-browser-in-sandbox':{type:'boolean'}}});
-const root = path.resolve(import.meta.dirname,'../.data/Ticket-03-CMAX-4K');
+const {values} = parseArgs({options:{root:{type:'string'},cdp:{type:'string'},serve:{type:'boolean'},'skip-browser-in-sandbox':{type:'boolean'}}});
+const root = path.resolve(values.root ?? path.join(import.meta.dirname,'../.data/Ticket-03-CMAX-4K'));
 const receipt = JSON.parse(await readFile(path.join(root,'receipt.json'),'utf8'));
 const index = await readFile(path.join(root,'index.html'),'utf8');
 assert.ok(Buffer.byteLength(index)<45000);
+const $=load(index);
+const images=$('img[src]').map((_,img)=>$(img).attr('src')).get();
+for (const name of images) {
+  checkMedia(name,await readFile(path.join(root,name)),receipt.inventory[name].sha256);
+}
 if (values['skip-browser-in-sandbox']) {
   console.log('Static entry size verified.');
   process.exit(0);
 }
-const mime = {'.html':'text/html; charset=utf-8','.js':'text/javascript','.glb':'model/gltf-binary','.json':'application/json','.txt':'text/plain'};
+const mime = {...imageMime,'.html':'text/html; charset=utf-8','.js':'text/javascript','.glb':'model/gltf-binary','.json':'application/json','.txt':'text/plain'};
 const server = createServer(async (req,res) => {
   const name = new URL(req.url,'http://localhost').pathname.slice(1);
   if (req.method !== 'GET') {res.writeHead(405).end(); return;}
@@ -58,7 +65,8 @@ try {
       await page.waitForFunction(()=>Number(document.documentElement.dataset.lcp)>0,{},{polling:50});
       await page.waitForTimeout(300);
       results.lcpMs[kind].push(Number(await page.locator('html').getAttribute('data-lcp')));
-      assert.deepEqual(requests.map(u=>u.slice(base.length)).sort(),kind === 'baseline' ? [name] : ['assets/stage-loader.js',name]);
+      coldRequests(requests.map(u=>u.startsWith(base)?u.slice(base.length):u),name,images);
+      assert.ok(await page.locator('img').evaluateAll(imgs=>imgs.every(img=>img.naturalWidth>0)));
       assert.ok(await page.locator('html').evaluate(el=>el.scrollWidth<=el.clientWidth));
       await ctx.close();
     }
@@ -82,6 +90,7 @@ try {
       },fallback);
       await page.goto(base+'index.html');
       const trigger = page.locator('[data-stage-trigger]');
+      coldRequests(requests.map(u=>u.startsWith(base)?u.slice(base.length):u),'index.html',images);
       await trigger.click();
       await page.waitForSelector('[data-stage-status="'+(fallback?'static-fallback':'ready')+'"]',{timeout:10000});
       await trigger.click(); await trigger.click();
@@ -129,4 +138,3 @@ try {
     assert.ok(results.guideMedianMs<=2500 && results.guideMedianMs-results.baselineMedianMs<=200,'Mobile cold LCP budget');
   } finally {await browser.close();}
 } finally {server.close();}
-

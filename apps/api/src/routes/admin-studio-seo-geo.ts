@@ -3,6 +3,7 @@ import path from 'node:path';
 import { z } from 'zod';
 import { geoOutcomesFilter, commercialKbQuery, interlockDraftRequest, threeSitePreflightRequest, seoGeoBoardOptions } from '@aihot/contracts/studio-seo-geo';
 import { listPublishedGeoOutcomes, upsertPublishedGeoOutcome, recordAiCitationCheck, deletePublishedGeoOutcome, recordGscPageClickObservation, recordQualifiedInquiryConfirmation } from '@aihot/backend/studio/studio-geo-outcomes';
+import { ingestCitationBatch } from '@aihot/backend/studio/geo-citation-batch';
 import { sql } from '@aihot/backend/db';
 import { dryRunInterlockPreflight, dryRunThreeSitePreflight } from '@aihot/backend/interlock/release';
 import { compileLocalSiteDraftPack } from '@aihot/backend/studio/site-draft-pack';
@@ -27,6 +28,7 @@ import { body, orNotFound, param } from './admin.ts';
 
 export function registerAdminStudioSeoGeo(app: FastifyInstance, readKnowledge = createCommercialKbReader(path.join(REPO_ROOT, '.data', 'commercial-kb'))) {
   const base = '/api/admin/studio/seo-geo';
+  app.post(base + '/citation-batches', adminHandler(async (req,_reply,admin) => ingestCitationBatch(sql,body(req),actorOf(admin))));
   app.post(base + '/outdoor-cslim-pack', adminHandler(async (req,reply) => {
     const request = z.union([interlockDraftRequest.extend({market:outdoorMarkets.optional()}),
       z.strictObject({market:z.literal('GLOBAL').optional()})]).parse(body(req));

@@ -48,6 +48,16 @@ test('PG17 reconciles page windows, citation evidence and sales coverage under c
   const created = (await ok('',registration)).json<PublishedGeoOutcomeView>();
   assert.equal(created.publicationState,'draft_unreleased');
   assert.equal(created.origin,registration.origin);
+  const sample = {queryId:'CS-GEO-041',engine:'chatgpt',brandMention:true,citationUrl:created.publishedUrl,claims:[],sampledAt:'2025-01-01T12:00:00Z'};
+  const batch = {origin:registration.origin,batchId:'scheduled-run',outcomeId:created.id,samples:[sample]};
+  const sendBatch = () => app.inject({method:'POST',url:'/api/admin/studio/seo-geo/citation-batches',
+    headers:{'x-csrf-token':'dev'},payload:batch});
+  const batchResults=await Promise.all([sendBatch(),sendBatch()]);
+  for(const r of batchResults) assert.equal(r.statusCode,200,r.body);
+  const [stored]=await sql`SELECT value FROM settings WHERE key=${GEO_CITATIONS_SETTINGS_KEY}`;
+  assert.equal(stored.value.filter((c:{query:string})=>c.query===sample.queryId).length,1);
+  // Isolate the following manual-window scenarios from this independent historical sample.
+  await sql`DELETE FROM settings WHERE key=${GEO_CITATIONS_SETTINGS_KEY}`;
   const citePath = '/' + created.id + '/citation';
   const crmPath = '/' + created.id + '/inquiry-confirmation';
   await ok('/gsc-clicks',{...observation,id:'query-seven',granularity:'query_sample',clicks:7});
