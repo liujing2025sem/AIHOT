@@ -258,7 +258,14 @@ test('reader enhancements wait for visible code and update only the picture that
     assert.deepEqual(scripts,[],'reading the introduction must not download the offscreen highlighter');
     const source=page.locator('.prose pre code').first();
     assert.equal(await source.textContent(),codeSource);
+    const script = page.waitForResponse(response => {
+      const asset = new URL(response.url());
+      return asset.origin === origin && asset.pathname.startsWith('/assets/highlight-');
+    });
     await source.scrollIntoViewIfNeeded();
+    const loaded = await script;
+    assert.ok(loaded.ok(), 'the on-demand highlighter is served successfully');
+    assert.equal(await loaded.finished(), null);
     await expect(source).toHaveClass(/hljs/);
     assert.equal(await source.textContent(),codeSource,'colouring preserves the copyable text');
     assert.equal(scripts.length,1);
