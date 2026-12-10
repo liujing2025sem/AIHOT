@@ -50,6 +50,7 @@ export const config = {
   privateFeedHosts: (env.PRIVATE_FEED_HOSTS || "").split(",").map((v) => v.trim().toLowerCase()).filter(Boolean),
   feishuContentPushEnabled: bool("FEISHU_CONTENT_PUSH_ENABLED", false),
   get wpDraftPushEnabled(): boolean { return bool("WP_DRAFT_PUSH_ENABLED", false); },
+  get publishEnabled(): boolean { return bool("PUBLISH_ENABLED", false); },
   /** Deployment capability. WordPress writes require explicit deployment configuration. */
   get studioDeliveryMode(): 'manual' | 'wordpress' {
     const value = env.STUDIO_DELIVERY_MODE?.trim();

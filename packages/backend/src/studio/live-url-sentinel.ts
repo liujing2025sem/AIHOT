@@ -1,5 +1,7 @@
 import { load } from 'cheerio';
 import { z } from 'zod';
+import { guardedFetch } from '../lib/http-fetch.ts';
+import { belongsToSite, type Site } from '@aihot/contracts/geo-v4';
 
 const markets = new Map([['www.chipshow.com','MAIN'],['www.chipshowledusa.com','US'],['chipshow.eu','EU']]);
 export const targetSchema = z.object({
@@ -11,6 +13,17 @@ export const targetSchema = z.object({
   state:z.enum(['live','planned','discovery']), expectIndex:z.boolean().optional(), expectSchema:z.boolean().optional(),
 }).strict();
 export type Target=z.infer<typeof targetSchema>;
+
+export async function captureAuditPage(site:Site,url:string,read=guardedFetch) {
+  const check=(u:URL)=>{
+    if(u.protocol!=='https:' || !belongsToSite(u.href,site))throw new RangeError('网址不在本站采集范围');
+  };
+  check(new URL(url));
+  let redirects=0;
+  const r=await read(url,{maxBytes:2097152,timeoutMs:20000,maxRedirects:1,redirectPolicy:'same-origin',
+    validateRedirect:next=>{check(next);redirects++;}});
+  return {html:r.text(),capture:{status:r.status,finalUrl:r.url,redirects,robots:r.headers.get('x-robots-tag'),contentType:r.headers.get('content-type')}};
+}
 
 function isSchema(value:unknown):boolean {
   if (Array.isArray(value)) return value.some(isSchema);

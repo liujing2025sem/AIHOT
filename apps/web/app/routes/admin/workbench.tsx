@@ -3,6 +3,8 @@ import { BookOpenText, Files, Rss, Layers3, ArrowUpRight, Sparkles } from 'lucid
 import { useOperatorMode } from '../../features/admin/operator-mode';
 import { OPERATOR_STATUS_COPY } from '../../features/admin/operator-status-copy';
 import { WorkflowStepper } from '../../features/admin/workflow-stepper';
+import { WorkbenchGeo } from '../../features/admin/geo-v4-views';
+import { loadGeoOverview } from '../../lib/geo-v4.server';
 import type { Route } from './+types/workbench';
 import { adminGet } from '../../lib/admin.server';
 import { AdminPage, Badge, ButtonLink, Time } from '../../features/admin/ui';
@@ -20,11 +22,13 @@ const draftNextSteps: Record<string, string> = { draft: '完善正文', in_revie
 const pitchLabels: Record<string, string> = { unprepared: '待查资料', preparing: '查找资料中', ready: '待确认', insufficient: '待补依据', failed: '资料准备未完成', confirmed: '方向已确认' };
 
 export async function loader({ request }: Route.LoaderArgs) {
-  const [overview, pitches] = await Promise.all([
+  const site=new URL(request.url).searchParams.get('site');
+  const [overview, pitches, geo] = await Promise.all([
     adminGet<Overview>(request, '/api/admin/studio?tab=drafts'),
     adminGet<{ rows: Pitch[] }>(request, '/api/admin/studio/pitches'),
+    loadGeoOverview(request,site==='us'||site==='eu'?site:'global'),
   ]);
-  return { ...overview, pitches: pitches.rows };
+  return { ...overview, pitches: pitches.rows, geo };
 }
 export const meta = () => [{ title: '工作台 · Chipshow Studio' }];
 
@@ -42,6 +46,7 @@ export default function Workbench({ loaderData: data }: Route.ComponentProps) {
       : { title: '写下买家问题', hint: '写下问题，确认方向后生成英文稿。', button: '写下买家问题', to: '/admin/studio/pitch' };
   return <AdminPage title="工作台" actions={<ButtonLink size="sm" to="/admin/studio/seo-geo">SEO 与 GEO 增长作战台</ButtonLink>}>
     <WorkflowStepper active={resume ? (approved ? 4 : 3) : savedPitch ? 2 : 1}/>
+    <WorkbenchGeo first={data.geo}/>
     {activeTasks.length > 0 && <p className="mb-4 text-sm"><Link to="/admin/studio?tab=tasks" className="inline-flex min-h-12 items-center gap-2 rounded-control font-medium text-accent focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent">查看 {activeTasks.length} 项未完成任务<ArrowUpRight className="size-4" aria-hidden="true" /></Link></p>}
     <section className="workbench-resume" aria-labelledby="resume-title">
       <div className="workbench-resume-document">

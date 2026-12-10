@@ -16,6 +16,8 @@ import { GeoConversionKitCard } from '../../features/admin/geo-conversion-kit-ca
 import { GeoOutcomesPanel } from '../../features/admin/geo-outcomes-panel';
 import { InterlockPreflightPanel } from '../../features/admin/interlock-preflight-panel';
 import type { Route } from './+types/studio-seo-geo';
+import { GeoPanePage, PaneSwitch, panes } from '../../features/admin/geo-v4-views';
+import { loadGeoOverview } from '../../lib/geo-v4.server';
 import { adminGet } from '../../lib/admin.server';
 import { useAdminAction } from '../../features/admin/action';
 import { AdminPage, Badge, Button, ButtonLink, Card, CopyActionButton, DataTable, Time } from '../../features/admin/ui';
@@ -30,6 +32,10 @@ export async function loader({ request }: Route.LoaderArgs) {
   const params = new URL(request.url).searchParams;
   const tab = params.get('view'), period = params.get('window');
   const view = tab === 'preflight' || tab === 'ops' || tab === 'outcomes' ? tab : 'discover';
+  if (params.get('pane') === panes[view]) {
+    const requested=params.get('site'),site=requested==='us'||requested==='eu'?requested:'global';
+    return {view:'v4',pane:panes[view],site,first:await loadGeoOverview(request,site)} as const;
+  }
   const window = period === '7d' || period === 'all' ? period : '30d';
   const query = new URLSearchParams({view, window});
   const draftId = params.get('draftId');
@@ -76,7 +82,7 @@ export async function loader({ request }: Route.LoaderArgs) {
 }
 
 type PageData = Route.ComponentProps['loaderData'];
-function Funnel({board}: {board: PageData['funnel']}) {
+function Funnel({board}: {board: NonNullable<PageData['funnel']>}) {
   const expert = useOperatorMode() === 'expert';
   const {demand, questions, recommendations: r, drafts, social} = board;
   const stages: {title: string; value: string; detail: ReactNode; to: string}[] = [
@@ -326,10 +332,11 @@ const views = [
 
 export default function SeoGeoBoard({loaderData: data}: Route.ComponentProps) {
   const command = useAdminAction();
+  if (data.view==='v4')return <GeoPanePage key={data.site+data.pane} site={data.site} pane={data.pane} first={data.first}/>;
   const selectedAudit = data.view === 'preflight'
     ? data.draftAudits.find(a => a.draftId === data.personas.selectedDraftPersonaInput?.draftId)
     : undefined;
-  return <AdminPage title="SEO 与 GEO 增长作战台" actions={<span className="seo-connector-status"><Cable aria-hidden="true"/>GSC 使用 CSV 快照 · GA4、Bing 未接入</span>}>
+  return <AdminPage title="SEO 与 GEO 增长作战台" actions={<><span className="seo-connector-status"><Cable aria-hidden="true"/>GSC 使用 CSV 快照 · GA4、Bing 未接入</span><PaneSwitch view={data.view}/></>}>
     <div className="seo-geo-board">
       <WorkflowStepper active={data.view === 'outcomes' ? 4 : data.view === 'preflight' ? 3 : 1}/>
       <Funnel board={data.funnel}/>

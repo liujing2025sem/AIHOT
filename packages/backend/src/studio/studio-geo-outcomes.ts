@@ -1,3 +1,4 @@
+import { canonicalUrl } from '@aihot/contracts/geo-v4';
 import { z } from 'zod';
 import {
   AiCitationSnapshotSchema, inferChipshowSiteFromUrl,
@@ -124,10 +125,13 @@ function parseStoredCollection<T>(
   return parsed.data;
 }
 
-async function readStoredState(db: Db) {
-  const rows = await db<{ key: string; value: unknown }[]>`
+async function readStoredState(db: Db, settings?:{key:string;value:unknown}[]) {
+  const rows = settings ?? await db<{ key: string; value: unknown }[]>`
     SELECT key, value FROM settings WHERE key IN (${GEO_OUTCOMES_SETTINGS_KEY}, ${GEO_CITATIONS_SETTINGS_KEY},
       ${GEO_PAGE_CLICKS_SETTINGS_KEY}, ${GEO_INQUIRIES_SETTINGS_KEY})`;
+  return decodeOutcomeSettings(rows);
+}
+function decodeOutcomeSettings(rows:{key:string;value:unknown}[]) {
   const byKey = new Map(rows.map(r => [r.key, r.value]));
   return {
     outcomes: parseStoredCollection(byKey, GEO_OUTCOMES_SETTINGS_KEY, outcomesListSchema),
@@ -184,22 +188,60 @@ function observationForPage(o: PageRegistration, click: GscPageClickObservation)
   return samePage(o, {...click, publishedUrl:click.canonicalUrl});
 }
 
-export async function listPublishedGeoOutcomes(db: Db = sql, scope?: GeoOutcomesFilter): Promise<GeoOutcomesPanel> {
+type ProjectionInput={settings:{key:string;value:unknown}[];drafts:DraftMeta[];receipts:{id:string;draft:string;version:string;url:string}[]};
+/** A single statement gives the GEO overview one consistent set of registrations and their publication evidence. */
+export async function readGeoOutcomeProjection(db:Db,site:NonNullable<GeoOutcomesFilter['site']>) {
+  const [projection]=await db<ProjectionInput[]>`WITH evidence AS MATERIALIZED (
+    SELECT key,value FROM settings WHERE key IN (${GEO_OUTCOMES_SETTINGS_KEY},${GEO_CITATIONS_SETTINGS_KEY},${GEO_PAGE_CLICKS_SETTINGS_KEY},${GEO_INQUIRIES_SETTINGS_KEY})
+  ), selected AS MATERIALIZED (
+    SELECT r FROM evidence e CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(e.value)='array' THEN e.value ELSE '[]'::jsonb END) r
+    WHERE e.key=${GEO_OUTCOMES_SETTINGS_KEY} AND r->>'site'=${site} AND r->>'origin'='production_measured'
+  ), docs AS (
+    SELECT id,version,status,document->>'title_en' AS "titleEn",document->>'title_zh' AS "titleZh" FROM studio_drafts WHERE id IN (SELECT r->>'draftId' FROM selected)
+  ), latest AS (
+    SELECT DISTINCT ON(subject) after AS r FROM audit_log WHERE action='studio.publishing.receipt'
+    AND subject IN (SELECT 'studio-publication:'||(r->>'publishReceiptId') FROM selected) ORDER BY subject,id DESC
+  ), receipts AS (
+    SELECT r->>'id' AS id,r->>'draft_id' AS draft,r->>'version' AS version,r->>'url' AS url FROM latest
+    WHERE r->>'status'='published' AND r->>'visibility'='public' AND r->>'url' IS NOT NULL
+  ) SELECT coalesce((SELECT jsonb_agg(e) FROM evidence e),'[]') AS settings,
+    coalesce((SELECT jsonb_agg(d) FROM docs d),'[]') AS drafts,coalesce((SELECT jsonb_agg(p) FROM receipts p),'[]') AS receipts`;
+  const raw=decodeOutcomeSettings(projection!.settings);
+  const panel=await listPublishedGeoOutcomes(db,{site},projection!,raw);
+  const checks = Map.groupBy(raw.citations, c => c.outcomeId);
+  const confirmations = Map.groupBy(raw.confirmations, c => c.outcomeId);
+  const registrations = new Map(raw.outcomes.map(o => [o.id, o]));
+  const history = panel.outcomes.map(o => {
+    const citations = checks.get(o.id) ?? registrations.get(o.id)!.citations;
+    return {
+      url: o.publishedUrl, publishedAt: o.publishedAt, conceptId: o.targetGeoTopicId ?? null,
+      verified: o.publicationState === 'published_verified',
+      citations: citations.filter(c => (c.origin ?? o.origin) === 'production_measured' && c.status !== 'unmeasured')
+        .map(c => ({ checkedAt: c.checkedAt, cited: c.status === 'cited' && !!c.citedUrl && canonicalUrl(c.citedUrl) === canonicalUrl(o.publishedUrl) })),
+      inquiries: (confirmations.get(o.id) ?? []).filter(c => (c.origin ?? o.origin) === 'production_measured')
+        .map(({ windowStart, windowEnd, count }) => ({ windowStart, windowEnd, count })),
+    };
+  });
+  return {...panel,history,pageClicks:raw.clicks.filter(c=>c.site===site && c.origin==='production_measured' && c.granularity==='page_total')};
+}
+
+export async function listPublishedGeoOutcomes(db: Db = sql, scope?: GeoOutcomesFilter, projection?:ProjectionInput, raw?:ReturnType<typeof decodeOutcomeSettings>): Promise<GeoOutcomesPanel> {
+  const pageUrl=projection?canonicalUrl:normalizedGeoUrl;
   const filter = scope ?? {};
-  const { outcomes, citations, clicks, confirmations } = await readStoredState(db);
+  const { outcomes, citations, clicks, confirmations } = raw ?? await readStoredState(db,projection?.settings);
   const origin = filter.origin ?? 'production_measured';
-  const canonical = filter.canonicalUrl && normalizedGeoUrl(filter.canonicalUrl);
+  const canonical = filter.canonicalUrl && pageUrl(filter.canonicalUrl);
   const pageByOutcome = new Map<string,string>();
   const selected = outcomes.filter(o => {
     if (o.origin !== origin || filter.site && o.site !== filter.site) return false;
-    const url = normalizedGeoUrl(o.publishedUrl);
+    const url = pageUrl(o.publishedUrl);
     if (canonical && canonical !== url) return false;
     pageByOutcome.set(o.id, o.site + '/' + url);
     return true;
   });
   // All indexes below are scoped to one origin.
   const outcomesByPage = Map.groupBy(selected, o => pageByOutcome.get(o.id)!);
-  const clicksByPage = Map.groupBy(clicks.filter(c => c.origin === origin), c => c.site + '/' + normalizedGeoUrl(c.canonicalUrl));
+  const clicksByPage = Map.groupBy(clicks.filter(c => c.origin === origin), c => c.site + '/' + pageUrl(c.canonicalUrl));
   const pageClicks = [...outcomesByPage.keys()].flatMap(key => clicksByPage.get(key) ?? []);
   const pageConfirmations = confirmations.filter(c => pageByOutcome.has(c.outcomeId));
   const citationsByOutcome = Map.groupBy(citations, c => c.outcomeId);
@@ -211,16 +253,16 @@ export async function listPublishedGeoOutcomes(db: Db = sql, scope?: GeoOutcomes
   const window = filter.windowStart && filter.windowEnd ? {windowStart:filter.windowStart, windowEnd:filter.windowEnd} : availableWindows[0] ?? null;
 
   const draftIds = [...new Set(selected.map(o => o.draftId))];
-  const drafts = draftIds.length ? await db<DraftMeta[]>`
+  const drafts = projection?.drafts ?? (draftIds.length ? await db<DraftMeta[]>`
     SELECT id, version, status, document->>'title_en' AS "titleEn", document->>'title_zh' AS "titleZh"
-    FROM studio_drafts WHERE id IN ${db(draftIds)}` : [];
+    FROM studio_drafts WHERE id IN ${db(draftIds)}` : []);
   const draftById = new Map(drafts.map(d => [d.id, d]));
   const subjects = selected.flatMap(o => o.publishReceiptId ? ['studio-publication:' + o.publishReceiptId] : []);
-  const receipts = subjects.length ? await db<{id:string; draft:string; version:string; url:string}[]>`
+  const receipts = projection?.receipts ?? (subjects.length ? await db<{id:string; draft:string; version:string; url:string}[]>`
     SELECT r->>'id' AS id, r->>'draft_id' AS draft, r->>'version' AS version, r->>'url' AS url
     FROM (SELECT DISTINCT ON(subject) after AS r FROM audit_log WHERE action='studio.publishing.receipt'
       AND subject IN ${db(subjects)} ORDER BY subject,id DESC) latest
-    WHERE r->>'status'='published' AND r->>'visibility'='public' AND r->>'url' IS NOT NULL` : [];
+    WHERE r->>'status'='published' AND r->>'visibility'='public' AND r->>'url' IS NOT NULL` : []);
 
   const receiptById = new Map(receipts.map(r => [r.id, r]));
   // Confirmations retain storage order across all sibling registrations of a page.
@@ -259,13 +301,13 @@ export async function listPublishedGeoOutcomes(db: Db = sql, scope?: GeoOutcomes
       if (c.status !== 'cited') return true;
       if (!c.citedUrl || inferChipshowSiteFromUrl(c.citedUrl) !== o.site) return false;
       return c.citedUrl === o.publishedUrl || chipshowOwnedUrlSchema.safeParse(c.citedUrl).success
-        && o.site + '/' + normalizedGeoUrl(c.citedUrl) === pageKey;
+        && o.site + '/' + pageUrl(c.citedUrl) === pageKey;
     });
     const count = versionInWindow ? page.count : null;
     const approved = draft?.status === 'approved' ? draft.version : null;
     const receipt = o.publishReceiptId && receiptById.get(o.publishReceiptId);
     const verified = o.origin === 'production_measured' && approved === o.draftVersion && receipt &&
-      receipt.draft === o.draftId && receipt.version === String(o.draftVersion) && normalizedGeoUrl(receipt.url) === normalizedGeoUrl(o.publishedUrl);
+      receipt.draft === o.draftId && receipt.version === String(o.draftVersion) && pageUrl(receipt.url) === pageUrl(o.publishedUrl);
     return {
       ...o, citations:evidence, platformStatus:latestPlatformCitationStatus(evidence),
       publicationState:verified ? 'published_verified' : draft && draft.status !== 'approved' ? 'draft_unreleased' : 'unverified_registration',

@@ -1,0 +1,423 @@
+import { z } from 'zod';
+import { CHIPSHOW_SITES } from './chipshow-sites.ts';
+
+export const SCHEMA_VERSION = 1 as const;
+export const SI_MIN_PAGES = 5;
+export const SI_MATURE_DAYS = 28;
+export const FLOW_WEIGHTS = Object.freeze({ FI: 25, LO: 25, OV: 20, WS: 15, SI: 15 });
+export const dimensions = ['FI', 'LO', 'OV', 'WS', 'SI'] as const;
+export const geoSite = z.enum(['global', 'us', 'eu']);
+export const pageKind = z.enum(['PRODUCT', 'SOLUTION', 'ARTICLE', 'FAQ', 'INDEX', 'ABOUT']);
+export const checkState = z.enum(['PASS', 'FAIL', 'PENDING_PM', 'GRAY', 'NA']);
+export const lampState = z.enum(['GREEN', 'YELLOW', 'RED', 'GRAY']);
+export const ruleIds = [
+  'D1',
+  'D2',
+  'D3',
+  'D4',
+  'D5',
+  'D6',
+  'U1',
+  'U2',
+  'U3',
+  'U4',
+  'U5',
+  'U6',
+  'T1',
+  'T2',
+  'T3',
+  'T4',
+  'T5',
+  'T6',
+] as const;
+export const geoId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/);
+const text = z.string().trim().min(1).max(1200);
+const instant = z.iso.datetime({ offset: true });
+const url = z
+  .httpUrl()
+  .max(2048)
+  .refine((v) => {
+    const u = new URL(v);
+    return !u.username && !u.password;
+  });
+const request = { requestId: z.uuid() };
+const version = { schemaVersion: z.literal(SCHEMA_VERSION) };
+const revision = z.int().nonnegative();
+const unique = (values: readonly string[]) => new Set(values).size === values.length;
+export type Site = z.infer<typeof geoSite>;
+export type PageKind = z.infer<typeof pageKind>;
+export type CheckState = z.infer<typeof checkState>;
+export type RuleId = (typeof ruleIds)[number];
+export type Dimension = (typeof dimensions)[number];
+
+export function belongsToSite(raw: string, site: Site): boolean {
+  const u = URL.parse(raw);
+  if (!u || !['http:', 'https:'].includes(u.protocol) || u.username || u.password || u.port) return false;
+  const owner = Object.values(CHIPSHOW_SITES).find((s) => s.geoKey === site)!;
+  let path: string;
+  try {
+    path = decodeURIComponent(u.pathname);
+  } catch (e) {
+    if (e instanceof URIError) return false;
+    throw e;
+  }
+  return (
+    [owner.ownedDomain, 'www.' + owner.ownedDomain].includes(u.hostname) &&
+    !/^\/(?:[a-z]{2}(?:[-_][a-z]{2,4})?|csm-sitemap\.xml|4edaa026)(?:\/|$)/i.test(path)
+  );
+}
+export function canonicalUrl(raw: string): string {
+  const u = new URL(raw);
+  const query = [...u.searchParams].filter(([k]) => !/^utm_/i.test(k)).sort(([a], [b]) => a.localeCompare(b));
+  const params = new URLSearchParams(query).toString(),
+    hash = u.hash.split(':~:text=')[0];
+  return (
+    u.host.toLowerCase().replace(/^www\./, '') +
+    u.pathname.replace(/\/+$/, '') +
+    (params ? '?' + params : '') +
+    (hash && hash !== '#' ? hash : '')
+  );
+}
+export const geoPlan = z
+  .strictObject({
+    version: z.int().positive(),
+    concepts: z
+      .array(
+        z.strictObject({
+          conceptId: geoId,
+          prompt: text,
+          topic: text,
+          track: z.enum(['NC', 'BC']),
+          rankEligible: z.boolean(),
+          factIds: z.array(geoId).max(32).default([]),
+        }),
+      )
+      .max(100),
+    engines: z.array(geoId).max(12),
+    targets: z.array(z.strictObject({ url, conceptId: geoId })).max(64),
+    cadenceDays: z.int().min(1).max(90),
+  })
+  .refine(
+    (p) =>
+      unique(p.engines) &&
+      unique(p.concepts.map((c) => c.conceptId)) &&
+      unique(p.concepts.map((c) => c.prompt.toLocaleLowerCase())) &&
+      p.targets.every((t) => URL.canParse(t.url)) &&
+      unique(p.targets.map((t) => canonicalUrl(t.url))) &&
+      p.targets.every((t) => p.concepts.some((c) => c.conceptId === t.conceptId)),
+    '计划概念、问题、引擎和页面必须唯一，页面必须关联计划概念',
+  );
+const brand = z.strictObject({
+  aliases: z.array(text).max(30),
+  narratives: z.array(z.strictObject({ entityId: geoId, expression: text, locked: z.boolean() })).max(80),
+  competitors: z
+    .array(z.strictObject({ name: text, aliases: z.array(text).max(20), domains: z.array(z.hostname()).max(12) }))
+    .max(30),
+});
+export const configWrite = z.strictObject({ ...request, expectedRevision: revision, plan: geoPlan, brand });
+export const configRecord = z.strictObject({
+  ...version,
+  revision,
+  plan: geoPlan.nullable(),
+  brand,
+  updatedAt: instant.nullable(),
+  lastRequest: z.strictObject({ id: z.uuid(), hash: z.hash('sha256') }).nullable(),
+});
+export type Plan = z.infer<typeof geoPlan>;
+export type Config = z.infer<typeof configRecord>;
+export const observation = z.strictObject({
+  conceptId: geoId,
+  engineId: geoId,
+  observedAt: instant,
+  text: z
+    .string()
+    .trim()
+    .min(1)
+    .max(16000)
+    .refine(
+      (s) => !/[\w.+-]+@[\w.-]+\.[a-z]{2,}|\bBearer\s+\S{8,}|-----BEGIN [A-Z ]*PRIVATE KEY-----/i.test(s),
+      '请先脱敏再导入',
+    ),
+  rank: z.enum(['FIRST', 'SECOND_THIRD', 'UNRANKED', 'NONE']).default('NONE'),
+  claims: z
+    .array(z.strictObject({ factId: geoId, value: text }))
+    .max(40)
+    .default([]),
+  citations: z
+    .array(z.strictObject({ url, factId: geoId, quote: text }))
+    .max(80)
+    .default([]),
+});
+export const runWrite = z
+  .strictObject({
+    ...request,
+    planVersion: z.int().positive(),
+    windowStart: instant,
+    windowEnd: instant,
+    answers: z.array(observation).max(1200),
+    auditIds: z.array(geoId).max(64).default([]),
+    supersedesRunId: geoId.nullable().default(null),
+    attributionEvidence: z
+      .strictObject({ valid: geoId, known: geoId, ai: geoId, highIntent: geoId.optional() })
+      .optional(),
+    reachabilityDay: z.iso.date().optional(),
+  })
+  .refine(
+    (r) =>
+      Date.parse(r.windowStart) < Date.parse(r.windowEnd) &&
+      unique(r.answers.map((a) => a.conceptId + '\0' + a.engineId)) &&
+      r.answers.every(
+        (a) =>
+          Date.parse(a.observedAt) >= Date.parse(r.windowStart) && Date.parse(a.observedAt) <= Date.parse(r.windowEnd),
+      ),
+    '观测窗口或概念与引擎的唯一槽位不符',
+  );
+export const sentinelEvidence = z.object({
+  url,
+  status: z.int().min(100).max(599).nullable(),
+  observedAt: instant,
+  state: z.enum(['live', 'planned', 'discovery']),
+});
+export const runRecord = z.strictObject({
+  ...version,
+  site: geoSite,
+  id: geoId,
+  createdAt: instant,
+  plan: geoPlan,
+  aliases: z.array(text),
+  input: runWrite,
+  sentinel: z.array(sentinelEvidence).max(200).optional(),
+});
+export const baselineWrite = z.strictObject({ expectedRevision: revision, runId: geoId.nullable() });
+const supplemental = z.strictObject({
+  robotsText: z.string().max(180000).optional(),
+  llmsText: z.string().max(100000).optional(),
+  sitemapUrls: z.array(url).max(2000).optional(),
+});
+export const offlineAudit = z.strictObject({
+  ...request,
+  targetUrl: url,
+  pageKind,
+  source: z.discriminatedUnion('kind', [
+    z.strictObject({ kind: z.literal('PASTED_HTML'), html: z.string().min(1) }),
+    z.strictObject({ kind: z.literal('LOCAL_DRAFT'), draftId: geoId, draftVersion: z.int().positive() }),
+    z.strictObject({ kind: z.literal('IMPORTED_SNAPSHOT'), html: z.string().min(1), observedAt: instant }),
+  ]),
+  evidence: supplemental.default({}),
+});
+export const liveAudit = z.strictObject({ ...request, targetUrl: url, pageKind, explicitUserAction: z.literal(true) });
+export const captureFacts = z.strictObject({
+  finalUrl: url,
+  status: z.int(),
+  redirects: z.int().nonnegative(),
+  robots: z.string().nullable(),
+  contentType: z.string().nullable(),
+});
+const strings = z.array(z.string());
+export const pageFacts = z.strictObject({
+  contentHash: z.hash('sha256'),
+  bytes: z.int().nonnegative(),
+  title: z.string(),
+  headings: strings,
+  mainText: z.string(),
+  lead: z.string(),
+  canonical: strings,
+  alternates: z.array(z.strictObject({ lang: z.string(), url: z.string() })),
+  metaRobots: strings,
+  links: z.array(z.strictObject({ label: z.string(), href: z.string() })),
+  schemaTypes: strings,
+  schemaInvalid: z.boolean(),
+  schemaNames: strings,
+  specText: z.string(),
+  identities: strings,
+  images: z.array(
+    z.strictObject({ src: z.string(), alt: z.string().nullable(), decorative: z.boolean(), caption: z.string() }),
+  ),
+  claims: z.array(
+    z.strictObject({
+      id: geoId,
+      entity: z.string(),
+      field: z.string(),
+      value: z.string(),
+      scope: z.enum(['product', 'comparison', 'region']),
+    }),
+  ),
+});
+export const auditRecord = z.strictObject({
+  ...version,
+  id: geoId,
+  site: geoSite,
+  createdAt: instant,
+  observedAt: instant,
+  targetUrl: url,
+  pageKind,
+  origin: z.enum(['PASTED_HTML', 'IMPORTED_SNAPSHOT', 'LOCAL_DRAFT', 'CONTROLLED_FETCH']),
+  facts: pageFacts,
+  evidence: supplemental,
+  capture: captureFacts.nullable(),
+});
+const meta = z.strictObject({
+  id: geoId,
+  createdAt: instant,
+  requestId: z.uuid(),
+  hash: z.hash('sha256'),
+  bytes: z.int().nonnegative(),
+});
+export const indexRecord = z.strictObject({
+  ...version,
+  revision,
+  baseline: geoId.nullable(),
+  runs: z.array(meta).max(24),
+  audits: z.array(meta).max(20),
+});
+export const generateWrite = z.strictObject({
+  kind: z.enum(['SCHEMA', 'FAQ', 'LLMS_TXT']),
+  entityId: geoId.optional(),
+  factIds: z.array(geoId).max(100).default([]),
+});
+export const checkWrite = z.strictObject({
+  mode: z.enum(['BRAND_RESTRUCTURE', 'FAITHFUL_TRANSLATION']),
+  source: z.string().max(32000),
+  candidate: z.string().max(32000),
+  bindings: z
+    .array(
+      z.strictObject({
+        entityId: geoId,
+        factId: geoId,
+        sourceLine: z.int().positive(),
+        candidateLine: z.int().positive(),
+        value: text,
+      }),
+    )
+    .max(150),
+  assets: z
+    .array(
+      z.strictObject({
+        kind: z.enum(['PHOTO', 'RENDER', 'ILLUSTRATION', 'UNKNOWN']),
+        placement: z.enum(['PRODUCT', 'CASE', 'CREDENTIAL']),
+        label: text,
+        provenanceId: geoId.nullable(),
+        rightsId: geoId.nullable(),
+      }),
+    )
+    .max(40),
+});
+export type Answer = z.infer<typeof observation>;
+export type Run = z.infer<typeof runRecord>;
+export type Audit = z.infer<typeof auditRecord>;
+export type PageFacts = z.infer<typeof pageFacts>;
+export type Fact = {
+  id: string;
+  entity: string;
+  field: string;
+  value: string;
+  sourceUrl: string;
+  site: Site;
+  approved: boolean;
+  publicAllowed: boolean;
+  scope?: string;
+};
+export type RawEvidence = { facts: ReadonlyMap<string, Fact>; independent: ReadonlySet<string> };
+export type Rule = {
+  id: RuleId;
+  title: string;
+  state: CheckState;
+  evidence: string;
+  order: { symptom: string; evidence: string; repair: string; acceptance: string } | null;
+};
+export type Measure = { score: number | null; numerator: number | null; denominator: number | null; reason: string };
+export type PageOutcome = {
+  url: string;
+  conceptId: string | null;
+  publishedAt: string;
+  verified: boolean;
+  citation: boolean | null;
+  qualified: boolean | null;
+};
+export type OutcomeHistory = Omit<PageOutcome, 'citation' | 'qualified'> & {
+  citations: { checkedAt: string; cited: boolean }[];
+  inquiries: { windowStart: string; windowEnd: string; count: number | null }[];
+};
+export type FlowResult = {
+  scores: Record<Dimension, Measure>;
+  total: number | null;
+  planned: number;
+  observed: number;
+  nc: number;
+  bc: number;
+  pending: string[];
+  risks: string[];
+  mature: number;
+  expectedAt: string | null;
+};
+export type GeoPane = 'visibility' | 'audit' | 'workshop' | 'impact';
+export type Money = {
+  valid: number | null;
+  highIntent: number | null;
+  ai: number | null;
+  known: number | null;
+  display: string;
+  windowStart: string;
+  windowEnd: string;
+};
+export type Lamp = {
+  id: string;
+  name: string;
+  state: z.infer<typeof lampState>;
+  value: string;
+  reason: string;
+  pane: GeoPane;
+};
+export type Decision = { title: string; evidence: string; action: string; pane: GeoPane; drawer?: string };
+export type Diff = {
+  comparable: boolean;
+  changedPlan: boolean;
+  reason: string;
+  slots: number;
+  before: Record<Dimension, Measure>;
+  after: Record<Dimension, Measure>;
+  deltas: Record<Dimension, number | null>;
+  changes: Record<Dimension, string>;
+  added: string[] | null;
+  lost: string[] | null;
+};
+export type AuditView = {
+  id: string;
+  targetUrl: string;
+  observedAt: string;
+  rules: Rule[];
+  counts: Record<CheckState, number>;
+  groups: { prefix: string; counts: Record<CheckState, number> }[];
+};
+export type Overview = {
+  site: Site;
+  asOf: string;
+  revision: number;
+  baseline: string | null;
+  newer: boolean;
+  collectEnabled: boolean;
+  gates: {
+    publishEnabled: boolean;
+    deliveryMode: 'manual' | 'wordpress';
+    draftPushEnabled: boolean;
+    collectEnabled: boolean;
+  };
+  flow: FlowResult;
+  diff: Diff | null;
+  lamps: Lamp[];
+  decisions: Decision[];
+  remaining: number;
+  money: Money;
+  audits: AuditView[];
+  runs: { id: string; start: string; end: string }[];
+  breakdown: { group: string; label: string; observed: number; mentions: number }[];
+  pages: PageOutcome[];
+  facts: { available: number; approved: number };
+};
+export type PolicyResult = {
+  checks: { title: string; state: CheckState; detail: string }[];
+  issues: string[];
+  pending: string[];
+  status: string;
+};
+export type Generated = { content: string; pending: string[]; sources: string[] };

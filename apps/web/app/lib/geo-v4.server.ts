@@ -1,0 +1,13 @@
+import type { Overview, Site } from '@aihot/contracts/geo-v4';
+import { adminGet } from './admin.server';
+
+export async function loadGeoOverview(request: Request, site: Site): Promise<{ data?: Overview; error?: string }> {
+  try {
+    const data = await adminGet<Overview>(request, '/api/admin/studio/seo-geo/v4/' + site + '/overview');
+    if (!Array.isArray(data.lamps)) return { error: '证据读取失败' };
+    return { data };
+  } catch (error) {
+    if (error instanceof Response && error.status >= 300 && error.status < 400) throw error;
+    return { error: '证据读取失败' };
+  }
+}

@@ -75,6 +75,8 @@ export interface GuardedFetchOptions {
   maxRedirects?: number;
   /** Keeps every hop on the original origin when the URL itself may carry credentials (never relaxes the automatic rule). */
   redirectPolicy?: "same-origin";
+  /** Validate the next path before DNS or a redirected request. */
+  validateRedirect?: (url: URL) => void;
   /** "egress" by default; see EgressRoute. */
   route?: EgressRoute;
   /**
@@ -150,6 +152,7 @@ export async function guardedFetch(input: string, opts: GuardedFetchOptions = {}
       await res.body?.cancel();
       if (hop >= maxRedirects) throw new Error("Too many redirects");
       const next = new URL(res.headers.get("location")!, url);
+      opts.validateRedirect?.(next);
       if (originBound && next.origin !== initialOrigin) throw new Error("Blocked cross-origin redirect for a protected request");
       url = await check(next.toString());
       if (((res.status === 301 || res.status === 302) && method === "POST") || (res.status === 303 && method !== "GET" && method !== "HEAD")) {

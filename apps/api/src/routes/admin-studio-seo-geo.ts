@@ -1,4 +1,4 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import path from 'node:path';
 import { readStudioInterlockDocument } from '@aihot/backend/studio/studio-interlock-document';
 import type { DraftPreflightSources, InterlockDraftRequest } from '@aihot/contracts/studio-interlock';
@@ -18,7 +18,7 @@ import { createCommercialKbReader } from '@aihot/backend/studio/commercial-kb';
 import { verifyTenderNotice } from '@aihot/backend/sources/tender-probe';
 import { actorOf } from '@aihot/backend/admin/auth';
 import { changeProjectCard } from '@aihot/backend/studio/studio';
-import { REPO_ROOT } from '@aihot/backend/config';
+import { config, REPO_ROOT } from '@aihot/backend/config';
 import {
   createSignalRecommendationCard, getSeoGeoCommandBoard, promoteSearchSignalToQuestion,
   recordStudioPersonaPreflight,
@@ -27,6 +27,9 @@ import {
 import { sendProblem } from '../http/respond.ts';
 import { adminHandler } from './admin-auth.ts';
 import { body, orNotFound, param } from './admin.ts';
+import { baselineWrite,checkWrite,configWrite,generateWrite,geoId,geoSite,liveAudit,offlineAudit,runWrite,type Site } from '@aihot/contracts/geo-v4';
+import { createAudit,contentCheck,contentGenerate,importRun,overview,readConfig,readRun,requireSiteUrl } from '@aihot/backend/studio/geo-v4-service';
+import { deleteRun,GeoProblem,setBaseline,updateConfig } from '@aihot/backend/studio/geo-v4-store';
 
 /** Editorial provenance for the selected revision. Only the dry-run endpoint issues a verdict. */
 function draftPreflightSources(input: InterlockDraftRequest): Promise<DraftPreflightSources | null> {
@@ -53,6 +56,7 @@ function draftPreflightSources(input: InterlockDraftRequest): Promise<DraftPrefl
 
 export function registerAdminStudioSeoGeo(app: FastifyInstance, readKnowledge = createCommercialKbReader(path.join(REPO_ROOT, '.data', 'commercial-kb'))) {
   const base = '/api/admin/studio/seo-geo';
+  registerGeoV4(app);
   app.post(base + '/citation-batches', adminHandler(async (req,_reply,admin) => ingestCitationBatch(sql,body(req),actorOf(admin))));
   app.post(base + '/outdoor-cslim-pack', adminHandler(async (req,reply) => {
     const request = z.union([interlockDraftRequest.extend({market:outdoorMarkets.optional()}),
@@ -150,4 +154,112 @@ export function registerAdminStudioSeoGeo(app: FastifyInstance, readKnowledge = 
   app.post(base + '/withdraw-baseline', adminHandler(async (_req, _reply, admin) => withdrawChipshowSeoGeoBaseline(actorOf(admin))));
   app.post(base + '/promote-signal', adminHandler(async (req, _reply, admin) => promoteSearchSignalToQuestion(body(req), actorOf(admin))));
   app.post(base + '/create-upgrade-card', adminHandler(async (req, _reply, admin) => createSignalRecommendationCard(body(req), actorOf(admin))));
+}
+
+const pagination = z.strictObject({
+  limit: z.coerce.number().int().min(1).max(50).default(20),
+  cursor: geoId.optional(),
+});
+function page<T extends { id: string }>(rows: T[], query: unknown) {
+  const { limit, cursor } = pagination.parse(query),
+    position = cursor ? rows.findIndex((r) => r.id === cursor) : -1;
+  if (cursor && position < 0) throw new GeoProblem(422, '分页位置已失效，请从首条重新读取');
+  const items = rows.slice(position + 1, position + 1 + limit);
+  return { items, nextCursor: position + 1 + limit < rows.length ? items.at(-1)!.id : null };
+}
+type Action = (req: FastifyRequest, reply: FastifyReply, site: Site, actor: string, now: string) => Promise<unknown>;
+function geoHandler(fn: Action) {
+  return adminHandler(async (req, reply, admin) => {
+    try {
+      return await fn(req, reply, geoSite.parse(param(req, 'site')), actorOf(admin), new Date().toISOString());
+    } catch (e) {
+      if (e instanceof z.ZodError)
+        return sendProblem(req, reply, {
+          status: 422,
+          code: 'invalid_geo_input',
+          detail: '提交内容不符合要求，请核对字段与所选站点',
+        });
+      if (e instanceof GeoProblem)
+        return sendProblem(req, reply, { status: e.statusCode, code: 'geo_request', detail: e.message });
+      req.log.error({ err: e }, 'geo v4 request failed');
+      return sendProblem(req, reply, { status: 500, code: 'geo_read_error', detail: '无法读取证据，请重试' });
+    }
+  });
+}
+export function registerGeoV4(app: FastifyInstance) {
+  const base = '/api/admin/studio/seo-geo/v4/:site';
+  app.get(
+    base + '/overview',
+    geoHandler(async (_req, _reply, site, _actor, now) => overview(sql, site, now)),
+  );
+  app.get(
+    base + '/runs',
+    geoHandler(async (req, _reply, site, _actor, now) => page((await overview(sql, site, now)).runs, req.query)),
+  );
+  app.post(
+    base + '/runs',
+    { bodyLimit: 2097152 },
+    geoHandler(async (req, reply, site, actor, now) => {
+      const result = await importRun(sql, site, runWrite.parse(req.body), actor, now);
+      return reply.code(result.replayed ? 200 : 201).send(result);
+    }),
+  );
+  app.get(
+    base + '/runs/:id',
+    geoHandler(async (req, _reply, site, _actor, now) => {
+      const { compare } = z.strictObject({ compare: z.enum(['prev', 'baseline']).default('prev') }).parse(req.query);
+      return readRun(sql, site, geoId.parse(param(req, 'id')), now, compare);
+    }),
+  );
+  app.delete(
+    base + '/runs/:id',
+    geoHandler(async (req, _reply, site, actor) => deleteRun(sql, site, geoId.parse(param(req, 'id')), actor)),
+  );
+  app.put(
+    base + '/baseline',
+    geoHandler(async (req, _reply, site, actor) => {
+      const v = baselineWrite.parse(req.body);
+      return setBaseline(sql, site, v.runId, v.expectedRevision, actor);
+    }),
+  );
+  app.get(
+    base + '/audits',
+    geoHandler(async (req, _reply, site, _actor, now) => page((await overview(sql, site, now)).audits, req.query)),
+  );
+  app.post(
+    base + '/audits',
+    { bodyLimit: 2097152 },
+    geoHandler(async (req, reply, site, actor, now) => {
+      const result = await createAudit(sql, site, offlineAudit.parse(req.body), actor, now);
+      return reply.code(result.replayed ? 200 : 201).send(result);
+    }),
+  );
+  app.post(
+    base + '/audits/live',
+    geoHandler(async (req, reply, site, actor, now) => {
+      if (!config.collectEnabled) throw new GeoProblem(403, '在线体检当前关闭，可粘贴本地源代码');
+      const result = await createAudit(sql, site, liveAudit.parse(req.body), actor, now);
+      return reply.code(result.replayed ? 200 : 201).send(result);
+    }),
+  );
+  app.get(
+    base + '/config',
+    geoHandler(async (_req, _reply, site) => readConfig(sql, site)),
+  );
+  app.put(
+    base + '/config',
+    geoHandler(async (req, _reply, site, actor, now) => {
+      const v = configWrite.parse(req.body);
+      for (const target of v.plan.targets) requireSiteUrl(target.url, site);
+      return updateConfig(sql, site, v, actor, now);
+    }),
+  );
+  app.post(
+    base + '/content/check',
+    geoHandler(async (req, _reply, site) => contentCheck(sql, site, checkWrite.parse(req.body))),
+  );
+  app.post(
+    base + '/content/generate',
+    geoHandler(async (req, _reply, site) => contentGenerate(sql, site, generateWrite.parse(req.body))),
+  );
 }
