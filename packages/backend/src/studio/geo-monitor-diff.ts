@@ -78,7 +78,7 @@ export function compareRuns(
   previous: Run,
   current: Run,
   evidence: RawEvidence,
-  audits: ScoredAudit[],
+  auditsAt: (asOf: string) => ScoredAudit[],
   history: OutcomeHistory[],
 ): Diff {
   const old = new Set(slots(previous)),
@@ -97,7 +97,7 @@ export function compareRuns(
     scoreFlows(
       r,
       evidence,
-      audits.filter((a) => Date.parse(a.audit.observedAt) <= Date.parse(r.input.windowEnd)),
+      auditsAt(r.input.windowEnd),
       pagesAt(history, r.input.windowEnd),
       r.input.windowEnd,
     );
@@ -135,6 +135,7 @@ export function compareRuns(
         ? '口径变更，仅比较共同槽位'
         : '同一监测口径',
     slots: matched.size,
+    asOf: { before: previous.input.windowEnd, after: current.input.windowEnd },
     before: left.scores,
     after: right.scores,
     deltas,
@@ -404,7 +405,7 @@ export function deriveOperations(input: {
     knownTargets.length &&
     knownTargets.every((t) => recent.some((a) => a.status === 200 && canonicalUrl(a.url) === canonicalUrl(t.url)))
   )
-    Object.assign(lamps[0]!, { state: 'GREEN', value: '已响应', reason: '重点页二十四小时内可达' });
+    Object.assign(lamps[0]!, { state: 'GREEN', value: '已响应', reason: '重点页 24 小时内可达' });
   const score = flow.scores.FI.score,
     drop = diff?.deltas.FI;
   if (flow.risks.length)

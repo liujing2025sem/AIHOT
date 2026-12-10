@@ -6,6 +6,8 @@ import Fastify from 'fastify';
 import postgres from 'postgres';
 import { sql, closeDb } from '@aihot/backend/db';
 import { config } from '@aihot/backend/config';
+import { studioDeliveryCapabilities } from '@aihot/backend/studio/studio-delivery';
+import { assertCollectEnabled } from '@aihot/backend/sources/valve';
 import { configWrite, runWrite, type Audit } from '@aihot/contracts/geo-v4';
 import {
   GeoProblem,
@@ -354,4 +356,132 @@ test('DB20 oversized imports return 413 and rejected sensitive fields do not ech
   });
   assert.equal(bad.statusCode, 422);
   assert.doesNotMatch(bad.body, /private@example|stack|SELECT/i);
+});
+
+test('DB21 overview reports the three execution valves across deployment inputs', async () => {
+  const keys = ['STUDIO_DELIVERY_MODE', 'WP_DRAFT_PUSH_ENABLED', 'COLLECT_ENABLED'] as const;
+  const saved = keys.map((key) => process.env[key]);
+  try {
+    for (const mode of ['', 'manual', 'wordpress', ' wordpress ']) {
+      for (const push of ['', 'false', 'true', 'manual', 'wordpress']) {
+        for (const collect of ['', 'false', 'true', 'manual', 'wordpress']) {
+          [process.env.STUDIO_DELIVERY_MODE, process.env.WP_DRAFT_PUSH_ENABLED, process.env.COLLECT_ENABLED] = [mode, push, collect];
+          const result = await app.inject(base + '/overview');
+          assert.equal(result.statusCode, 200);
+          const { valves } = result.json();
+          assert.deepEqual(valves, { studioDeliveryMode: mode.trim() || 'manual', wpDraftPushEnabled: push === 'true', collectEnabled: collect === 'true' });
+          const delivery = studioDeliveryCapabilities();
+          assert.equal(delivery.mode, valves.studioDeliveryMode);
+          assert.equal(delivery.draftPushAllowed, valves.studioDeliveryMode === 'wordpress' && valves.wpDraftPushEnabled);
+          if (valves.collectEnabled) assert.doesNotThrow(assertCollectEnabled);
+          else assert.throws(assertCollectEnabled, { statusCode: 409 });
+        }
+      }
+    }
+    for (const invalid of ['false', 'true']) {
+      process.env.STUDIO_DELIVERY_MODE = invalid;
+      assert.throws(studioDeliveryCapabilities, /manual or wordpress/);
+      assert.equal((await app.inject(base + '/overview')).statusCode, 500);
+    }
+  } finally {
+    keys.forEach((key, i) => {
+      if (saved[i] === undefined) delete process.env[key];
+      else process.env[key] = saved[i];
+    });
+  }
+});
+
+async function seedFact() {
+  const id = randomUUID();
+  await sql`INSERT INTO kb_records(record_id,cfg_id,record_type,display_title,item_label,source_value,commercial_copy,
+    record_status,use_permission,scope_text,source_family,requested_family,source_locator,source_doc_ref,source_snapshot_ref,
+    source_url,content_hash,normalized_state,region_scope,publishable)
+    VALUES(${id},'TestPanel','SPEC_PARAM','Test panel','Fixture width','480 mm','','VERIFIED','EDUCATIONAL','Test scope',
+    'drawing','drawing','sheet 1','fixture','fixture','https://www.chipshow.com/panel',repeat('a',64),'VERIFIED','GLOBAL',true)`;
+  return id;
+}
+
+test('DB22 a publishable verified record without a promotion has approved=false', async () => {
+  const previous = (await overview(sql, 'global', asOf)).facts;
+  const id = await seedFact();
+  assert.equal((await sql`SELECT 1 FROM kb_promotions WHERE record_id=${id}`).length, 0);
+  const current = (await overview(sql, 'global', asOf)).facts;
+  assert.equal(current.available, previous.available + 1);
+  assert.equal(current.approved, previous.approved);
+  const reply = await app.inject({ method: 'POST', url: base + '/content/generate', headers, payload: { kind: 'FAQ', factIds: [id] } });
+  assert.equal(reply.statusCode, 200);
+  assert.deepEqual(reply.json(), { content: '', pending: [id], sources: [] });
+});
+
+test('DB23 generation rejects client approvals and takes fact values only from the server projection', async () => {
+  const id = await seedFact();
+  await sql`INSERT INTO kb_promotions(record_id,actor,from_state,to_state,reason,target_site)
+    VALUES(${id},'Fixture reviewer','CANDIDATE','VERIFIED','Reviewed fixture drawing','GLOBAL')`;
+  const payload = { kind: 'FAQ', factIds: [id] };
+  const request = (body: Record<string, unknown>) => app.inject({ method: 'POST', url: base + '/content/generate', headers, payload: body });
+  for (const extra of [{ approved: true }, { publicAllowed: true }, { target_site: 'GLOBAL' }, { facts: [{ id, value: 'client value' }] }, { other: null }]) {
+    assert.equal((await request({ ...payload, ...extra })).statusCode, 422);
+  }
+  const reply = await request(payload);
+  assert.equal(reply.statusCode, 200);
+  assert.match(reply.json().content, /480 mm/);
+  assert.deepEqual(reply.json().sources, ['https://www.chipshow.com/panel']);
+});
+
+test('DB24 advancing the overview clock never changes the historical response or either comparison cutoff', async () => {
+  await setup();
+  const old = sample(0), next = sample(3);
+  await saveRun(sql, 'global', old, actor, asOf);
+  const { id } = await saveRun(sql, 'global', next, actor, asOf);
+  const first = await readRun(sql, 'global', id, old.windowStart, 'prev');
+  const later = await readRun(sql, 'global', id, asOf, 'prev');
+  assert.equal(first.asOf, next.windowEnd);
+  assert.deepEqual(first.diff?.asOf, { before: old.windowEnd, after: next.windowEnd });
+  assert.deepEqual(first, later);
+  const http = await app.inject(base + '/runs/' + id);
+  assert.equal(http.statusCode, 200);
+  assert.deepEqual(http.json(), later);
+  assert.equal((await overview(sql, 'global', asOf)).asOf, asOf);
+});
+
+async function protectedFingerprints() {
+  return sql.begin('isolation level repeatable read read only', async (tx) => {
+    const tables = await tx<{ tablename: string }[]>`SELECT tablename FROM pg_tables WHERE schemaname='public' ORDER BY tablename`;
+    const fingerprints: Record<string, string> = {};
+    for (const { tablename } of tables) {
+      const filter = tablename === 'settings' ? tx`WHERE key NOT LIKE 'studio.geo.v4.%'` : tx``;
+      const [row] = await tx<{ hash: string }[]>`SELECT encode(sha256(convert_to(
+        coalesce(jsonb_agg(to_jsonb(r) ORDER BY to_jsonb(r)::text COLLATE "C"),'[]')::text,'UTF8')),'hex') AS hash
+        FROM ${tx(tablename)} r ${filter}`;
+      fingerprints[tablename] = row!.hash;
+    }
+    return fingerprints;
+  });
+}
+
+test('DB25 all six v4 interfaces preserve every protected table and all non-v4 settings by SHA-256', async () => {
+  const id = await seedFact();
+  await sql`INSERT INTO settings(key,value) VALUES ('studio.geo_published_outcomes','[]'),('closure.fixture','{"present":true}')
+    ON CONFLICT (key) DO NOTHING`;
+  const before = await protectedFingerprints();
+  for (const table of ['kb_records','kb_promotions','media_lineage_assets','artifact_media_bindings','settings']) assert.ok(before[table]);
+  const config = await app.inject({ method: 'PUT', url: base + '/config', headers, payload: configInput() });
+  assert.equal(config.statusCode, 200, config.body);
+  const audit = await app.inject({ method: 'POST', url: base + '/audits', headers, payload: {
+    requestId: randomUUID(), targetUrl: 'https://www.chipshow.com/', pageKind: 'INDEX', source: { kind: 'PASTED_HTML', html: '<main>Panel</main>' },
+  } });
+  assert.equal(audit.statusCode, 201, audit.body);
+  const run = await app.inject({ method: 'POST', url: base + '/runs', headers, payload: { ...sample(0), auditIds: [audit.json().id] } });
+  assert.equal(run.statusCode, 201, run.body);
+  const check = await app.inject({ method: 'POST', url: base + '/content/check', headers, payload: {
+    mode: 'FAITHFUL_TRANSLATION', source: 'Panel', candidate: 'Panel', bindings: [], assets: [],
+  } });
+  assert.equal(check.statusCode, 200, check.body);
+  const generated = await app.inject({ method: 'POST', url: base + '/content/generate', headers, payload: { kind: 'SCHEMA', factIds: [id] } });
+  assert.equal(generated.statusCode, 200, generated.body);
+  assert.deepEqual(generated.json().pending, [id]);
+  const summary = await app.inject(base + '/overview');
+  assert.equal(summary.statusCode, 200, summary.body);
+  assert.deepEqual(summary.json().runs.map((r: { id: string }) => r.id), [run.json().id]);
+  assert.deepEqual(await protectedFingerprints(), before);
 });

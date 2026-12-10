@@ -137,9 +137,15 @@
 .geo-status.GRAY {
   color: var(--ink-2);
 }
+.geo-surface {
+  --geo-healthy-ink: #28674c;
+}
+[data-theme='dark'] .geo-surface {
+  --geo-healthy-ink: #83d2ac;
+}
 .geo-mark.GREEN,
 .geo-status.GREEN {
-  color: var(--ok-ink);
+  color: var(--geo-healthy-ink);
 }
 .geo-mark.YELLOW,
 .geo-status.YELLOW {
@@ -188,6 +194,11 @@
   color: var(--ink);
   font-size: 14px;
   line-height: 20px;
+}
+.geo-money small {
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 400;
 }
 .geo-page {
   display: grid;
@@ -245,7 +256,7 @@
   background: var(--ink);
 }
 .geo-track.missing {
-  background: repeating-linear-gradient(135deg, var(--line) 0 2px, transparent 2px 6px);
+  background: repeating-linear-gradient(135deg, var(--ink-3) 0 2px, transparent 2px 6px);
 }
 .geo-bar-value {
   font-size: 12px;
@@ -475,8 +486,21 @@
     padding: 16px 16px max(24px, env(safe-area-inset-bottom));
   }
   .geo-money {
-    grid-template-columns: 1fr 1fr 1.3fr;
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+  .geo-money > span {
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    min-height: 44px;
     gap: 8px;
+  }
+  .geo-money > span + span {
+    border-top: 1px solid var(--line);
+  }
+  .geo-money strong {
+    text-align: right;
+    text-wrap: pretty;
   }
   .geo-order > div {
     grid-template-columns: 1fr;

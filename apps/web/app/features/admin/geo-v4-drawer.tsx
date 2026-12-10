@@ -501,15 +501,15 @@ export function GeoDrawer({
                   <option value="PASTED_HTML">粘贴网页源代码</option>
                   <option value="LOCAL_DRAFT">本地稿件</option>
                   <option value="IMPORTED_SNAPSHOT">已保存的网页快照</option>
-                  <option value="live" disabled={!data?.collectEnabled}>
+                  <option value="live" disabled={!data?.valves.collectEnabled}>
                     在线单页体检
                   </option>
                 </select>
               </label>
-              <button type="button" disabled={!data?.collectEnabled} onClick={() => setSource('live')}>
+              <button type="button" disabled={!data?.valves.collectEnabled} aria-describedby={!data?.valves.collectEnabled ? 'geo-live-note' : undefined} onClick={() => setSource('live')}>
                 访问本站页面体检
               </button>
-              {!data?.collectEnabled && <small>在线体检当前关闭，可使用离线源代码。</small>}
+              {!data?.valves.collectEnabled && <small id="geo-live-note">在线体检当前关闭，可使用离线源代码。</small>}
               <Field label="页面网址" name="url" required />
               <label>
                 页面类型

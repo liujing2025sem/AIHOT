@@ -120,7 +120,7 @@ async function readContext(db: Sql, site: Site) {
 function deriveOverview(
   context: Awaited<ReturnType<typeof readContext>> | null,
   site: Site,
-  asOf: string,
+  now: string,
   selected?: string,
   comparison: 'prev' | 'baseline' = 'prev',
 ): Overview {
@@ -134,6 +134,7 @@ function deriveOverview(
     .sort((a, b) => Date.parse(b.input.windowEnd) - Date.parse(a.input.windowEnd));
   const selectedRun = selected ? records.find((r) => r.id === selected) : runs[0];
   if (selected && !selectedRun) throw new GeoProblem(404, '本站没有这期监测');
+  const asOf = selected && selectedRun ? selectedRun.input.windowEnd : now;
   const run = selectedRun ?? null,
     prior =
       run &&
@@ -145,15 +146,17 @@ function deriveOverview(
       [m.jpg, m.webp].map((url) => [url, { authorized: true, real: m.real }] as const),
     ),
   );
-  const audits = (state?.audits ?? []).map((a) => ({
-    audit: a,
-    rules: evaluate18(a.facts, a.pageKind, { ...a, ...evidence, asOf, assets }),
-  }));
+  const auditsAt = (cutoff: string) => (state?.audits ?? [])
+    .filter((a) => Date.parse(a.observedAt) <= Date.parse(cutoff))
+    .map((a) => ({
+      audit: a,
+      rules: evaluate18(a.facts, a.pageKind, { ...a, ...evidence, asOf: cutoff, assets }),
+    }));
+  const audits = auditsAt(asOf);
   const history = context?.outcomes.history ?? [];
-  const cutoff = selected && run && Date.parse(run.input.windowEnd) < Date.parse(asOf) ? run.input.windowEnd : asOf;
-  const pages = pagesAt(history, cutoff);
-  const flow = scoreFlows(run, evidence, audits, pages, cutoff);
-  const diff = run && prior ? compareRuns(prior, run, evidence, audits, history) : null;
+  const pages = pagesAt(history, asOf);
+  const flow = scoreFlows(run, evidence, audits, pages, asOf);
+  const diff = run && prior ? compareRuns(prior, run, evidence, auditsAt, history) : null;
   const views: AuditView[] = audits.map(({ audit: a, rules }) => {
     const counts = { PASS: 0, FAIL: 0, GRAY: 0, PENDING_PM: 0, NA: 0 },
       groups = ['D', 'U', 'T'].map((prefix) => ({ prefix, counts: { ...counts } }));
@@ -187,11 +190,9 @@ function deriveOverview(
     revision: state?.index.revision ?? 0,
     baseline: state?.index.baseline ?? null,
     newer: !context,
-    collectEnabled: config.collectEnabled,
-    gates: {
-      publishEnabled: config.publishEnabled,
-      deliveryMode: config.studioDeliveryMode,
-      draftPushEnabled: config.wpDraftPushEnabled,
+    valves: {
+      studioDeliveryMode: config.studioDeliveryMode,
+      wpDraftPushEnabled: config.wpDraftPushEnabled,
       collectEnabled: config.collectEnabled,
     },
     flow,
@@ -222,7 +223,7 @@ export async function readRun(db: Sql, site: Site, id: string, asOf: string, com
     data = deriveOverview(context, site, asOf, id, compare);
   const raw = context.state.runs.find((r) => r.id === id);
   if (!raw) throw new GeoProblem(404, '本站没有这期监测');
-  return { run: raw, flow: data.flow, diff: data.diff, breakdown: data.breakdown };
+  return { run: raw, asOf: data.asOf, flow: data.flow, diff: data.diff, breakdown: data.breakdown };
 }
 export async function createAudit(
   db: Sql,

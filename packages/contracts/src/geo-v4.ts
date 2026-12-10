@@ -370,6 +370,7 @@ export type Lamp = {
 };
 export type Decision = { title: string; evidence: string; action: string; pane: GeoPane; drawer?: string };
 export type Diff = {
+  asOf: { before: string; after: string };
   comparable: boolean;
   changedPlan: boolean;
   reason: string;
@@ -395,11 +396,9 @@ export type Overview = {
   revision: number;
   baseline: string | null;
   newer: boolean;
-  collectEnabled: boolean;
-  gates: {
-    publishEnabled: boolean;
-    deliveryMode: 'manual' | 'wordpress';
-    draftPushEnabled: boolean;
+  valves: {
+    studioDeliveryMode: 'manual' | 'wordpress';
+    wpDraftPushEnabled: boolean;
     collectEnabled: boolean;
   };
   flow: FlowResult;

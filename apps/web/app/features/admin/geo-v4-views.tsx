@@ -19,6 +19,7 @@ import { GeoDrawer } from './geo-v4-drawer';
 import './geo-v4.css';
 
 export const panes = { discover: 'visibility', preflight: 'audit', ops: 'workshop', outcomes: 'impact' } as const;
+const viewNames = { discover: '找机会', preflight: '上线前把关', ops: '运营维护', outcomes: '成效回流' };
 const viewFor = { visibility: 'discover', audit: 'preflight', workshop: 'ops', impact: 'outcomes' } as const;
 export const paneNames = { visibility: '可见度洞察', audit: '官网体检', workshop: '内容工坊', impact: '回报观察' };
 export const siteNames = { global: '全球站', us: '美国站', eu: '欧洲站' };
@@ -54,7 +55,7 @@ export function PaneSwitch({
   return (
     <nav aria-label="工作视图切换" className="geo-switch">
       <IntentLink to={'?view=' + view + '&site=' + site} aria-current={!active ? 'page' : undefined}>
-        原工作视图
+        {viewNames[view]}
       </IntentLink>
       <IntentLink to={urlFor(site, pane)} aria-current={active ? 'page' : undefined}>
         {paneNames[pane]}
@@ -135,13 +136,13 @@ function MoneyLine({ data }: { data: Overview }) {
   return (
     <IntentLink to={urlFor(data.site, 'impact')} className="geo-money" aria-label="查看本周询盘回报">
       <span>
-        本周有效询盘<strong>{m.valid ?? '待核对'}</strong>
+        本周有效询盘<strong>{m.valid ?? <><small>待核对</small> —</>}</strong>
       </span>
       <span>
-        高意向商机<strong>{m.highIntent ?? '待接入商机阶段'}</strong>
+        高意向商机<strong>{m.highIntent ?? <><small>商机阶段待接入</small> —</>}</strong>
       </span>
       <span>
-        已核实人工智能来源<strong>{m.display}</strong>
+        已核实人工智能来源<strong>{m.ai === null ? <><small>{m.display}</small> —</> : m.display}</strong>
       </span>
     </IntentLink>
   );

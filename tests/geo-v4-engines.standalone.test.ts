@@ -251,7 +251,7 @@ test('canonical URLs retain business queries, comparison intersects plans, obser
   later.input.windowEnd = '2026-12-15T00:00:00Z';
   later.plan.version++;
   later.plan.concepts.push({ ...concepts[0]!, conceptId: 'new' });
-  const diff = compareRuns(run, later, evidence, [], []);
+  const diff = compareRuns(run, later, evidence, () => [], []);
   assert.equal(diff.slots, 30);
   assert.equal(diff.changedPlan, true);
   assert.equal(diff.deltas.FI, 0);
@@ -277,6 +277,29 @@ test('cold cards, true zeros and the small-denominator money line', () => {
   assert.equal(cold.lamps.length, 5);
   assert.ok(cold.lamps.every((l) => l.state === 'GRAY'));
   assert.equal(cold.money.valid, null);
+});
+
+test('reachability stays green at 24 hours and becomes unknown one millisecond later', () => {
+  const status = (asOf: string) => deriveOperations({
+    site: 'global', asOf, run, flow: score(), audits: [], liveAudits: [], pages, diff: null, money: moneyLine(asOf, null),
+    reachHistory: [{ url, observedAt: day, status: 200, state: 'live' }],
+  }).lamps[0]!.state;
+  assert.equal(status('2026-12-07T23:59:59.999Z'), 'GRAY');
+  assert.equal(status('2026-12-09T00:00:00.000Z'), 'GREEN');
+  assert.equal(status('2026-12-09T00:00:00.001Z'), 'GRAY');
+});
+
+test('late registration does not reset the 28 Beijing days of a published page', () => {
+  const history = pages.map((p) => ({
+    ...p, publishedAt: '2026-10-01', registeredAt: '2026-12-10',
+    citations: [{ checkedAt: '2026-10-28', cited: true }],
+    inquiries: [{ windowStart: '2026-10-01', windowEnd: '2026-10-28', count: 1 }],
+  }));
+  const at = (cutoff: string) => scoreFlows(run, evidence, [], pagesAt(history, cutoff), cutoff);
+  assert.equal(at('2026-10-28T15:59:59.999Z').mature, 0);
+  const mature = at('2026-10-28T16:00:00.000Z');
+  assert.equal(mature.mature, 5);
+  assert.equal(mature.scores.SI.score, 100);
 });
 test('drafts use approved facts only and the rewrite guard catches cross-product swaps', () => {
   const result = generateContent(
@@ -328,7 +351,8 @@ test('historical SI uses observations available at each cutoff, including Beijin
     next = structuredClone(run);
   next.input.windowStart = old.input.windowEnd;
   next.input.windowEnd = '2026-12-15T00:00:00Z';
-  const diff = compareRuns(old, next, evidence, [], history);
+  const diff = compareRuns(old, next, evidence, () => [], history);
+  assert.deepEqual(diff.asOf, { before: old.input.windowEnd, after: next.input.windowEnd });
   assert.equal(diff.before.SI.score, 0);
   assert.equal(diff.after.SI.score, 100);
   assert.equal(pagesAt(history, '2026-12-08T10:30:00Z')[0]!.citation, false);

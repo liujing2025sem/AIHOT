@@ -10,6 +10,7 @@ import {
   configWrite,
   dimensions,
   geoPlan,
+  generateWrite,
   geoSite,
   lampState,
   offlineAudit,
@@ -37,6 +38,15 @@ test('three sites, five rule states and eighteen ordered rules have no aliases',
 });
 const plan = { version: 1, cadenceDays: 14, concepts: [], engines: ['one'], targets: [] };
 const id = '20123456-7890-4123-8123-123456789012';
+test('every generator accepts only fact selectors and rejects authority-bearing input', () => {
+  for (const kind of ['SCHEMA', 'FAQ', 'LLMS_TXT']) {
+    const request = { kind, entityId: 'Panel', factIds: ['width'] };
+    assert.ok(generateWrite.safeParse(request).success);
+    for (const key of ['approved', 'publicAllowed', 'promotions', 'site', 'facts', 'value', 'unrecognized']) {
+      assert.equal(generateWrite.safeParse({ ...request, [key]: true }).success, false);
+    }
+  }
+});
 test('writes reject client authority, unknown fields and duplicate engine slots', () => {
   const cfg = {
     requestId: id,
