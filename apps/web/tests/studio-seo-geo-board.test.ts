@@ -6,12 +6,12 @@ import { test } from 'node:test';
 import { chromium, expect } from '@playwright/test';
 import {
   CHIPSHOW_CRM_WIN_BASELINE, CHIPSHOW_DEFAULT_GEO_PERSONAS, CHIPSHOW_STRATEGIC_LANES,
-  qualifiedInquiryCommand, commercialKbQuery, evaluateSeoGeoReadiness, latestPlatformCitationStatus,
+  qualifiedInquiryCommand, evaluateSeoGeoReadiness, latestPlatformCitationStatus,
   recordAiCitationCheckCommand, recordPersonaPreflightCommand, saveGeoPersonasCommand,
   summarizeGeoOutcomes, summarizeGlobalStudioReceipts, upsertPublishedGeoOutcomeCommand,
   type GscRow, type ReconciledGeoOutcome, type SeoGeoBoardResponse,
 } from '@aihot/contracts/studio-seo-geo';
-import { createCommercialKbReader } from '@aihot/backend/studio/commercial-kb';
+import { startCommercialKnowledgePreview } from '../../../tests/commercial-knowledge-preview.ts';
 import { fakeApi, startWebServer, visit, writeCommercialKbFixture } from './web-server.ts';
 
 async function launchBrowser() {
@@ -47,21 +47,7 @@ function fixture(): SeoGeoBoardResponse {
 test('commercial knowledge opens on demand across editorial pages and copies only the edited manual card', async t => {
   const root = await mkdtemp(nodePath.join(tmpdir(), 'commercial-ui-'));
   t.after(() => rm(root, { recursive: true, force: true }));
-  const read = createCommercialKbReader(root), requests: string[] = [], writes: string[] = [];
-  const board = fixture();
-  const api = fakeApi(async (url, _res, req) => {
-    if (url.pathname.startsWith('/api/admin/') && req.method !== 'GET' && req.method !== 'HEAD') writes.push(url.pathname);
-    if (url.pathname === '/api/admin/me') return {name:'Operator',csrf:'fixture',dev:false};
-    if (url.pathname === base) return { ...board, view: url.searchParams.get('view') };
-    if (url.pathname === base + '/commercial-kb') {
-      requests.push(req.method!);
-      return read(commercialKbQuery.parse(Object.fromEntries(url.searchParams)));
-    }
-    if (url.pathname.endsWith('/questions')) return { rows: [], options: { roles: [], dimensions: [], sources: [] } };
-    if (url.pathname.endsWith('/recommendations')) return { rows: [], metrics: { adoptionRate:null, reasons:[] } };
-    if (url.pathname.startsWith('/api/admin/studio/')) return { rows: [] };
-  });
-  const web = await startWebServer(api);
+  const { web, requests, writes } = await startCommercialKnowledgePreview(root, fixture());
   t.after(web.stop);
   const manifest = await writeCommercialKbFixture(root);
   for (const route of [path, path + '?view=preflight', '/admin/studio/planning', '/admin/studio/planning?tab=questions', '/admin/studio/pitch']) {
@@ -393,14 +379,14 @@ for (const viewport of [{width:1440,height:900},{width:390,height:844}]) test('o
     await page.getByRole('button',{name:'复制 JSON-LD'}).click();
     await expect(page.getByText('已复制 JSON-LD ✓',{exact:true})).toBeVisible();
     assert.equal(JSON.parse(await page.evaluate(() => navigator.clipboard.readText()))['@type'],'TechArticle');
-    await expect(page.getByRole('heading',{name:'基于 CRM 历史结构的转化内容建议与项目投标材料核对'})).toBeVisible();
+    await expect(page.getByRole('heading',{name:'基于 CRM 历史结构的转化内容建议'})).toBeVisible();
     await page.getByRole('button',{name:'复制 llms.txt 词条'}).click();
     await expect(page.getByText('已复制 llms.txt 词条 ✓',{exact:true})).toBeVisible();
     const llmsCopied = await page.evaluate(() => navigator.clipboard.readText());
     assert.match(llmsCopied, /Cabinet service guide/);
     assert.doesNotMatch(llmsCopied, /[\u3400-\u9fff]|AIHOT|Unishine|Hemao/i);
-    await page.getByRole('button',{name:'复制英文 CAD 转化钩子块'}).click();
-    await expect(page.getByText('已复制英文 CAD 转化钩子块 ✓',{exact:true})).toBeVisible();
+    await page.getByRole('button',{name:'复制英文 CAD 排布与荷载说明'}).click();
+    await expect(page.getByText('已复制英文 CAD 排布与荷载说明 ✓',{exact:true})).toBeVisible();
     const cadCopied = await page.evaluate(() => navigator.clipboard.readText());
     assert.match(cadCopied, /CAD layout/i);
     assert.doesNotMatch(cadCopied, /[\u3400-\u9fff]|AIHOT|Unishine|Hemao/i);

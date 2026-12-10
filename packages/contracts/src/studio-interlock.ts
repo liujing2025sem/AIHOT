@@ -102,3 +102,10 @@ export const localDraftPackResult = z.discriminatedUnion('ok', [
   interlockPreflightFailure,
 ]);
 export type LocalDraftPackResult = z.infer<typeof localDraftPackResult>;
+
+export type DraftPreflightSources = {
+  site: StudioInterlockReview['site'];
+  jurisdiction: NonNullable<StudioInterlockReview['projectJurisdiction']> | null;
+  topicSyncedAt: string | null;
+  claims: { claimId: string; recordId: string; title: string; sourceFamily: string; requestedFamily: string; locator: string }[];
+};

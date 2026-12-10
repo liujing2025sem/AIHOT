@@ -20,6 +20,7 @@ function blankVersion() { return {issuedAt:'',text:'',lot:'',relation:'' as Rela
 export function TenderNoticePanel({taskId, versions}: {taskId?:string; versions?:NoticeVersions}) {
   const id=useId();
   const command=useAdminAction();
+  const [open, setOpen] = useState(false);
   const [rows,setRows]=useState(()=>versions?.map(v=>({issuedAt:v.issuedAt,text:JSON.stringify(v.clauses,null,2),lot:'',relation:(v.relation??'') as RelationChoice})) ?? [blankVersion(),blankVersion()]);
   const [error,setError]=useState('');
   const [comparing,setComparing]=useState(false);
@@ -70,9 +71,9 @@ export function TenderNoticePanel({taskId, versions}: {taskId?:string; versions?
   const effectiveDeadline = effectiveClauses?.deadline
     ? noticeDeadlineLabel(effectiveClauses.deadline, effectiveClauses.timezone)
     : null;
-  return <details className="min-w-0 rounded-card border border-line p-4">
+  return <details className="min-w-0 rounded-card border border-line p-4" onToggle={event => setOpen(event.currentTarget.open)}>
     <summary className="cursor-pointer font-semibold">公告与补遗核对</summary>
-    <div className="mt-4 grid min-w-0 gap-3 text-sm">
+    {open && <div className="mt-4 grid min-w-0 gap-3 text-sm">
       <p>按发布时间粘贴同一项目、同一标段的公告原文、网页源码或官方数据。也可按「采购范围：原文」「截标时间：原文」逐项粘贴。补遗只填变动项。</p>
       {rows.map((row,i)=><fieldset className="grid min-w-0 gap-2" key={i} disabled={comparing}>
         <legend className="font-semibold">{i===0?'原公告':'补遗或修订 '+i}</legend>
@@ -115,6 +116,6 @@ export function TenderNoticePanel({taskId, versions}: {taskId?:string; versions?
           <Button busy={command.isPending('单源试读')} disabled={comparing || !confirmed || !url.trim()} onClick={probe}>试读此公告</Button>
         </div>
       </details>
-    </div>
+    </div>}
   </details>;
 }

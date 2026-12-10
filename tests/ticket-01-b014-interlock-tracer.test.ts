@@ -155,6 +155,13 @@ test('B014 · isolated GSC signal to adopted GLOBAL draft, local RFQ and indepen
   await blocked('ARTIFACT_VERSION');
   await sql`UPDATE interlock_artifacts SET content_hash=${contentHash} WHERE id=${doc.artifactId}`;
 
+  const boardRead = await app.inject(geo.slice(0, -1) + '?view=preflight&draftId=' + encodeURIComponent(input.draftId));
+  assert.equal(boardRead.statusCode, 200, boardRead.body);
+  const sources = boardRead.json().draftSources;
+  assert.equal(sources.site, review.site);
+  assert.ok(Number.isFinite(Date.parse(sources.topicSyncedAt)));
+  assert.ok(sources.claims.length > 0);
+  assert.ok(sources.claims.every((row: { claimId: string }) => review.claimIds.includes(row.claimId)));
   const checked = await post(geo+'interlock-preflight', input);
   assert.equal(checked.statusCode, 200, checked.body);
   const preflight = interlockPreflightDryRunResult.parse(checked.json());

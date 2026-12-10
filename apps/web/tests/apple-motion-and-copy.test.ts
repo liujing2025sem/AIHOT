@@ -471,8 +471,9 @@ test("CopyActionButton morphs Copy -> Check ✓ without width jump, handles rapi
   await visit(page, web.origin + "/admin/studio/seo-geo?view=preflight");
 
   // Heading & refined copy check
-  await expect(page.getByRole("heading", { name: "基于 CRM 历史结构的转化内容建议与项目投标材料核对" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "基于 CRM 历史结构的转化内容建议" })).toBeVisible();
 
+  await expect(page.getByRole("heading", { name: "项目投标材料核对" })).toBeVisible();
   const checklistBtn = page.getByRole("button", { name: "复制英文投标与进场核对清单" });
   await expect(checklistBtn).toBeVisible();
   await expect(checklistBtn).toHaveAttribute("data-copy-state", "idle");
@@ -502,7 +503,7 @@ test("CopyActionButton morphs Copy -> Check ✓ without width jump, handles rapi
   for (const [btnName, statusText] of [
     ["复制英文 RFI 澄清块", "已复制英文 RFI 澄清块 ✓"],
     ["复制 llms.txt 词条", "已复制 llms.txt 词条 ✓"],
-    ["复制英文 CAD 转化钩子块", "已复制英文 CAD 转化钩子块 ✓"],
+    ["复制英文 CAD 排布与荷载说明", "已复制英文 CAD 排布与荷载说明 ✓"],
     ["复制 JSON-LD", "已复制 JSON-LD ✓"],
     ["复制本稿 JSON-LD", "已复制本稿 JSON-LD ✓"],
   ] as const) {
@@ -583,7 +584,7 @@ test("/admin/sources 92-site catalog tabs, busy button width lock, max-3 Toaster
   await expect(navBar).toHaveAttribute("data-nav-progress", "idle");
 
   for (const [label, expectedText] of [
-    ["上线前把关", "基于 CRM 历史结构的转化内容建议与项目投标材料核对"],
+    ["上线前把关", "基于 CRM 历史结构的转化内容建议"],
     ["发布后回流", "AI 搜索引用（4 平台）"],
     ["导入数据与费用复盘", "全站费用与孤儿回执台账"],
     ["今天写什么", "GSC 实测冲刺词"],
@@ -661,9 +662,14 @@ test('customer assets copy the selected notice, responsibility matrix and entere
     return await page.evaluate(()=>navigator.clipboard.readText());
   };
   assert.match(await copy('复制英文机会卡'),/Oregon Convention Center.*Addendum 2/s);
+  const initialMatrix = await copy('复制英文责任矩阵');
+  assert.match(initialMatrix, /Oregon Convention Center.*Building load path.*locally licensed PE\/SE/s);
   await page.getByLabel('采购实例').selectOption('NA-EX-PAVCO');
   assert.match(await copy('复制英文机会卡'),/BC Place centre-hung/);
-  assert.match(await copy('复制英文责任矩阵'),/Manufacturer \(Chipshow\).*Integrator.*PE\/SE/s);
+  const selectedMatrix = await copy('复制英文责任矩阵');
+  assert.match(selectedMatrix, /BC Place centre-hung.*Manufacturer \| Integrator \/ installer \| Buyer \/ design owner/s);
+  assert.match(selectedMatrix, /Award and scope.*Confirm the award record/s);
+  assert.doesNotMatch(selectedMatrix, /Oregon Convention Center|PE\/SE/);
   for(const [label,value] of [['整屏满载 kW','12'],['白天运行 kW','7'],['调光后夜间 kW','3'],['白天小时/日','8'],['夜间小时/日','4']]){
     await page.getByRole('spinbutton',{name:label,exact:true}).fill(value);
   }

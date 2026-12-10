@@ -27,7 +27,7 @@ export const SITE = {
    */
   subject: "LED 商显",
   /** 首页的完整标题（浏览器标签、搜索结果）。 */
-  homeTitle: "Chipshow Studio — LED 商显资讯与运营工作台",
+  homeTitle: "Chipshow Studio — LED 商显行业资讯",
   /** 主题目录页（/topics）的标题。 */
   topicsTitle: "LED 商显主题目录",
   /** 反馈表单输入框里的示例。 */
@@ -37,11 +37,11 @@ export const SITE = {
   /** 反馈表单邮箱框里的提示。 */
   feedbackEmailHint: "留下邮箱，我们可以回信联系你",
   /** 一句话介绍：搜索引擎、分享卡片、RSS、llms.txt 会用。 */
-  description: "Chipshow 的 LED 商显资讯与运营工作台：阅读行业素材、查看原文、收藏线索，从同一入口进入日报、主题和内容后台。",
+  description: "阅读 Chipshow 汇集的 LED 商显行业新闻、显示技术与工程应用，按主题查阅报道和原始来源。",
   /** llms.txt 里一句话介绍下面的一段详细介绍（选填）。 */
   llmsIntro: null as string | null,
   /** 一行小字：分享图、海报下方。 */
-  tagline: "从行业资讯到运营素材",
+  tagline: "LED 商显技术与工程应用",
   /** 搜索引擎读到的关键词（首页结构化数据）。 */
   keywords: ["LED 商显", "LED 显示屏", "行业资讯", "Chipshow Studio"] as string[],
   /** 网站开始收录的年份（结构化数据的时间范围，选填）。 */
@@ -65,7 +65,7 @@ export const SITE = {
   /** 对外联系邮箱（选填）：llms.txt 和给 Agent 的使用说明里会写。 */
   contactEmail: null as string | null,
   /** 关于页底部的一行小字（选填）。 */
-  footerNote: "由 AIHOT 开源框架驱动",
+  footerNote: "Chipshow · LED 商显资讯",
   /** 中国大陆网站的 ICP 备案号（选填），填了就显示在侧栏底部和“我的”页底部，并链接到工信部备案系统。 */
   icp: null as string | null,
   /** 中国大陆网站的公安备案信息（选填），填了显示在侧栏底部和“我的”页底部。 */
@@ -149,14 +149,14 @@ export const ABOUT = {
   /** 大标题：第一行正常颜色，第二行强调色。 */
   headline: ["LED 商显每天都有新动静，", "从值得看的，到用得上的。"] as [string, string],
   /** 标题下面的一段话。{sources} 会换成实时的信源数（两边自动加空格，所以 {sources} 两边不写空格）；统计没取到时换成 sourcesFallback。 */
-  lead: `${SITE.name} 在本机连接{sources}个信源，集中阅读行业素材与编辑试验稿。当前处于本机验证阶段，日报和热点以各页实际内容为准。`,
+  lead: `${SITE.name} 汇集{sources}个信源，按主题汇集行业消息，保留报道日期与原文出处。`,
   sourcesFallback: "已配置的",
   /** 信源河动画下面的四个环节。 */
   steps: {
-    collect: "复用已配置的信源；本机素材试验不代表持续自动采集已经验收。",
-    store: "全部资讯保留原文入口；同一事件的归并和热点，以实际已有数据为准。",
-    select: "阅读标题、摘要和推荐理由，核对原文后再选作运营素材；试验稿保留原有标记。",
-    publish: "日报、周报、月报沿用原生阅读版面；未出刊时显示空状态，不补造期刊。",
+    collect: "从显示技术、工程应用和市场动态的信源中整理资讯。",
+    store: "从条目打开原文，同一事件的相关报道可对照阅读。",
+    select: "浏览摘要和入选理由，按需收藏值得跟进的报道。",
+    publish: "按日、周或月查阅已出版的合辑。",
   },
   /**
    * 作者块（选填），null 就不显示。

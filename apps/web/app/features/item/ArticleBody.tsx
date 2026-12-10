@@ -1,7 +1,7 @@
 // An article body as the server sent it (sanitised HTML, in the first HTML response), enhanced after
 // hydration: code blocks get a head with the language and a copy button and are coloured on demand,
 // and pictures that are not links open in the viewer, stepping through the body's pictures.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Lightbox, type LightboxImage } from "../../components/ui/Lightbox";
 import { copyText } from "../../lib/clipboard";
 
@@ -90,7 +90,9 @@ function enhanceCode(root: HTMLElement): () => void {
         code.classList.add("hljs");
         label.textContent = coloured.label;
       })
-      .catch(() => {});
+      .catch(() => {
+        if (!disposed && label.isConnected) label.textContent = "纯文本";
+      });
   }
   return () => {
     disposed = true;
@@ -102,6 +104,7 @@ function enhanceCode(root: HTMLElement): () => void {
 
 export function ArticleBody({ html }: { html: string }) {
   const ref = useRef<HTMLDivElement>(null);
+  const markup = useMemo(() => ({ __html: html }), [html]);
   const [images, setImages] = useState<LightboxImage[]>([]);
   const [open, setOpen] = useState<number | null>(null);
   useEffect(() => {
@@ -150,7 +153,7 @@ export function ArticleBody({ html }: { html: string }) {
   }, [html]);
   return (
     <>
-      <div ref={ref} className="prose" dangerouslySetInnerHTML={{ __html: html }} />
+      <div ref={ref} className="prose" dangerouslySetInnerHTML={markup} />
       <Lightbox images={images} index={open} onIndex={setOpen} onClose={() => setOpen(null)} />
     </>
   );

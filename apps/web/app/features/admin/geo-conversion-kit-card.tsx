@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { AlertTriangle, CheckCircle2, CircleAlert, FileCheck2, MinusCircle } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, CircleAlert, MinusCircle } from 'lucide-react';
 import {
   buildCadConversionCalloutEn,
   buildLlmsTxtEntry,
@@ -117,8 +117,9 @@ export function GeoConversionKitCard({
   const tierMeta = TIER_LABELS[bidCheck.tier];
 
   return (
+    <div className="preflight-commercial">
     <Card
-      title="基于 CRM 历史结构的转化内容建议与项目投标材料核对"
+      title="基于 CRM 历史结构的转化内容建议"
       right={readiness ? (
         <Badge tone={readiness.missingCount === 0 ? 'ok' : readiness.passedCount >= 2 ? 'warn' : 'bad'}>
           <span className="num text-ink">
@@ -127,12 +128,12 @@ export function GeoConversionKitCard({
           </span>
         </Badge>
       ) : (
-        <Badge tone="muted">{selectedDraft ? '待服务端评估' : '未选定稿件'}</Badge>
+        <Badge tone="muted">{selectedDraft ? '待评估' : '未选定稿件'}</Badge>
       )}
     >
       <div className="space-y-2">
         <p className="text-xs leading-5 text-ink-3">
-          CRM 脱敏历史结构参考（{crm.evidenceIdentity} · 截至 {crm.asOf} · {crm.sourceRef}）：三项指标使用各自独立分母，仅作内容优先级参考。
+          历史成交结构（截至 {crm.asOf}）。三项指标使用各自独立分母，仅作内容优先级参考。
         </p>
         <ul className="grid gap-2 sm:grid-cols-3" aria-label="CRM 三项独立分母基线">
           {crm.denominators.map(item => (
@@ -156,7 +157,7 @@ export function GeoConversionKitCard({
               当前稿件：<span lang="en">{selectedDraft.titleEn}</span> · <span className="num">v{selectedDraft.version}</span>
             </p>
             <p className="mt-1 text-ink-3">
-              等待后端完成结构化出处核验：结果返回前不显示通过状态，避免误判；下方纯英文模板仍可直接复制使用。
+              稿件出处待核验。可先复制英文投标清单与澄清问题。
             </p>
           </div>
         ) : (
@@ -170,11 +171,11 @@ export function GeoConversionKitCard({
               )}
             </div>
 
-            <ul className="grid gap-2.5 sm:grid-cols-2" aria-label="内容线索提示与服务端结构化出处校验">
+            <ul className="grid gap-2.5 sm:grid-cols-2" aria-label="内容线索提示与出处核对">
               {readiness.checks.map(check => {
                 const tone = check.passed ? 'ok' : !check.applicable ? 'muted' : 'warn';
                 const statusText = check.passed ? '已命中' : !check.applicable ? '不适用' : '待补充';
-                const kindLabel = check.kind === 'structured_evidence' ? '服务端结构化证据' : '内容线索提示';
+                const kindLabel = check.kind === 'structured_evidence' ? '已关联的证据记录' : '内容线索提示';
                 return (
                   <li key={check.id} className="min-w-0 rounded-card border border-line bg-surface-2 p-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -202,18 +203,11 @@ export function GeoConversionKitCard({
           </div>
         )}
 
-        <section
-          aria-label="客户成功项目投标材料核对"
-          className="space-y-3 rounded-card border border-line bg-surface-2 p-3.5"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="inline-flex items-center gap-1.5 text-sm font-semibold text-ink">
-              <FileCheck2 className="size-4 shrink-0 text-accent" aria-hidden="true" />
-              <span>项目投标与进场材料核对（先判适用性、后核证据 · 不算总百分比）</span>
-            </div>
-            <Badge tone={tierMeta.tone}>{tierMeta.label}</Badge>
-          </div>
-
+      </div>
+    </Card>
+    <Card title="项目投标材料核对" right={<Badge tone={tierMeta.tone}>{tierMeta.label}</Badge>}>
+      <div className="space-y-4">
+        <section aria-label="客户成功项目投标材料核对" className="space-y-3">
           <p className="text-xs leading-5 text-ink-3">{bidCheck.tierNoteZh}</p>
           {bidCheck.knowledgeCards?.map(card=><p key={card.kind+card.id} className="text-sm">已关联 · {card.title}（可核对依据 {card.evidenceIds.length} 项）</p>)}
 
@@ -325,8 +319,8 @@ export function GeoConversionKitCard({
             />
             <CopyActionButton
               text={cadCallout}
-              label="复制英文 CAD 转化钩子块"
-              onCopied={() => reportFeedback('已复制英文 CAD 转化钩子块 ✓')}
+              label="复制英文 CAD 排布与荷载说明"
+              onCopied={() => reportFeedback('已复制英文 CAD 排布与荷载说明 ✓')}
               onError={() => reportFeedback('复制失败，请展开下方预览手动复制。', 'error')}
             />
             <CopyActionButton
@@ -352,7 +346,7 @@ export function GeoConversionKitCard({
 
         <details open={expert} className={disclosure}>
           <summary className="cursor-pointer font-medium">
-            预览纯英文投标核对清单、RFI 澄清块、llms.txt、CAD 转化钩子与 D6 结构化证据核对
+            预览纯英文投标核对清单、RFI 澄清块、llms.txt、CAD 说明与 证据来源
           </summary>
           <div className="mt-3 space-y-3">
             <div>
@@ -376,7 +370,7 @@ export function GeoConversionKitCard({
               </div>
             )}
             <div>
-              <p className="font-semibold text-ink">英文 CAD 排布与荷载转化钩子块</p>
+              <p className="font-semibold text-ink">英文 CAD 排布与荷载说明</p>
               <pre lang="en" className="mt-1 whitespace-pre-wrap break-words rounded-control bg-surface p-2.5 font-mono text-xs text-ink-2">
                 {cadCallout}
               </pre>
@@ -384,7 +378,7 @@ export function GeoConversionKitCard({
             {compliance && (
               <div className="rounded-control border border-line bg-surface p-2.5 text-xs text-ink-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="font-semibold text-ink">D6 证据身份零污染核对（{compliance.schemaSpec}）</p>
+                  <p className="font-semibold text-ink">证据来源与使用权限</p>
                   <Badge tone={EVIDENCE_STATUS_LABELS[compliance.evidenceStatus].tone}>
                     {EVIDENCE_STATUS_LABELS[compliance.evidenceStatus].label}
                   </Badge>
@@ -399,7 +393,7 @@ export function GeoConversionKitCard({
                   <p className="mt-1 text-hot">来源链接非合法 HTTP(S) 地址，服务端已拒绝将其计入权威证据。</p>
                 )}
                 {compliance.legacyIdentitiesFound.length > 0 && (
-                  <p className="mt-1 text-hot">检测到旧枚举残留：{compliance.legacyIdentitiesFound.join(', ')}</p>
+                  <p className="mt-1 text-hot">检测到需更新的出处标识：{compliance.legacyIdentitiesFound.join(', ')}</p>
                 )}
               </div>
             )}
@@ -407,5 +401,6 @@ export function GeoConversionKitCard({
         </details>
       </div>
     </Card>
+    </div>
   );
 }

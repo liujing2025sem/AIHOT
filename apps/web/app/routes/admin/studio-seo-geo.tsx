@@ -4,7 +4,7 @@ import { useState, type ReactNode } from 'react';
 import { ArrowUpRight, Cable } from 'lucide-react';
 import { Link, useNavigate } from 'react-router';
 import {
-  CHIPSHOW_CRM_WIN_BASELINE, CHIPSHOW_STRATEGIC_LANES, SEO_GEO_RUBRIC, type CostBucket, type DraftAudit, type GscRow,
+  CHIPSHOW_CRM_WIN_BASELINE, CHIPSHOW_STRATEGIC_LANES, SEO_GEO_RUBRIC, type DraftPreflightSources, type CostBucket, type DraftAudit, type GscRow,
   type OrphanReceiptCategory, type SearchBatch, type SeedCounts, type ScopedSeoGeoBoard, type SeoGeoBoardResponse, type SignalKind,
   type SignalRow, type StrategicLaneKey,
 } from '@aihot/contracts/studio-seo-geo';
@@ -40,7 +40,7 @@ export async function loader({ request }: Route.LoaderArgs) {
       if (value) query.set(key,value);
     }
   }
-  const board = await adminGet<ScopedSeoGeoBoard>(request, endpoint+'?'+query);
+  const board = await adminGet<ScopedSeoGeoBoard & { draftSources?: DraftPreflightSources | null }>(request, endpoint+'?'+query);
   const {demand, questions, recommendations, drafts, social} = board;
   const funnel = {demand, questions, recommendations, drafts, social};
   if (board.view === 'preflight') {
@@ -49,7 +49,7 @@ export async function loader({ request }: Route.LoaderArgs) {
       conversionReadiness, llmsTxtEntry, cadConversionCalloutEn, d6ComplianceSummary,
     } = board;
     return {
-      view: board.view, funnel, draftAudits, projectMaterialCheck: board.projectMaterialCheck,
+      view: board.view, funnel, draftAudits, draftSources: board.draftSources ?? null, projectMaterialCheck: board.projectMaterialCheck,
       personas: {geoPersonas, geoPersonasCustomized, draftOptions, selectedDraftPersonaInput, personaJudgments},
       conversionKit: {conversionReadiness, llmsTxtEntry, cadConversionCalloutEn, d6ComplianceSummary},
       rubric: SEO_GEO_RUBRIC,
@@ -252,19 +252,37 @@ function Diagnostics({d}: {d: DraftAudit}) {
     </details>
   </div>;
 }
-function AuditTable({rows, rubric}: {rows: DraftAudit[]; rubric: typeof SEO_GEO_RUBRIC}) {
-  return <Card title="结构就绪度（0–100）" className="seo-audits">
-    <DataTable mobileStack rows={rows} rowKey={d => d.draftId} empty="暂无待预检的英文稿。" columns={[
+function AuditTable({rows, selected, rubric, evidenceGap}: {rows: DraftAudit[]; selected?: DraftAudit; evidenceGap?: string; rubric: typeof SEO_GEO_RUBRIC}) {
+  const current = selected ?? rows[0];
+  const other = rows.filter(row => row !== current);
+  const table = (audits: DraftAudit[]) => <DataTable mobileStack rows={audits} rowKey={d => d.draftId} empty="暂无待预检的英文稿。" columns={[
       {key:'draft',label:'英文稿与版本',render:d => <><strong lang="en">{d.titleEn}</strong><p>{d.titleZh}</p>
         <Badge>{{draft:'待编辑',in_review:'待审稿',approved:'已批准'}[d.status]}</Badge> <span className="num">v{d.version}</span> · <Time at={d.updatedAt}/>
         <Link className={'block '+linkStyle} to={'/admin/studio/drafts/'+encodeURIComponent(d.draftId)}>打开审稿台修复 →</Link></>},
       {key:'score',label:'总分',render:d => <Badge tone={d.total >= 80 ? 'ok' : d.total >= 60 ? 'warn' : 'bad'}><span className="num text-ink">{d.total}/100</span></Badge>},
       {key:'breakdown',label:'分项得分',render:d => <div className="flex flex-wrap gap-1">{rubric.map(r => <Badge key={r.key}><span className="num">{r.shortLabel} {d[r.key]}/{r.max}</span></Badge>)}</div>},
       {key:'fix',label:'修复与导出',render:d => <Diagnostics key={d.draftId+'-'+d.version} d={d}/>},
-    ]}/>
+    ]}/>;
+  return <Card title="结构就绪度（0–100）" className="seo-audits">
+    {current ? <div className="draft-readiness">
+      <div className="draft-readiness-score num"><strong>{current.total}</strong><span>/100</span></div>
+      <div className="min-w-0">
+        <p className="font-semibold">{current.titleZh || current.titleEn}</p>
+        <p className="text-xs text-ink-3"><span lang="en">{current.titleEn}</span> · 第 {current.version} 版 · {{draft:'待编辑',in_review:'待审稿',approved:'已批准'}[current.status]} · <Time at={current.updatedAt}/></p>
+        <div className="mt-2 flex flex-wrap gap-1">{rubric.map(r => <Badge key={r.key}><span className="num">{r.shortLabel} {current[r.key]}/{r.max}</span></Badge>)}</div>
+      </div>
+      <div className="min-w-0 text-sm">
+        {evidenceGap && <p className="mb-1 font-medium text-amber-ink">优先补证 · {evidenceGap}</p>}
+        <Diagnostics key={current.draftId + '-' + current.version} d={current}/>
+        <Link className={linkStyle} to={'/admin/studio/drafts/' + encodeURIComponent(current.draftId)}>打开审稿台核对 →</Link>
+      </div>
+    </div> : <p>暂无待预检的英文稿。</p>}
+    <div className="draft-audit-details">
+    {other.length > 0 && <details className={disclosure}><summary>查看其余 {other.length} 篇稿件</summary>{table(other)}</details>}
     <details className={disclosure}><summary className="cursor-pointer">查看 100 分制结构评分细则（25+25+20+20+10）</summary>
       <dl className="mt-2 space-y-2">{rubric.map(r => <div key={r.key}><dt className="num font-semibold">{r.label} · {r.max} 分</dt><dd>{r.rule}</dd></div>)}</dl>
     </details>
+    </div>
   </Card>;
 }
 
@@ -324,20 +342,19 @@ export default function SeoGeoBoard({loaderData: data}: Route.ComponentProps) {
           <SemrushPanel panel={data.semrushPanel} command={command} laneNames={data.laneNames}/>
         </>}
         {data.view === 'preflight' && <>
+          <AuditTable rows={data.draftAudits} selected={selectedAudit} rubric={data.rubric}
+            evidenceGap={data.conversionKit.conversionReadiness?.checks.find(c => c.applicable && !c.passed)?.labelZh}/>
           <InterlockPreflightPanel key={data.personas.selectedDraftPersonaInput?.draftId+'@'+data.personas.selectedDraftPersonaInput?.version}
-            draft={data.personas.selectedDraftPersonaInput} command={command}/>
-          <div className="grid min-w-0 grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1.2fr)_minmax(380px,1fr)]">
-            <AuditTable rows={data.draftAudits} rubric={data.rubric}/>
-            <GeoConversionKitCard
-              selectedDraft={data.personas.selectedDraftPersonaInput}
-              selectedAudit={selectedAudit}
-              projectMaterialCheck={data.projectMaterialCheck}
-              conversionReadiness={data.conversionKit.conversionReadiness}
-              llmsTxtEntry={data.conversionKit.llmsTxtEntry}
-              cadConversionCalloutEn={data.conversionKit.cadConversionCalloutEn}
-              d6ComplianceSummary={data.conversionKit.d6ComplianceSummary}
-            />
-          </div>
+            draft={data.personas.selectedDraftPersonaInput} sources={data.draftSources} command={command}/>
+          <GeoConversionKitCard
+            selectedDraft={data.personas.selectedDraftPersonaInput}
+            selectedAudit={selectedAudit}
+            projectMaterialCheck={data.projectMaterialCheck}
+            conversionReadiness={data.conversionKit.conversionReadiness}
+            llmsTxtEntry={data.conversionKit.llmsTxtEntry}
+            cadConversionCalloutEn={data.conversionKit.cadConversionCalloutEn}
+            d6ComplianceSummary={data.conversionKit.d6ComplianceSummary}
+          />
           <BuyerPersonaPreflightCard board={data.personas} command={command}/>
           <CustomerAssets/>
           <TenderNoticePanel key={selectedAudit?.taskId} taskId={selectedAudit?.taskId} versions={data.projectMaterialCheck?.tenderNoticeVersions}/>

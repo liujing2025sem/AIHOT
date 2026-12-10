@@ -6,7 +6,7 @@ const paths = [
   { number: "01", title: "读资讯", note: "精选与全部资讯，保留来源和试验稿标记。", to: "/all" },
   { number: "02", title: "看脉络", note: "原生热点、日报和主题，按已有数据展示。", to: "/daily" },
   { number: "03", title: "留线索", note: "详情页收藏，回到我的工作台继续阅读。", to: "/starred" },
-  { number: "04", title: "管内容", note: "通过管理员登录，进入原有内容与信源后台。", to: "/admin" },
+  { number: "04", title: "管内容", note: "编辑可登录查看稿件与信源。", to: "/admin" },
 ];
 
 const letters = [
@@ -58,7 +58,7 @@ export function FeatureRelease({ release, id }: { release: ChangelogRelease; id?
           <DisplayLines />
           <div className="relative pb-1 sm:py-8">
             <p className="text-[26px] font-bold tracking-[-0.035em] text-ink sm:text-[34px] lg:text-[38px]">{SITE.name}</p>
-            <p className="mt-3 text-[11px] tracking-[0.15em] text-accent">LED 商显 · 资讯与运营</p>
+            <p className="mt-3 text-[11px] tracking-[0.15em] text-accent">LED 商显 · 行业资讯</p>
           </div>
         </div>
         <h2 className="text-[19px] font-semibold leading-relaxed text-ink">{release.title}</h2>

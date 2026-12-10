@@ -1,5 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import path from 'node:path';
+import { readStudioInterlockDocument } from '@aihot/backend/studio/studio-interlock-document';
+import type { DraftPreflightSources, InterlockDraftRequest } from '@aihot/contracts/studio-interlock';
 import { z } from 'zod';
 import { geoOutcomesFilter, commercialKbQuery, interlockDraftRequest, threeSitePreflightRequest, seoGeoBoardOptions } from '@aihot/contracts/studio-seo-geo';
 import { listPublishedGeoOutcomes, upsertPublishedGeoOutcome, recordAiCitationCheck, deletePublishedGeoOutcome, recordGscPageClickObservation, recordQualifiedInquiryConfirmation } from '@aihot/backend/studio/studio-geo-outcomes';
@@ -25,6 +27,29 @@ import {
 import { sendProblem } from '../http/respond.ts';
 import { adminHandler } from './admin-auth.ts';
 import { body, orNotFound, param } from './admin.ts';
+
+/** Editorial provenance for the selected revision. Only the dry-run endpoint issues a verdict. */
+function draftPreflightSources(input: InterlockDraftRequest): Promise<DraftPreflightSources | null> {
+  return sql.begin('isolation level repeatable read read only', async tx => {
+    const loaded = await readStudioInterlockDocument(tx, input);
+    if (!loaded.doc || loaded.failures.includes('DRAFT_VERSION')) return null;
+    const review = loaded.review;
+    const [source] = await tx<{ region: DraftPreflightSources['site']; synced_at: Date | null }[]>`
+      SELECT w.region, t.synced_at
+      FROM interlock_work_items w JOIN interlock_artifacts a ON a.work_item_id = w.id
+      LEFT JOIN topic_bridge_322 t ON t.work_item_id = w.id AND t.question_id = ${review.questionId} AND t.owner_site = w.site
+      WHERE w.id = ${review.workItemId} AND w.site = ${review.site} AND a.id = ${review.artifactId}`;
+    if (!source) return null;
+    const claims = review.claimIds.length ? await tx<DraftPreflightSources['claims']>`
+      SELECT c.claim_id AS "claimId", r.record_id AS "recordId", r.display_title AS title,
+             r.source_family AS "sourceFamily", r.requested_family AS "requestedFamily", r.source_locator AS locator
+      FROM claims c JOIN claim_bindings b USING (claim_id) JOIN kb_records r USING (record_id)
+      WHERE c.claim_id IN ${tx(review.claimIds)} AND c.site = ${source.region}
+      ORDER BY c.claim_id, r.record_id` : [];
+    return { site: source.region, jurisdiction: review.projectJurisdiction ?? null,
+      topicSyncedAt: source.synced_at?.toISOString() ?? null, claims };
+  });
+}
 
 export function registerAdminStudioSeoGeo(app: FastifyInstance, readKnowledge = createCommercialKbReader(path.join(REPO_ROOT, '.data', 'commercial-kb'))) {
   const base = '/api/admin/studio/seo-geo';
@@ -59,7 +84,12 @@ export function registerAdminStudioSeoGeo(app: FastifyInstance, readKnowledge = 
     const result = replayCmaxInquiry(request.intent,request.action);
     return reply.code(result.ok ? 200 : 422).send({...result,externalWrites:0,releaseWritten:false});
   }));
-  app.get(base, adminHandler(async req => getSeoGeoCommandBoard(seoGeoBoardOptions.parse(req.query))));
+  app.get(base, adminHandler(async req => {
+    const board = await getSeoGeoCommandBoard(seoGeoBoardOptions.parse(req.query));
+    if (!('view' in board) || board.view !== 'preflight' || !board.selectedDraftPersonaInput) return board;
+    const { draftId, version } = board.selectedDraftPersonaInput;
+    return { ...board, draftSources: await draftPreflightSources({ draftId, draftVersion: version }) };
+  }));
   app.get(base + '/commercial-kb', adminHandler(async req => readKnowledge(commercialKbQuery.parse(req.query))));
   app.post(base + '/commercial-kb/bind', adminHandler(async (req, reply, admin) => {
     const input = z.object({taskId:z.string().min(1),kind:z.enum(['reply','replacement']),remove:z.boolean().optional(),id:z.string().trim().min(1).max(200)}).strict().parse(body(req));
