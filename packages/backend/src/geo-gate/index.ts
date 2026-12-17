@@ -70,7 +70,10 @@ export function evaluateRelease(candidate:ReleaseCandidate, config:GateConfig = 
   const isVmsTopic = candidate.isVmsTopic === true || candidate.topicBridge?.is_vms_topic === true;
   let schema: unknown;
   try { schema = extractSchema(candidate.markdown,candidate.sidecarJson); }
-  catch { errors.add('JSON_LD'); }
+  catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+    errors.add('JSON_LD');
+  }
   for (const error of schemaFailures(schema,body,candidate.expectedFaqs)) errors.add(error);
   const publicText = [prose,candidate.url,candidate.sourceUrl,JSON.stringify(schema)].join('\n');
   for (const error of hygieneFailures(publicText,candidate.site,{isVmsTopic})) errors.add(error);

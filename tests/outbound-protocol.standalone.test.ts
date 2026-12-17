@@ -25,7 +25,7 @@ before(async () => {
 });
 after(() => rm(directory, { recursive: true, force: true }));
 
-for (const route of ["direct", "proxy", "secure-proxy", "dns"] as const) {
+for (const route of ["direct", "proxy", "secure-proxy", "dns", "secure-dns"] as const) {
   test(`outbound ${route} negotiates HTTP/1.1 and retains TLS identity`, async () => {
     const { stdout } = await exec(process.execPath, ["--input-type=module", "-e", `
       import { readFileSync } from 'node:fs';
@@ -47,7 +47,8 @@ for (const route of ["direct", "proxy", "secure-proxy", "dns"] as const) {
           res.end(JSON.stringify({ Status: 0, Answer: [{ type: 1, data: '93.184.216.34', TTL: 60 }] }));
         } else res.end('ok');
       });
-      const proxy = route === 'secure-proxy' ? createSecureServer(options) : createServer();
+      const secure = route.startsWith('secure-');
+      const proxy = secure ? createSecureServer(options) : createServer();
       function tunnel(req, socket, head) {
         tunnels.push(req.url);
         const upstream = net.connect(origin.address().port, '127.0.0.1', () => {
@@ -61,7 +62,7 @@ for (const route of ["direct", "proxy", "secure-proxy", "dns"] as const) {
         socket.on('close', () => upstream.destroy());
       }
       proxy.on('connect', tunnel);
-      if (route === 'secure-proxy') {
+      if (secure) {
         proxy.on('secureConnection', socket => proxyProtocols.push(socket.alpnProtocol));
         proxy.on('stream', stream => { stream.respond({ ':status': 503 }); stream.end(); });
       }
@@ -76,13 +77,13 @@ for (const route of ["direct", "proxy", "secure-proxy", "dns"] as const) {
         if (options.host === '93.184.216.34') options = { ...options, host: '127.0.0.1', port: origin.address().port };
         return connect.call(this, options, ...rest);
       };
-      const proxyUrl = (route === 'secure-proxy' ? 'https' : 'http') + '://127.0.0.1:' + proxy.address().port;
+      const proxyUrl = (secure ? 'https' : 'http') + '://127.0.0.1:' + proxy.address().port;
       let error = null, agent;
       try {
         if (route === 'direct') {
           const result = await guardedFetch('https://93.184.216.34/item', { route: 'direct' });
           if (result.text() !== 'ok') throw new Error('response lost');
-        } else if (route === 'dns') {
+        } else if (route.endsWith('dns')) {
           await createEgressResolver(proxyUrl)('outbound.invalid');
         } else {
           agent = createEgressProxy(proxyUrl, async () => ['93.184.216.34']);
@@ -110,8 +111,8 @@ for (const route of ["direct", "proxy", "secure-proxy", "dns"] as const) {
       assert.equal(result.requests[0]!.host, "outbound.invalid");
       assert.equal(result.requests[0]!.sni, "outbound.invalid");
     }
-    if (route === "secure-proxy") assert.deepEqual(result.proxyProtocols, ["http/1.1"]);
-    if (route === "dns") {
+    if (route.startsWith("secure-")) assert.deepEqual(result.proxyProtocols, ["http/1.1"]);
+    if (route.endsWith("dns")) {
       assert.ok(result.requests.every(request => request.host === "cloudflare-dns.com" && request.sni === "cloudflare-dns.com"));
     }
   });

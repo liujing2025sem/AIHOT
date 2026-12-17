@@ -15,7 +15,7 @@ export function checkContent(
   evidence: RawEvidence,
   assets: ReadonlyMap<string, boolean>,
   narratives: Config['brand']['narratives'] = [],
-): PolicyResult {
+): PolicyResult & { bindingStates: ('PASS' | 'FAIL' | 'PENDING_PM')[] } {
   const issues: string[] = [],
     pending: string[] = [],
     source = input.source.split(/\r?\n/),
@@ -27,17 +27,24 @@ export function checkContent(
         issues.push(rule.entityId + ' 的已锁定品牌表达被改动');
     }
   }
-  for (const b of input.bindings) {
+  const bindingStates = input.bindings.map(b => {
     const a = source[b.sourceLine - 1] ?? '',
       c = candidate[b.candidateLine - 1] ?? '',
       fact = evidence.facts.get(b.factId);
-    if (!a.includes(b.value) || !c.includes(b.value) || !a.includes(b.entityId) || !c.includes(b.entityId))
-      issues.push(b.entityId + ' 的受保护字段发生变化：' + b.value);
-    if (!fact?.approved || !fact.publicAllowed) pending.push(b.factId);
-    else if (fact.entity !== b.entityId || fact.value !== b.value) issues.push(b.entityId + ' 与批签记录不符');
-    else if (a.includes(b.value) && c.includes(b.value) && a.includes(b.entityId) && c.includes(b.entityId))
-      verified.add(fact.id);
-  }
+    const intact = a.includes(b.value) && c.includes(b.value) && a.includes(b.entityId) && c.includes(b.entityId);
+    if (!intact) issues.push(b.entityId + ' 的受保护字段发生变化：' + b.value);
+    if (!fact?.approved || !fact.publicAllowed) {
+      pending.push(b.factId);
+      return intact ? 'PENDING_PM' : 'FAIL';
+    }
+    if (fact.entity !== b.entityId || fact.value !== b.value) {
+      issues.push(b.entityId + ' 与批签记录不符');
+      return 'FAIL';
+    }
+    if (!intact) return 'FAIL';
+    verified.add(fact.id);
+    return 'PASS';
+  });
   const tokens = (s: string) =>
     [
       ...s.matchAll(
@@ -90,6 +97,7 @@ export function checkContent(
   ];
   return {
     checks,
+    bindingStates,
     issues,
     pending: [...new Set(pending)],
     status: issues.length ? '需要修复' : pending.length ? '待产品经理批签' : '待核对证据',

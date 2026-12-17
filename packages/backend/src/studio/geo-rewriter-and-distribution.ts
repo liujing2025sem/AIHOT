@@ -3,9 +3,9 @@ import { z } from 'zod';
 import { chipshowSiteForHostname } from '@aihot/contracts/chipshow-sites';
 import { belongsToSite, geoId, geoSite } from '@aihot/contracts/geo-v4';
 import { normalizedGeoUrl } from '@aihot/contracts/studio-geo-revenue';
+import { channel, channelEntry as entry, channelRegistryWrite, geoLocale as locale, pageUrl } from '@aihot/contracts/geo-v5';
 import { seedingChannelFor } from './geo-citation-radar.ts';
 
-const locale = z.string().regex(/^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/i);
 const factIds = z.array(geoId).max(150);
 const copy = z.string().trim().min(1).max(32000);
 
@@ -87,10 +87,6 @@ export function runEeatSelfCheck(input: z.input<typeof eeatSelfCheckInputSchema>
   return { passed: issues.length === 0, issues, boundFactIds: [...bound] };
 }
 
-const pageUrl = z.httpUrl({ abort: true }).max(2048).refine(raw => {
-  const url = new URL(raw);
-  return url.protocol === 'https:' && !url.username && !url.password && !url.port;
-}, 'A public HTTPS URL without credentials is required');
 const canonical = pageUrl.refine(raw => {
   const url = new URL(raw);
   return chipshowSiteForHostname(url.hostname)?.canonicalHost === url.hostname &&
@@ -139,11 +135,6 @@ export function compileRewritePlan(input: z.input<typeof rewritePlanInputSchema>
   };
 }
 
-const channel = z.enum(['official_site', 'linkedin', 'youtube', 'reddit', 'github', 'medium', 'trade_press']);
-const entry = z.strictObject({
-  channel, url: pageUrl, backlink: pageUrl, publishedAt: z.iso.date(), source: z.string().trim().min(1).max(64).optional(),
-});
-
 function channelMatches(name: z.infer<typeof channel>, host: string) {
   if (chipshowSiteForHostname(host)) return name === 'official_site';
   const kind = seedingChannelFor(host).channel;
@@ -165,9 +156,8 @@ function attribution(row: z.infer<typeof entry>, canonicalUrl: string) {
       params.getAll(k).length === 1 && /^[a-z0-9][a-z0-9_-]{0,63}$/.test(v));
 }
 
-export const multiChannelDistributionInputSchema = z.strictObject({
-  site: geoSite, canonicalUrl: canonical, draftId: geoId, draftVersion: z.int().positive(),
-  entries: z.array(entry).min(1).max(100),
+export const multiChannelDistributionInputSchema = channelRegistryWrite.extend({
+  site: geoSite, canonicalUrl: canonical,
 }).superRefine((data, ctx) => {
   if (!belongsToSite(data.canonicalUrl, data.site))
     ctx.addIssue({ code: 'custom', path: ['canonicalUrl'], message: 'Canonical URL must belong to this site' });

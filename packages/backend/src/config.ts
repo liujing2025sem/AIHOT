@@ -49,6 +49,7 @@ export const config = {
   /** Whole host names of self-hosted feed services on private addresses; only listing fetches use them. */
   privateFeedHosts: (env.PRIVATE_FEED_HOSTS || "").split(",").map((v) => v.trim().toLowerCase()).filter(Boolean),
   feishuContentPushEnabled: bool("FEISHU_CONTENT_PUSH_ENABLED", false),
+  get feishuInternalEnabled(): boolean { return bool("FEISHU_INTERNAL_ENABLED", false); },
   get wpDraftPushEnabled(): boolean { return bool("WP_DRAFT_PUSH_ENABLED", false); },
   /** Deployment capability. WordPress writes require explicit deployment configuration. */
   get studioDeliveryMode(): 'manual' | 'wordpress' {

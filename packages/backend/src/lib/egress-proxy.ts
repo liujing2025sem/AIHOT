@@ -10,10 +10,21 @@ import { isBlockedAddress } from "./url.ts";
 export const OUTBOUND_HTTP_OPTIONS = { allowH2: false } as const;
 
 type Resolve = (hostname: string) => Promise<string[]>;
-type ConnectOptions<T> = Omit<Dispatcher.ConnectOptions<T>, "origin">;
+type ConnectOptions<T> = Omit<Dispatcher.ConnectOptions<T>, "origin"> & { servername?: string };
 type ConnectCallback<T> = (error: Error | null, data: Dispatcher.ConnectData<T>) => void;
 
-class PinnedProxyClient extends Client {
+// RFC 6066 excludes literal IPs from SNI. Keep the proxy origin intact for SAN verification.
+class ProxyClient extends Client {
+  override connect<T = null>(options: ConnectOptions<T>): Promise<Dispatcher.ConnectData<T>>;
+  override connect<T = null>(options: ConnectOptions<T>, callback: ConnectCallback<T>): void;
+  override connect<T = null>(options: ConnectOptions<T>, callback?: ConnectCallback<T>) {
+    const name = options.servername;
+    const params = name && net.isIP(name.replace(/^\[|\]$/g, "")) ? { ...options, servername: undefined } : options;
+    return callback ? super.connect(params, callback) : super.connect(params);
+  }
+}
+
+class PinnedProxyClient extends ProxyClient {
   private readonly resolve: Resolve;
   constructor(origin: URL, options: object, resolve: Resolve) {
     super(origin, options);
@@ -48,7 +59,10 @@ export function createEgressProxy(proxyUrl: string, resolve: Resolve, factory?: 
 
 /** The fixed DNS service is reached through the same outbound proxy, never the system resolver. */
 export function createEgressResolver(proxyUrl: string): Resolve {
-  const dns = new ProxyAgent({ uri: proxyUrl, ...OUTBOUND_HTTP_OPTIONS, proxyTls: OUTBOUND_HTTP_OPTIONS, maxResponseSize: 64 * 1024 });
+  const proxyHost = new URL(proxyUrl).hostname.replace(/^\[|\]$/g, "");
+  const dns = new ProxyAgent({ uri: proxyUrl, ...OUTBOUND_HTTP_OPTIONS, proxyTls: OUTBOUND_HTTP_OPTIONS,
+    ...(net.isIP(proxyHost) ? { clientFactory: (origin: URL, options: object) => new ProxyClient(origin, options) } : {}),
+    maxResponseSize: 64 * 1024 });
   const cache = new Map<string, { addresses: string[]; until: number }>();
   const pending = new Map<string, Promise<string[]>>();
   return (host) => {

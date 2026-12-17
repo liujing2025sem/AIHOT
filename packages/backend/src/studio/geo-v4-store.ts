@@ -39,7 +39,7 @@ const emptyConfig = (): Config => ({
 type Index = z.infer<typeof indexRecord>;
 const emptyIndex = (): Index => ({ schemaVersion: 1, revision: 0, baseline: null, runs: [], audits: [] });
 export type SiteState = { config: Config; index: Index; runs: Run[]; audits: Audit[] };
-function decode<T>(schema: z.ZodType<T>, value: unknown): T {
+export function decode<T>(schema: z.ZodType<T>, value: unknown): T {
   if (
     typeof value === 'object' &&
     value !== null &&
@@ -85,7 +85,7 @@ export async function readSiteState(tx: Tx, site: Site): Promise<SiteState> {
     throw new GeoProblem(409, '索引引用与站点快照不一致');
   return { config, index, runs, audits };
 }
-async function put(tx: Tx, name: string, value: unknown, actor: string) {
+export async function put(tx: Tx, name: string, value: unknown, actor: string) {
   await tx`INSERT INTO settings(key,value,updated_by) VALUES (${name},${tx.json(value as never)},${actor})
     ON CONFLICT (key) DO UPDATE SET value=excluded.value,updated_by=excluded.updated_by,updated_at=now()`;
 }

@@ -39,7 +39,7 @@ type Media = { asset: string; artifact: string; jpg: string; webp: string; real:
 type Cached = { fingerprint: string; facts: Map<string, Fact>; count: number; approved: number };
 const caches = new WeakMap<Sql, Map<Site, Cached>>();
 /** In this immutable import the only in-place fact update is a promotion, timestamped by kb_promotions.ts. */
-async function projection(tx: Tx, db: Sql, site: Site): Promise<Cached & { media: Media[] }> {
+export async function projection(tx: Tx, db: Sql, site: Site): Promise<Cached & { media: Media[] }> {
   let cache = caches.get(db);
   if (!cache) {
     cache = new Map();
@@ -292,12 +292,13 @@ export async function contentCheck(db: Sql, site: Site, input: z.infer<typeof ch
   return db.begin('isolation level repeatable read read only', async (tx) => {
     const truth = await projection(tx, db, site);
     const { config } = await readSiteState(tx, site);
-    return checkContent(
+    const { bindingStates: _, ...policy } = checkContent(
       input,
       { facts: truth.facts, independent: new Set() },
       new Map(truth.media.map((m) => [m.asset + '\0' + m.artifact, m.real])),
       config.brand.narratives,
     );
+    return policy;
   });
 }
 export async function contentGenerate(db: Sql, site: Site, input: z.infer<typeof generateWrite>) {

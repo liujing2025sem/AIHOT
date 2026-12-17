@@ -1,5 +1,10 @@
 import { z } from 'zod';
-import { CHIPSHOW_SITES } from '@aihot/contracts/chipshow-sites';
+import { load } from 'cheerio';
+import { decodeHTML } from 'entities';
+import { publicCopyIssue } from '../geo-gate/hygiene.ts';
+import { richResultNodes } from '../geo-gate/schema.ts';
+import { gscPreflightWrite, type GscPreflightResponse } from '@aihot/contracts/geo-v5';
+import { chipshowSiteForHostname, CHIPSHOW_SITES } from '@aihot/contracts/chipshow-sites';
 import { belongsToSite, checkState, geoSite, ruleIds, type RuleId } from '@aihot/contracts/geo-v4';
 
 const ruleResult = z.strictObject({
@@ -23,6 +28,7 @@ export const fourPartRemediationsInputSchema = z.strictObject({
   return !url.search && !url.hash && !/\/\/|%2f|%5c|%25|4edaa026|csm-sitemap\.xml/i.test(url.pathname);
 }, 'Audit target must be a clean URL on the selected English site, outside CSM');
 
+const category = (id: RuleId) => id.startsWith('D') ? 'findability' : id.startsWith('U') ? 'understandability' : 'trustworthiness';
 const market = {
   global: '全球站只写通用选型与可复算参数，地区规范、许可及库存交对应站点。',
   us: '美国站按 120/208/240/277V 60Hz 区分场地供电与型号输入，逐项核对 UL 48、FCC 证据。',
@@ -87,7 +93,7 @@ export function buildFourPartRemediations(input: z.input<typeof fourPartRemediat
     const pending = r.state === 'PENDING_PM';
     return {
       ruleId: r.id,
-      category: r.id.startsWith('D') ? 'findability' : r.id.startsWith('U') ? 'understandability' : 'trustworthiness',
+      category: category(r.id),
       priority,
       techKeyPoints: [point, market[site]],
       currentState: `${r.state} · ${r.title} · ${r.evidence}`,
@@ -103,4 +109,106 @@ export function buildFourPartRemediations(input: z.input<typeof fourPartRemediat
       ],
     };
   }).sort((a, b) => a.priority.localeCompare(b.priority) || a.ruleId.localeCompare(b.ruleId));
+}
+
+export const gscPreflightGateInputSchema = gscPreflightWrite.extend({ site: geoSite });
+type Blocker = GscPreflightResponse['blockers'][number];
+const guidance: Record<Blocker['code'], [RuleId, string, string, string]> = {
+  DATASET_LICENSE_INVALID: ['U3', '数据集许可地址缺失或无效', '核实授权后填写 license，例如 https://creativecommons.org/licenses/by/4.0/', '每个 Dataset 都有不含凭据的 HTTPS 许可地址。'],
+  JSON_LD_SYNTAX_INVALID: ['U3', 'JSON-LD 语法错误', '修复引号、逗号和括号。', '每个 JSON-LD 脚本都能单独解析。'],
+  VIDEO_UPLOAD_DATE_TIMEZONE: ['U3', '上传日期缺少有效时间或时区', '按原始时区填写，例如 2026-12-12T00:00:00+08:00。', 'uploadDate 为带时区的有效时间。'],
+  VIDEO_DURATION_FRACTIONAL_OR_INVALID: ['U3', '视频时长格式错误', '按实际整数时长填写，例如 PT13S。', 'duration 有单位且不含小数。'],
+  VIDEO_BODY_ORPHAN: ['U3', '正文缺少对应视频', '恢复可见播放器与对应锚点，或移除 VideoObject。', '正文能定位到视频。'],
+  IMAGE_OBJECT_LICENSE_MISSING: ['T5', '图片授权信息不完整', '核实并补齐 license、acquireLicensePage 和 copyrightNotice。', '两个授权地址均为 HTTPS，版权声明非空。'],
+  HEAD_MARKDOWN_ALTERNATE_TRAP: ['D4', '页头暴露 Markdown 替代页', '移除 Markdown link。', '页头无 Markdown 替代页。'],
+  RESERVED_WP_PAGE_QUERY_TRAP: ['D6', '询盘路径或分页参数冲突', '来源用 from_page=<slug>，美欧配置入口用 /contact-us/?studio_cfg=…', 'page 仅用于数字分页，配置入口正确。'],
+  CORE_PRODUCT_DOM_MUTATION: ['D5', '产品正文被改动', '恢复原 body，撤除注入标记。', '正文与基线一致且没有注入组件。'],
+  DISCONTINUED_OR_RETIRED_SKU: ['T1', '出现停产型号或推广旧款', '移除停产型号，核实 C-Carbon 或 C-Slim 的替代关系。', '仅保留明确标注的历史替代说明。'],
+  CROSS_MARKET_OR_STANDARD_LEAK: ['U5', '品牌、语言或地区标准冲突', '移除内部品牌，核对语言、供电、亮度单位和道路标准适用范围。', '只保留当前市场与用途适用的声明。'],
+};
+
+const excludedRoad = /(?:\bnon[- ]|\b(?:not covered by|does not require|excludes?|excluding|excluded from|exempt from|outside the scope of)\s+)EN[ -]*12966\b|\bEN[ -]*12966\s+(?:(?:is|does)\s+)?(?:not (?:applicable|required|apply|cover)|excluded|out of scope|applies to road VMS only)\b/gi;
+const marketLeaks = {
+  eu: /\b(?:(?:120|208|240|277)\s*V(?:AC|DC)?|60\s*Hz|UL\s*(?:48|1433)|NFPA\s*70|NEC|FCC\s*Part\s*15|nits)\b/i,
+  us: /\b(?:(?:230|400)\s*V(?:AC|DC)?|50\s*Hz|CE|EN\s*(?:55032|12966)|UKCA)\b/i,
+};
+
+export function evaluateGscRichResultPreflight(input: z.input<typeof gscPreflightGateInputSchema>): GscPreflightResponse {
+  const { site, targetUrl, html, baselineBodyHtml, locale, isVmsTopic } = gscPreflightGateInputSchema.parse(input);
+  const $ = load(html);
+  const body = $('body');
+  const findings = new Map<Blocker['code'], Blocker>();
+  function fail(code: Blocker['code'], evidence: string) {
+    if (findings.has(code)) return;
+    const [ruleId, symptom, repair, acceptance] = guidance[code];
+    findings.set(code, { code, ruleId, priority: 'P0', symptom, evidence: evidence.slice(0, 300), repair, acceptance });
+  }
+
+  $('head link').each((_, el) => {
+    const { type, rel, href } = el.attribs;
+    if (/^text\/markdown\b/i.test(type) || (/(?:^|\s)alternate(?:\s|$)/i.test(rel) && /\.md(?:[?#]|$)/i.test(href)))
+      fail('HEAD_MARKDOWN_ALTERNATE_TRAP', $.html(el));
+  });
+  $('a[href], form[action]').each((_, el) => {
+    const raw = el.name === 'a' ? el.attribs.href : el.attribs.action;
+    const url = URL.parse(raw, targetUrl);
+    if (!url || !chipshowSiteForHostname(url.hostname)) return;
+    if (url.searchParams.getAll('page').some(v => !/^\d+$/.test(v)) ||
+      (site !== 'global' && /^\/contact\/?$/i.test(url.pathname) && url.searchParams.has('studio_cfg')))
+      fail('RESERVED_WP_PAGE_QUERY_TRAP', raw);
+  });
+  const product = /^\/(?:[a-z]{2}(?:-[a-z]{2,4})?\/)?(?:products?|product-category)(?:\/|$)/i.test(new URL(targetUrl).pathname);
+  const marker = '[data-geo-inject], [data-aihot-inject], .chipshow-geo-strip, .geo-injected-banner';
+  if (product && ((baselineBodyHtml !== undefined && body.html() !== baselineBodyHtml) || body.is(marker) || body.find(marker).length))
+    fail('CORE_PRODUCT_DOM_MUTATION', targetUrl);
+
+  const scripts = $('script[type]').filter((_, el) => /^application\/ld\+json(?:\s*;|$)/i.test(el.attribs.type.trim()))
+    .map((_, el) => $(el).text()).get();
+  $('script,style,template,noscript,[hidden],[aria-hidden="true"]').remove();
+  $('[style]').filter((_, el) => /(?:display\s*:\s*none|visibility\s*:\s*hidden)\b/i.test(el.attribs.style)).remove();
+  const player = body.find('video').length || body.find('iframe[src]').toArray().some(el => /youtube|youtu\.be|vimeo|video/i.test(el.attribs.src));
+  const media = player || body.find('source[type],embed[src]').toArray().some(el => el.name === 'source'
+    ? /^video\//i.test(el.attribs.type) : /youtube|youtu\.be|vimeo|video/i.test(el.attribs.src));
+  const ids = new Set(body.find('[id]').map((_, el) => el.attribs.id).get());
+  const fields = [$('title').text(), ...$('meta[content]').map((_, el) => el.attribs.content).get(),
+    ...$('[alt]').map((_, el) => el.attribs.alt).get()];
+  $('br,p,li,h1,h2,h3,div,section,tr').each((_, el) => { $(el).before('\n').after('\n'); });
+  fields.push(body.text());
+  for (const [i, raw] of scripts.entries()) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw);
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
+      fail('JSON_LD_SYNTAX_INVALID', 'JSON-LD #' + (i + 1) + ' · ' + error.message);
+      continue;
+    }
+    for (const node of richResultNodes(parsed, fields)) {
+      const ref = 'JSON-LD #' + (i + 1) + ' ' + node.id;
+      if (node.datasetLicense) fail('DATASET_LICENSE_INVALID', ref + ' Dataset.license');
+      if (node.videoDate) fail('VIDEO_UPLOAD_DATE_TIMEZONE', ref + ' VideoObject.uploadDate');
+      if (node.videoDuration) fail('VIDEO_DURATION_FRACTIONAL_OR_INVALID', ref + ' VideoObject.duration');
+      if (node.imageLicense) fail('IMAGE_OBJECT_LICENSE_MISSING', ref + ' ImageObject');
+      const fragment = node.id.split('#')[1];
+      if (node.video && (!media || (fragment && !ids.has(fragment) && !player))) fail('VIDEO_BODY_ORPHAN', ref);
+    }
+  }
+  const copy = fields.join('\n');
+  const leak = publicCopyIssue(decodeHTML(html) + '\n' + copy, locale) ||
+    copy.match(/\b110[\s-–]*v(?:ac|dc|olts?)?\b/i)?.[0] ||
+    (site !== 'global' && copy.match(marketLeaks[site])?.[0]);
+  if (leak) fail('CROSS_MARKET_OR_STANDARD_LEAK', leak);
+  for (const sentence of copy.split(/\n+|[;!?。]|\.(?=\s|$)|\s+(?:but|however)\s+/i)) {
+    if (/\bc[- ]?beetle\b/i.test(sentence) || (/\bc[- ]?lite(?:-plus|\s+plus)?\b/i.test(sentence) &&
+      !/\b(?:retired|legacy|replaced by C-(?:Carbon|Slim))\b/i.test(sentence)))
+      fail('DISCONTINUED_OR_RETIRED_SKU', sentence);
+    if (!isVmsTopic && !/\bC-TRA-VMS\b/i.test(sentence) && /\bEN[ -]*12966\b/i.test(sentence.replace(excludedRoad, '')))
+      fail('CROSS_MARKET_OR_STANDARD_LEAK', sentence);
+  }
+  const blockers = [...findings.values()];
+  const packets = blockers.map(({ ruleId, priority, symptom, evidence, repair, acceptance }) => ({
+    ruleId, priority, category: category(ruleId), techKeyPoints: [symptom, market[site]],
+    currentState: evidence, fixCodeSnippet: repair, deploymentVerification: [acceptance],
+  }));
+  return { status: blockers.length ? 'FAIL' : 'PASS', site, targetUrl, blockers, packets };
 }

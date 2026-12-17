@@ -29,6 +29,13 @@ import { adminHandler } from './admin-auth.ts';
 import { body, orNotFound, param } from './admin.ts';
 import { baselineWrite,checkWrite,configWrite,generateWrite,geoId,geoSite,liveAudit,offlineAudit,runWrite,type Site } from '@aihot/contracts/geo-v4';
 import { createAudit,contentCheck,contentGenerate,importRun,overview,readConfig,readRun,requireSiteUrl } from '@aihot/backend/studio/geo-v4-service';
+import {
+  channelRegistryWrite, channelWithdrawWrite, gscPreflightWrite, remediationDecisionWrite, rewritePreviewWrite,
+} from '@aihot/contracts/geo-v5';
+import {
+  listDistributionChannels, previewGeoRewrite, readAuditRemediation, readCitationRadar, registerDistributionChannels,
+  runGscPreflightCheck, saveRemediationDecision, withdrawDistributionChannel,
+} from '@aihot/backend/studio/geo-v5-service';
 import { deleteRun,GeoProblem,setBaseline,updateConfig } from '@aihot/backend/studio/geo-v4-store';
 
 /** Editorial provenance for the selected revision. Only the dry-run endpoint issues a verdict. */
@@ -188,6 +195,21 @@ function geoHandler(fn: Action) {
 }
 export function registerGeoV4(app: FastifyInstance) {
   const base = '/api/admin/studio/seo-geo/v4/:site';
+  app.get(base + '/runs/:id/citation-radar', geoHandler(async (req, _, site) =>
+    readCitationRadar(sql, site, geoId.parse(param(req, 'id')))));
+  app.get(base + '/audits/:id/remediation', geoHandler(async (req, _, site) =>
+    readAuditRemediation(sql, site, geoId.parse(param(req, 'id')))));
+  app.post(base + '/audits/:id/remediation', geoHandler(async (req, _, site, actor) =>
+    saveRemediationDecision(sql, site, geoId.parse(param(req, 'id')), remediationDecisionWrite.parse(req.body), actor)));
+  app.post(base + '/preflight/gsc', { bodyLimit: 2097152 }, geoHandler(async (req, _, site) =>
+    runGscPreflightCheck(site, gscPreflightWrite.parse(req.body))));
+  app.post(base + '/workshop/rewrite-preview', geoHandler(async (req, _, site) =>
+    previewGeoRewrite(sql, site, rewritePreviewWrite.parse(req.body))));
+  app.get(base + '/channels', geoHandler(async (_req, _, site) => listDistributionChannels(sql, site)));
+  app.post(base + '/channels', geoHandler(async (req, _, site, actor) =>
+    registerDistributionChannels(sql, site, channelRegistryWrite.parse(req.body), actor)));
+  app.post(base + '/channels/:entryId/withdraw', geoHandler(async (req, _, site, actor) =>
+    withdrawDistributionChannel(sql, site, geoId.parse(param(req, 'entryId')), channelWithdrawWrite.parse(req.body), actor)));
   app.get(
     base + '/overview',
     geoHandler(async (_req, _reply, site, _actor, now) => overview(sql, site, now)),

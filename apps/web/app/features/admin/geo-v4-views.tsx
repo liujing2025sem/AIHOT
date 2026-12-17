@@ -16,6 +16,7 @@ import { IntentLink } from '../../components/ui/IntentLink';
 import { copyText } from '../../lib/clipboard';
 import { AdminPage } from './ui';
 import { GeoDrawer } from './geo-v4-drawer';
+import { Channels, CitationRadar, GscPanel, Remediation, RewritePanel } from './geo-v5-panels';
 import './geo-v4.css';
 
 export const panes = { discover: 'visibility', preflight: 'audit', ops: 'workshop', outcomes: 'impact' } as const;
@@ -375,6 +376,7 @@ function Results({ pane, data }: { pane: GeoPane; data: Overview }) {
     return (
       <>
         <FlowBars data={data} />
+        <CitationRadar data={data} />
         <section className="geo-section">
           <header className="geo-heading">
             <h2>回答与引用</h2>
@@ -427,6 +429,8 @@ function Results({ pane, data }: { pane: GeoPane; data: Overview }) {
   if (pane === 'audit')
     return (
       <>
+        <GscPanel key={'gsc-' + audit?.id} site={site} url={audit?.targetUrl} />
+        <Remediation key={audit?.id} site={site} id={audit?.id} />
         {audit ? (
           <AuditRules audit={audit} />
         ) : (
@@ -468,6 +472,7 @@ function Results({ pane, data }: { pane: GeoPane; data: Overview }) {
             已读取 {data.facts.available} 条商业记录，其中 {data.facts.approved} 条具备本站公开批签。
           </p>
         </section>
+        <RewritePanel site={site} />
         <section className="geo-section">
           <h2>待修工单</h2>
           {audit?.rules.some((r) => r.state === 'FAIL' || r.state === 'PENDING_PM') ? (
@@ -511,6 +516,7 @@ function Results({ pane, data }: { pane: GeoPane; data: Overview }) {
         )}
         <IntentLink to={'?view=outcomes&site=' + site}>打开发布登记</IntentLink>
       </section>
+      <Channels site={site} />
       <section className="geo-section">
         <h2>本周询盘</h2>
         <p className="geo-note">
@@ -552,7 +558,7 @@ export function GeoPanePage({ site, pane, first }: { site: Site; pane: GeoPane; 
           data.newer ? (
             <p role="status">数据版本较新，请更新工作台后再核对。</p>
           ) : (
-            <Results pane={pane} data={data} />
+            <Results key={site} pane={pane} data={data} />
           )
         ) : (
           <ReadState error={error} reload={reload} />

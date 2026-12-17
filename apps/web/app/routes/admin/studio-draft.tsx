@@ -667,9 +667,9 @@ function Editor({ row, stage, stageHeadingRef, note, setNote }: { row: Detail; s
       </Card>
       <Card title="单独下载正文">
         {row.status === 'approved' && !dirty ? <div className="flex flex-wrap gap-3">
-          {['md', 'html', 'json'].map(format => <a key={format} href={'/api/admin/studio/drafts/' + row.id + '/export?format=' + format + '&version=' + row.version} className="rounded-control border border-accent/30 px-4 py-3 text-sm font-medium text-accent">{'英文 ' + format.toUpperCase()}</a>)}
+          {['md', 'html', 'docx', 'json'].map(format => <a key={format} href={'/api/admin/studio/drafts/' + row.id + '/export?format=' + format + '&version=' + row.version} className="rounded-control border border-accent/30 px-4 py-3 text-sm font-medium text-accent">{'英文 ' + format.toUpperCase()}</a>)}
           <a href={'/api/admin/studio/drafts/' + row.id + '/export?format=review&version=' + row.version} className="rounded-control border border-line px-4 py-3 text-sm text-ink-3">内部中英审稿包</a>
-        </div> : <p className="text-sm leading-7 text-ink-3">人工审核通过并保存后，可下载 Markdown、HTML 和结构化稿件。</p>}
+        </div> : <p className="text-sm leading-7 text-ink-3">人工审核通过并保存后，可下载 Markdown、HTML、Word 和结构化稿件。</p>}
       </Card>
       {(!row.upgrade_context || row.status === 'approved' || row.wordpress.receipt) && <WordPressDraft row={row} dirty={dirty} busy={busy} run={run} />}
     </section>

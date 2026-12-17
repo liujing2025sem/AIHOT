@@ -3,6 +3,11 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { after, before, beforeEach, test } from 'node:test';
 import Fastify from 'fastify';
+import { unzipSync, strFromU8 } from 'fflate';
+import { CHIPSHOW_SITES } from '@aihot/contracts/chipshow-sites';
+import {
+  citationRadarResponse, channelRegistryResponse, auditRemediationResponse, rewritePreviewResponse,
+} from '@aihot/contracts/geo-v5';
 import postgres from 'postgres';
 import { sql, closeDb } from '@aihot/backend/db';
 import { config } from '@aihot/backend/config';
@@ -485,3 +490,119 @@ test('DB25 all six v4 interfaces preserve every protected table and all non-v4 s
   assert.deepEqual(summary.json().runs.map((r: { id: string }) => r.id), [run.json().id]);
   assert.deepEqual(await protectedFingerprints(), before);
 });
+
+for (const { geoKey: site, canonicalHost } of Object.values(CHIPSHOW_SITES)) {
+  const root = base.replace('/global', '/' + site);
+  const targetUrl = 'https://' + canonicalHost + '/guide/';
+  const post = (path: string, payload: object) => app.inject({ method: 'POST', url: root + path, headers, payload });
+  const other = site === 'us' ? 'eu' : 'us';
+
+  test(site + ' · saved audit, hash-locked decisions and offline GSC preflight', async () => {
+    const saved = { ...audit(), site, targetUrl };
+    await saveAudit(sql, site, saved, 'a'.repeat(64), actor);
+    const path = '/audits/' + saved.id + '/remediation';
+    assert.equal((await app.inject(root.replace('/' + site, '/' + other) + path)).statusCode, 404);
+    const read = async () => auditRemediationResponse.parse((await app.inject(root + path)).json());
+    const { contentHash, packets } = await read();
+    assert.ok(packets.some(p => p.ruleId === 'D3' && p.decision === null));
+    for (const decision of ['adopt', 'ignore']) {
+      const res = await post(path, { ruleId: 'D3', contentHash, decision });
+      assert.equal(res.statusCode, 200, res.body);
+      assert.equal((await read()).packets.find(p => p.ruleId === 'D3')?.decision, decision);
+    }
+    assert.equal((await post(path, { ruleId: 'D3', contentHash: '0'.repeat(64), decision: 'adopt' })).statusCode, 409);
+    assert.equal((await post('/preflight/gsc', { targetUrl: 'https://other.test/', html: 'test' })).statusCode, 422);
+    assert.equal((await post('/preflight/gsc', { targetUrl, html: 'C-Slim' })).json().status, 'PASS');
+    assert.equal((await post('/preflight/gsc', { targetUrl, html: 'C-Beetle' })).json().status, 'FAIL');
+  });
+
+  test(site + ' · one source of approved facts, paragraph diff, export parity and public-copy rejection', async () => {
+    const id = await seedFact();
+    await sql`INSERT INTO kb_promotions(record_id,actor,from_state,to_state,reason,target_site)
+      VALUES(${id},'Fixture reviewer','CANDIDATE','VERIFIED','Reviewed fixture drawing',${site.toUpperCase()})`;
+    const path = '/workshop/rewrite-preview';
+    const source = '# Panel\n\nTestPanel width 480 mm';
+    const candidate = '# Guide\n\nTestPanel width 480 mm';
+    const body = { source, candidate, mode: 'BRAND_RESTRUCTURE', canonicalUrl: targetUrl,
+      impressions: 12, clicks: 3, query: 'display sizes', factIds: [id] };
+    const reply = await post(path, body);
+    assert.equal(reply.statusCode, 200, reply.body);
+    const result = rewritePreviewResponse.parse(reply.json());
+    assert.equal(result.paragraphs[0].changed, true);
+    assert.equal(result.paragraphs[1].sourceLine, 3);
+    assert.deepEqual(result.paragraphs[1].boundFactIds, [id]);
+    assert.deepEqual(result.eeat.boundFactIds, [id]);
+    assert.equal(result.plan?.ctr, 0.25);
+    const { markdown, html, docxBase64 } = result.exports;
+    assert.equal(markdown, candidate);
+    const doc = strFromU8(unzipSync(Buffer.from(docxBase64, 'base64'))['word/document.xml']);
+    for (const text of [markdown, html, doc]) {
+      assert.match(text, /Guide/);
+      assert.match(text, /TestPanel width 480 mm/);
+      assert.doesNotMatch(text, /AIHOT|[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/iu);
+    }
+    for (const bad of ['AIHOT', '日本語']) {
+      const invalid = await post(path, { ...body, candidate: bad });
+      assert.equal(invalid.statusCode, 422, invalid.body);
+      assert.match(invalid.body, /PUBLIC_BRAND_LEAK|CJK/);
+    }
+    const translation = await post(path, { mode: 'FAITHFUL_TRANSLATION', source, candidate: 'TestPanel width 700 mm',
+      canonicalUrl: targetUrl, hreflang: [{ lang: 'en', url: targetUrl }] });
+    const changed = rewritePreviewResponse.parse(translation.json());
+    assert.equal(changed.plan?.mode, 'FAITHFUL_LOCALE_REFRESH');
+    assert.ok(changed.policy.issues.length);
+  });
+
+  test(site + ' · NC source shares, replay, parent version and withdrawal stay separate from SI', async () => {
+    const cfg = configInput();
+    cfg.plan.engines = ['engine', 'missing'];
+    cfg.plan.concepts.push({ conceptId: 'size', track: 'NC', topic: 'size', prompt: 'Which size?', rankEligible: true, factIds: [] });
+    cfg.brand.competitors.push({ name: 'Rival', aliases: [], domains: ['rival.test'] });
+    await updateConfig(sql, site, cfg, actor, asOf);
+    const empty = await saveRun(sql, site, sample(0), actor, asOf);
+    const radar = async (id: string) => citationRadarResponse.parse((await app.inject(root + '/runs/' + id + '/citation-radar')).json());
+    assert.ok((await radar(empty.id)).awaitingAnswers);
+    assert.ok(Object.values((await radar(empty.id)).sourceBreakdown).every(n => n === null));
+    const url = 'https://www.linkedin.com/posts/guide';
+    const urls = [targetUrl, 'https://rival.test/page', url, url + '/', 'https://linkedin.com/posts/other'];
+    const input = sample(2);
+    input.answers.push({ engineId: 'engine', conceptId: 'size', text: 'Answer excerpt.', rank: 'NONE',
+      claims: [], citations: urls.map(url => ({ url, factId: 'fixture', quote: 'Guide' })), observedAt: input.windowEnd });
+    const run = await saveRun(sql, site, input, actor, asOf);
+    const prior = await overview(sql, site, asOf);
+    const { audit_log: oldLog, ...protectedRows } = await protectedFingerprints();
+    const row = { channel: 'linkedin', url, source: 'linkedin', backlink: targetUrl, publishedAt: '2026-01-01' };
+    const payload = { draftId: randomUUID(), draftVersion: 1, canonicalUrl: targetUrl, entries: [row] };
+    assert.equal((await post('/channels', { ...payload, entries: [{ ...row, publishedAt: '2999-01-01' }] })).statusCode, 422);
+    const saved = await post('/channels', payload);
+    assert.equal(saved.statusCode, 200, saved.body);
+    const [first] = channelRegistryResponse.parse(saved.json()).entries;
+    assert.equal(first.citations, null);
+    const replayed = await post('/channels', { ...payload, entries: [{ ...row, url: url + '/' }] });
+    assert.deepEqual(replayed.json().entries, [first]);
+    const result = await radar(run.id);
+    assert.equal(result.totalCitations, 4);
+    assert.equal(result.firstPartyBySite[site], 1);
+    assert.deepEqual(Object.values(result.sourceBreakdown), [0.25, 0.25, 0.25, 0.25]);
+    assert.equal(result.engineBreakdown[1].missingSlots, 1);
+    assert.equal(result.domains[0].citations[0].answerExcerpt, 'Answer excerpt.');
+    for (const label of ['https://www.chipshow.com/', '+24h', '+48h', '+72h']) assert.ok(result.markdownBrief.includes(label));
+    assert.doesNotMatch(result.markdownBrief, /aihot/i);
+    await post('/channels', { ...payload, draftVersion: 2 });
+    const list = async () => channelRegistryResponse.parse((await app.inject(root + '/channels')).json()).entries;
+    assert.deepEqual((await list()).map(r => r.status), ['STALE_PARENT_REVISION', 'ACTIVE']);
+    const path = '/channels/' + first.entryId + '/withdraw';
+    assert.equal((await post(path, {})).statusCode, 200);
+    assert.equal((await post(path, {})).statusCode, 200);
+    assert.equal((await list())[0].status, 'WITHDRAWN');
+    const [log] = await sql`SELECT count(*)::int AS n FROM audit_log WHERE action='studio.geo.v5.channel'
+      AND subject=${"studio.geo.v4.channels." + site}`;
+    assert.equal(log.n, 3);
+    const { audit_log: newLog, ...after } = await protectedFingerprints();
+    assert.notEqual(newLog, oldLog);
+    assert.deepEqual(after, protectedRows);
+    const current = await overview(sql, site, asOf);
+    assert.deepEqual(current.flow.scores.SI, prior.flow.scores.SI);
+    assert.deepEqual(current.pages, prior.pages);
+  });
+}

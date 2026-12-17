@@ -28,14 +28,52 @@ export function visibleFaqs(body: string) {
   }));
 }
 
+const uploadDate = z.union([z.iso.datetime({ offset: true }), z.iso.datetime({ offset: true, precision: -1 })])
+  .refine(s => Number.isFinite(Date.parse(s)));
+const duration = z.string().regex(/^P(?=.*[1-9])(?=\d|T\d)(?:\d+D)?(?:T(?=\d)(?:\d+H)?(?:\d+M)?(?:\d+S)?)?$/);
+const license = z.string().regex(/^https:\/\/[^/\s\\]+(?:[/?#][^\s\\]*)?$/i).refine(raw => {
+  const url = URL.parse(raw);
+  return url !== null && !url.username && !url.password;
+});
+const imageRights = z.object({ license, acquireLicensePage: license, copyrightNotice: z.string().trim().min(1) });
+
+// Walk untrusted JSON iteratively, including arrays, embedded entities and independent graphs.
+export function* richResultNodes(root: unknown, fields?: string[]) {
+  const stack = [root];
+  while (stack.length) {
+    const node = stack.pop();
+    if (typeof node === 'string') fields?.push(node);
+    if (!node || typeof node !== 'object') continue;
+    for (const child of Object.values(node)) stack.push(child);
+    if (!('@type' in node)) continue;
+    const types = Array.isArray(node['@type']) ? node['@type'] : [node['@type']];
+    const has = (type: string) => types.includes(type) || types.includes('https://schema.org/' + type);
+    const video = has('VideoObject');
+    const id = '@id' in node && typeof node['@id'] === 'string' ? node['@id'] : '';
+    yield {
+      id, video,
+      datasetLicense: has('Dataset') && !('license' in node && license.safeParse(node.license).success),
+      videoDate: video && !('uploadDate' in node && uploadDate.safeParse(node.uploadDate).success),
+      videoDuration: video && !('duration' in node && duration.safeParse(node.duration).success),
+      imageLicense: has('ImageObject') && !imageRights.safeParse(node).success,
+    };
+  }
+}
+
 export function schemaFailures(parsed:unknown, body:string, expected:number): string[] {
+  const rich = new Set<string>();
+  for (const node of richResultNodes(parsed)) {
+    if (node.datasetLicense) rich.add('DATASET_LICENSE');
+    if (node.videoDate || node.videoDuration) rich.add('VIDEO_SCHEMA');
+    if (node.imageLicense) rich.add('IMAGE_LICENSE');
+  }
   const result = graph.safeParse(parsed);
-  if (!result.success) return ['JSON_LD'];
+  if (!result.success) return ['JSON_LD', ...rich];
   const nodes = result.data['@graph'];
   const faqPages = nodes.filter(n => n['@type'] === 'FAQPage');
   const faq = faqNode.safeParse(faqPages[0]);
-  if (!nodes.some(n => n['@type'] === 'TechArticle') || faqPages.length !== 1 || !faq.success) return ['JSON_LD'];
-  const errors:string[] = [];
+  if (!nodes.some(n => n['@type'] === 'TechArticle') || faqPages.length !== 1 || !faq.success) return ['JSON_LD', ...rich];
+  const errors = [...rich];
   if (/"(?:offers|aggregateRating|review)"\s*:/.test(JSON.stringify(parsed))) errors.push('RICH_FIELDS');
   const pairs = visibleFaqs(body);
   if (expected < 1 || pairs.length !== expected || pairs.length !== faq.data.mainEntity.length

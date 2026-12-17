@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { CHIPSHOW_OWNED_DOMAINS, CHIPSHOW_SITES } from '@aihot/contracts/chipshow-sites';
+import { chipshowSiteForHostname, CHIPSHOW_SITES } from '@aihot/contracts/chipshow-sites';
 import { canonicalUrl, geoPlan, geoSite, observation } from '@aihot/contracts/geo-v4';
 import { normalizedGeoUrl } from '@aihot/contracts/studio-geo-revenue';
 
@@ -54,17 +54,17 @@ export function seedingChannelFor(hostname: string) {
   return { channel: 'other' as const, action: 'Review the publisher and submission policy before proposing a placement.' };
 }
 
-type Edge = z.infer<typeof citation> & { conceptId: string; engineId: string; prompt: string; position: number };
+type Edge = z.infer<typeof citation> & { answerExcerpt: string; conceptId: string; engineId: string; prompt: string; position: number };
 type Gap = Pick<Edge, 'conceptId' | 'engineId' | 'prompt'> & { competitors: string[] };
 
 export function buildCitationRadar(input: z.input<typeof citationRadarInputSchema>) {
   const { site, observations, competitors, ownedDomains, topLimit } = citationRadarInputSchema.parse(input);
-  const owned = [...CHIPSHOW_OWNED_DOMAINS, ...ownedDomains];
+  const references: (Edge & { domain: string; owner?: z.infer<typeof geoSite>; rival?: string })[] = [];
   const byDomain = new Map<string, Edge[]>();
   const gapPrompts: Gap[] = [];
   const nc = observations.filter(r => r.track === 'NC')
     .sort((a, b) => a.engineId.localeCompare(b.engineId, 'en') || a.conceptId.localeCompare(b.conceptId, 'en'));
-  let totalCitations = 0;
+
   for (const { conceptId, prompt, engineId, text, citations } of nc) {
     const seen = new Set<string>();
     const rivals = new Set<string>();
@@ -74,24 +74,29 @@ export function buildCitationRadar(input: z.input<typeof citationRadarInputSchem
       if (seen.has(key)) continue;
       seen.add(key);
       const name = host(new URL(ref.url).hostname);
-      if (owned.some(root => matches(name, root))) {
+      const owner = chipshowSiteForHostname(name)?.geoKey;
+      const own = owner || ownedDomains.some(root => matches(name, root));
+      const rival = own ? undefined : competitors.find(c => c.domains.some(root => matches(name, root)));
+      const edge = { ...ref, conceptId, prompt, engineId, position: index + 1, answerExcerpt: text.slice(0, 360) };
+      references.push({ ...edge, domain: name, owner, rival: rival?.name });
+      if (own) {
         covered = true;
         continue;
       }
-      const rival = competitors.find(c => c.domains.some(root => matches(name, root)));
       if (rival) {
         rivals.add(rival.name);
         continue;
       }
       const edges = byDomain.get(name) ?? [];
-      edges.push({ ...ref, conceptId, prompt, engineId, position: index + 1 });
+      edges.push(edge);
       byDomain.set(name, edges);
     }
-    totalCitations += seen.size;
+
     if (!covered && rivals.size) gapPrompts.push({ conceptId, prompt, engineId, competitors: [...rivals].sort() });
   }
 
   // The denominator includes all NC citations, even though owned and rival sites are not placement targets.
+  const totalCitations = references.length;
   const domains = Array.from(byDomain, ([domain, citations]) => {
     const engines = [...new Set(citations.map(c => c.engineId))];
     return {
@@ -108,5 +113,5 @@ export function buildCitationRadar(input: z.input<typeof citationRadarInputSchem
     rank: i + 1, day: 1 + Math.floor(i * days / targets.length),
     domain, channel, action, citationCount, engines, backlink: 'https://' + CHIPSHOW_SITES.GLOBAL.canonicalHost + '/',
   }));
-  return { site, ncAnswers: nc.length, totalCitations, domains, gapPrompts, seedingTargets };
+  return { site, ncAnswers: nc.length, totalCitations, domains, gapPrompts, seedingTargets, references };
 }
