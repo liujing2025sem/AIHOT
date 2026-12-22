@@ -8,7 +8,8 @@ import {discoverPitchEvidence} from '../packages/backend/src/studio/studio-pitch
 import {editorialChoicesSchema,pitchSchema} from '../scripts/editorial-pitch-lib.ts';
 import {answerEvidence,assembleFragments} from '../packages/backend/src/studio/studio-pitch-fragments.ts';
 import {confirmedFragmentPlan,checkedOperatorFacts} from '../packages/backend/src/studio/studio-pitch-v2.ts';
-import {validatePitchEvidence,type Prep} from '../packages/backend/src/studio/studio-pitch.ts';
+import {validatePitchEvidence} from '../packages/backend/src/studio/studio-pitch.ts';
+import type { Prep } from '@aihot/backend/studio/studio-pitch-research';
 import {fetchDetail} from '../packages/backend/src/sources/web-list.ts';
 import type {SourceRow} from '../packages/backend/src/sources/types.ts';
 import {config} from '../packages/backend/src/config.ts';

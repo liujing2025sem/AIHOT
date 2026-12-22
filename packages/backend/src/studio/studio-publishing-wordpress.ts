@@ -1,12 +1,12 @@
-import { createHash } from 'node:crypto';
+import { shortHash } from '../lib/ids.ts';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
-import type { Packet } from '@aihot/contracts/studio-handoff';
+import type { Packet, EditorialDraft } from '@aihot/contracts/studio-handoff';
 import { WordPressError, type wordpressClient } from './studio-wordpress-client.ts';
 import { config } from '../config.ts';
-import type { FigureSpec } from './studio-figures.ts';
-import { sameWordPressHtml, type EditorialDraft, type PublicationIssue } from './studio-publishing-content.ts';
+import type { FigureSpec } from '@aihot/contracts/studio-pitch';
+import { sameWordPressHtml, type PublicationIssue } from './studio-publishing-content.ts';
 import { prepareStudioFigures, type DraftFigure } from './studio-draft-media.ts';
 import { samePage } from './studio-upgrade.ts';
 import { ManualDeliveryError } from './studio-delivery.ts';
@@ -138,11 +138,6 @@ export function wpMeta(description: string) {
   return { excerpt: description, meta: { _yoast_wpseo_metadesc: description } };
 }
 
-export const figureSpecSchema = z.object({
-  template: z.enum(['grid-sizer', 'bar-compare', 'layer-stack', 'signal-flow']),
-  params: z.record(z.string(), z.unknown()), alt_en: z.string().max(300), caption_en: z.string().max(500),
-  fact_ids: z.array(z.string()).max(30).optional(),
-});
 const media = z.object({ id: postId, slug: z.string(), source_url: z.url(), alt_text: z.string(), caption: raw });
 export type PublishedFigure = {
   mediaId: number; hash: string; svgPath: string; score: DraftFigure['score']; alt_en: string; caption_en: string;
@@ -158,7 +153,8 @@ async function wpMedia(request: Request, args: { slug: string; png: Buffer; alt:
   };
   const upload = async () => {
     const form = new FormData();
-    form.set('file', new Blob([new Uint8Array(args.png)], { type: 'image/png' }), args.slug + '.png');
+    // Keep the original lookup slug so retries can recover a prior upload.
+    form.set('file', new Blob([new Uint8Array(args.png)], { type: 'image/png' }), args.slug.replace(/^aihot-/, '') + '.png');
     form.set('slug', args.slug);
     form.set('alt_text', args.alt);
     form.set('caption', args.caption);
@@ -194,7 +190,7 @@ export async function wpFigures(request: Request, input: {
   const receipts: PublishedFigure[] = [];
   let featured: number | undefined;
   async function attach(svg: string, png: Buffer, alt: string, caption: string, index: number) {
-    const hash = createHash('sha256').update(svg).digest('hex').slice(0, 12);
+    const hash = shortHash(svg, 12);
     const name = input.slug + '-figure-' + (index + 1) + '-' + hash;
     const dir = path.join(config.dataDir, 'studio-figures');
     await mkdir(dir, { recursive: true });

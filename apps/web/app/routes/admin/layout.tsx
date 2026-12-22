@@ -1,16 +1,18 @@
-import { Suspense, useEffect, useState, type CSSProperties } from 'react';
+import { Suspense, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
+import { RingMark, Wordmark } from '@aihot/site/brand/Logo.tsx';
 import { SITE } from '@aihot/site';
 import { Await, Link, Outlet, useLocation, useNavigation, type ShouldRevalidateFunction } from 'react-router';
-import { Activity, BookOpenText, ChevronRight, CircleHelp, Files, House, Layers3, LogOut, Menu, Newspaper, PanelLeftClose, PanelLeftOpen, Rss, Send, Settings2, ShieldCheck, Sparkles, type LucideIcon } from 'lucide-react';
+import { Activity, BookOpenText, ChevronDown, ChevronRight, Files, House, Layers3, ListChecks, LogOut, Menu, Newspaper, PanelLeftClose, PanelLeftOpen, Rss, ScanSearch, Settings2, Share2, ShieldCheck, SlidersHorizontal, Unplug, X, type LucideIcon } from 'lucide-react';
 import type { Route } from './+types/layout';
 import type { AdminMe, AdminNavCounts } from '@aihot/contracts/admin';
 import { NavigationProgress } from '../../components/shell/Chrome';
+import { ThemeSwitch } from '../../components/shell/ThemeSwitch';
 import { Button } from '../../components/ui/primitives/button';
-import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '../../components/ui/primitives/dialog';
-import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '../../components/ui/primitives/accordion';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../../components/ui/primitives/tooltip';
 import { Toaster } from '../../features/admin/toast';
-import { isWorkbenchNavActive, workbenchNavigation, type WorkbenchNavEntry } from '../../features/admin/navigation';
+import { OperatorModeProvider, OperatorModeSwitch } from '../../features/admin/operator-mode';
+import { OperatorGuide } from '../../features/admin/workflow-stepper';
+import { editorialNavigation, opportunityNavigation, systemNavigation, isWorkbenchNavActive, workbenchNavigation, type WorkbenchNavEntry } from '../../features/admin/navigation';
 import { adminGet } from '../../lib/admin.server';
 import { webModules } from '../../site-modules';
 import { DeliveryContext, unavailableDelivery, type DeliveryCapability } from '../../features/admin/delivery';
@@ -28,7 +30,10 @@ export const shouldRevalidate: ShouldRevalidateFunction = () => true;
 export const meta: Route.MetaFunction = () => [{ title: `${SITE.name} 编辑台` }, { name: 'robots', content: 'noindex, nofollow' }];
 export const headers: Route.HeadersFunction = () => ({ 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow', 'X-Accel-Buffering': 'no' });
 
-const icons: Record<string, LucideIcon> = { home: House, news: Newspaper, guide: BookOpenText, drafts: Files, published: Send, sources: Rss, tasks: Layers3, settings: Settings2, review: ShieldCheck, activity: Activity, ideas: Sparkles };
+const icons: Record<string, LucideIcon> = {
+  home: House, news: Newspaper, guide: BookOpenText, drafts: Files, search: ScanSearch, planning: ListChecks,
+  social: Share2, sources: Rss, tasks: Layers3, settings: Settings2, review: ShieldCheck, activity: Activity, channels: Unplug,
+};
 type Counts = Pick<Route.ComponentProps['loaderData'], 'counts' | 'countsKey'>;
 function NavCount({ counts, countsKey, name }: Counts & { name?: string }) {
   if (!name) return null;
@@ -38,8 +43,31 @@ function NavItem({ entry, collapsed, onNavigate, counts, countsKey }: Counts & {
   const location = useLocation();
   const active = isWorkbenchNavActive(location.pathname, location.search, entry.to);
   const Icon = icons[entry.icon || ''] || Layers3;
-  const link = <Link to={entry.to} onClick={onNavigate} aria-current={active ? 'page' : undefined} aria-label={collapsed ? entry.label : undefined} className={`flex min-h-11 items-center gap-3 rounded-card px-3 text-sm font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent ${collapsed ? 'justify-center px-0' : ''} ${active ? 'bg-accent-soft text-accent' : 'text-ink-3 hover:bg-bg-sunk hover:text-ink'}`}><Icon className="size-[19px] shrink-0" aria-hidden="true"/>{!collapsed && <><span className="min-w-0 truncate">{entry.label}</span><NavCount name={entry.count} counts={counts} countsKey={countsKey}/></>}</Link>;
+  const link = <Link to={entry.to} onClick={onNavigate} aria-current={active ? 'page' : undefined} aria-label={collapsed ? entry.label : undefined} className={`studio-nav-link flex min-h-11 items-center gap-3 rounded-card px-3 text-sm font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent ${collapsed ? 'justify-center px-0' : ''} ${active ? 'bg-accent-soft text-accent' : 'text-ink-3 hover:bg-bg-sunk hover:text-ink'}`}><Icon className="size-[19px] shrink-0" aria-hidden="true"/>{!collapsed && <><span className="min-w-0 truncate">{entry.label}</span><NavCount name={entry.count} counts={counts} countsKey={countsKey}/></>}</Link>;
   return collapsed ? <Tooltip><TooltipTrigger asChild>{link}</TooltipTrigger><TooltipContent side="right">{entry.label}</TooltipContent></Tooltip> : link;
+}
+
+const mobileQuery = '(width < 64rem)';
+function subscribeViewport(update: () => void) {
+  const query = matchMedia(mobileQuery);
+  query.addEventListener('change', update);
+  return () => query.removeEventListener('change', update);
+}
+
+function EditorialLinks({ active, compact, ...props }: Counts & { active: boolean; compact: boolean; onNavigate: () => void }) {
+  const [open, setOpen] = useState(active);
+  return <div className="studio-nav-secondary">
+    <button type="button" aria-controls="editorial-links" aria-expanded={open} aria-label="更多采编动作"
+      className="studio-nav-trigger" title={compact ? '更多采编动作' : undefined} onClick={() => setOpen(!open)}>
+      {compact ? <Layers3/> : <>更多采编动作<ChevronDown className="disclosure-chevron"/></>}
+    </button>
+    <div id="editorial-links" className="studio-disclosure-body" data-open={open ? 'true' : 'false'} aria-hidden={!open} inert={!open || undefined}>
+      <div className="studio-disclosure-inner">
+        {editorialNavigation.map(entry =>
+          <NavItem key={entry.to} entry={entry} collapsed={compact} {...props}/>)}
+      </div>
+    </div>
+  </div>;
 }
 
 export default function AdminLayout({ loaderData }: Route.ComponentProps) {
@@ -47,57 +75,76 @@ export default function AdminLayout({ loaderData }: Route.ComponentProps) {
   const navigation = useNavigation();
   const location = useLocation();
   const [collapsed, setCollapsed] = useState(false);
-  const [mobileOpen, setMobileOpen] = useState(false);
-  useEffect(() => { setMobileOpen(false); }, [location.pathname, location.search]);
-  const advanced: WorkbenchNavEntry[] = [
-    { to: '/admin/studio/pitch', label: '买家问题', icon: 'guide' },
-    { to: '/admin/studio/published', label: '发布记录', icon: 'published' },
-    { to: '/admin/studio/planning', label: '选题建议', icon: 'ideas' },
-    { to: '/admin/studio?tab=tasks', label: '处理进度', icon: 'tasks' },
-    { to: '/admin/studio?tab=sources', label: '信源与采集', icon: 'sources' },
-    { to: '/admin/studio/social', label: '改写社媒稿' },
-    { to: '/admin/studio?tab=review', label: '审稿设置', icon: 'review' },
-    { to: '/admin/content', label: '内容诊断' },
-    { to: '/admin/sources', label: '信源配置', count: 'sources', icon: 'sources' },
-    ...webModules().flatMap(m => m.admin?.content ?? []),
-    { to: '/admin/feedback', label: '反馈', count: 'feedback' },
-    { to: '/admin/channels', label: '模型连接', icon: 'settings' },
-    { to: '/admin/runs', label: '运行记录', count: 'runs', icon: 'activity' },
-    { to: '/admin/models', label: '模型与评测' },
-    { to: '/admin/selectbench', label: '精选评测' },
-    { to: '/admin/audit', label: '审计记录' },
-  ];
-  const moduleGroups = webModules().flatMap(m => m.admin?.groups ?? []);
-  const allEntries = [...workbenchNavigation, ...advanced, ...moduleGroups.flatMap(g => g.items), { to: '/admin/settings', label: '设置', icon: 'settings' }];
-  const current = allEntries.find(e => isWorkbenchNavActive(location.pathname, location.search, e.to));
-  const advancedActive = advanced.some(e => isWorkbenchNavActive(location.pathname, location.search, e.to));
-  const sidebar = (compact: boolean, mobile = false) => <>
-    <div className={`flex h-20 shrink-0 items-center ${compact ? 'justify-center' : 'gap-3 px-3'}`}>
-      <Link to="/admin/workbench" onClick={() => setMobileOpen(false)} aria-label="AIHOT 工作台" className="flex items-center gap-3 rounded-control outline-none focus-visible:ring-2 focus-visible:ring-accent"><span className="grid size-10 shrink-0 place-items-center rounded-card bg-accent text-[17px] font-bold text-accent-contrast">A</span>{!compact && <span className="text-[18px] font-semibold text-ink">AIHOT<span className="mt-0.5 block whitespace-nowrap text-[11px] font-normal text-ink-3">Chipshow 内容工作台</span></span>}</Link>
-    </div>
-    <nav aria-label={mobile ? '移动工作台导航' : '工作台导航'} className="min-h-0 flex-1 space-y-1 overflow-y-auto pb-5">
-      {workbenchNavigation.map(entry => <NavItem key={entry.to} entry={entry} collapsed={compact} counts={counts} countsKey={countsKey} onNavigate={() => setMobileOpen(false)}/>)}
-      {moduleGroups.map(group => <div key={group.group} className="pt-4">{!compact && <p className="px-3 pb-2 text-[11px] text-ink-4">{group.group}</p>}{group.items.map(entry => <NavItem key={entry.to} entry={entry} collapsed={compact} counts={counts} countsKey={countsKey} onNavigate={() => setMobileOpen(false)}/>)}</div>)}
-      {compact ? <div className="mt-4 border-t border-line pt-3"><Tooltip><TooltipTrigger asChild><Button variant="ghost" size="icon" className="w-full" aria-label="展开管理导航" onClick={() => setCollapsed(false)}><Settings2 className="size-[19px]"/></Button></TooltipTrigger><TooltipContent side="right">管理与设置</TooltipContent></Tooltip></div> : <Accordion type="single" collapsible defaultValue={advancedActive ? 'manage' : undefined} key={advancedActive ? 'active' : 'rest'} className="mt-5 border-t border-line pt-2"><AccordionItem value="manage" className="border-0"><AccordionTrigger className="rounded-card px-3 py-3 text-xs text-ink-4 hover:no-underline">管理与工具</AccordionTrigger><AccordionContent className="pb-0">{advanced.map(entry => <NavItem key={entry.to} entry={entry} collapsed={false} counts={counts} countsKey={countsKey} onNavigate={() => setMobileOpen(false)}/>)}</AccordionContent></AccordionItem></Accordion>}
-    </nav>
-    <div className="shrink-0 space-y-2 border-t border-line pt-3">
-      <NavItem entry={{ to: '/admin/settings', label: '工作台设置', icon: 'settings' }} collapsed={compact} counts={counts} countsKey={countsKey} onNavigate={() => setMobileOpen(false)}/>
-      <div className={`flex items-center gap-2 rounded-card bg-bg-sunk py-3 ${compact ? 'justify-center px-0' : 'px-3'}`}>{!compact && <><span className="grid size-7 shrink-0 place-items-center rounded-full bg-surface text-xs font-semibold text-accent" aria-hidden="true">{me.name.slice(0, 1)}</span><span className="min-w-0 flex-1 truncate text-xs text-ink-2">{me.name}{me.dev && <span className="ml-1 text-amber-ink">开发</span>}</span></>}<form method="post" action="/api/auth/logout"><Button type="submit" variant="ghost" size="icon" className="size-7" aria-label="退出登录"><LogOut className="size-4"/></Button></form></div>
-    </div>
-  </>;
-  return <DeliveryContext.Provider value={delivery}><TooltipProvider delayDuration={200}><div className="admin-workspace flex min-h-dvh bg-bg" style={{ '--studio-sidebar-width': collapsed ? '76px' : '212px' } as CSSProperties}>
-    <NavigationProgress active={navigation.state === 'loading'}/>
-    <aside className={`sticky top-0 hidden h-dvh shrink-0 flex-col border-r border-line bg-sidebar px-3 pb-4 lg:flex ${collapsed ? 'w-[76px]' : 'w-[212px]'}`}>{sidebar(collapsed)}</aside>
-    <div className="flex min-w-0 flex-1 flex-col">
-      <header className="sticky top-0 z-30 flex h-16 shrink-0 items-center justify-between gap-4 border-b border-line bg-surface/95 px-4 backdrop-blur sm:px-6">
-        <div className="flex min-w-0 items-center gap-3">
-          <Button variant="ghost" size="icon" className="hidden lg:inline-flex" aria-label={collapsed ? '展开侧栏' : '收起侧栏'} onClick={() => setCollapsed(v => !v)}>{collapsed ? <PanelLeftOpen className="size-5"/> : <PanelLeftClose className="size-5"/>}</Button>
-          <Dialog open={mobileOpen} onOpenChange={setMobileOpen}><DialogTrigger asChild><Button variant="ghost" size="icon" className="lg:hidden" aria-label="打开工作台导航"><Menu className="size-5"/></Button></DialogTrigger><DialogContent side="left" className="flex w-[min(320px,90vw)] flex-col gap-0 bg-sidebar p-3 pb-5"><DialogTitle className="sr-only">工作台导航</DialogTitle><DialogDescription className="sr-only">工作台、选题和稿件；其他入口在管理与工具中。</DialogDescription>{sidebar(false, true)}</DialogContent></Dialog>
-          <span className="hidden text-xs text-ink-4 sm:inline">编辑台</span><ChevronRight className="hidden size-3 text-ink-4 sm:inline" aria-hidden="true"/><span className="truncate text-sm font-medium text-ink">{current?.label || '内容工作'}</span>
+  const mobile = useSyncExternalStore(subscribeViewport, () => matchMedia(mobileQuery).matches, () => false);
+  const compact = !mobile && collapsed;
+  const sidebar = useRef<HTMLElement>(null);
+  const system = useRef<HTMLElement>(null);
+  const modules = webModules();
+  const extra = modules.flatMap(m => m.admin?.content ?? []);
+  const groups = [...systemNavigation, ...(extra.length ? [{ group: '模块工具', items: extra }] : []),
+    ...modules.flatMap(m => m.admin?.groups ?? [])];
+  const entries = [...workbenchNavigation, ...opportunityNavigation, ...editorialNavigation, ...groups.flatMap(g => g.items)];
+  const current = entries.find(e => isWorkbenchNavActive(location.pathname, location.search, e.to));
+  function closeNavigation() {
+    system.current?.hidePopover();
+    if (mobile) sidebar.current?.hidePopover();
+  }
+  const navProps = { counts, countsKey, onNavigate: closeNavigation };
+  const item = (entry: WorkbenchNavEntry) => <NavItem key={entry.to} entry={entry} collapsed={compact} {...navProps}/>;
+  return <OperatorModeProvider><DeliveryContext.Provider value={delivery}><TooltipProvider delayDuration={200}>
+    <div className="admin-workspace flex min-h-dvh bg-bg" style={{ '--studio-sidebar-width': compact ? '76px' : '212px' } as CSSProperties}>
+      <NavigationProgress active={navigation.state === 'loading'}/>
+      <aside id="studio-sidebar" ref={sidebar} className="studio-sidebar" popover={mobile ? 'auto' : undefined}
+        role={mobile ? 'dialog' : undefined} aria-label="工作台导航">
+        <div className="studio-brand">
+          <Link to="/admin/workbench" aria-label="Chipshow 工作台" onClick={closeNavigation}>
+            <RingMark className="size-8 text-accent"/>{!compact && <Wordmark size={23}/>}
+          </Link>
+          <button type="button" className="lg:hidden" popoverTarget="studio-sidebar" popoverTargetAction="hide" aria-label="关闭导航"><X/></button>
         </div>
-        <Link to="/admin/studio?tab=tasks" className="flex shrink-0 items-center gap-1.5 text-xs text-ink-3 hover:text-accent"><CircleHelp className="size-4" aria-hidden="true"/><span>查看处理进度</span></Link>
-      </header>
-      <main id="admin-main" className="min-w-0 flex-1"><Outlet/></main>
-    </div><Toaster/>
-  </div></TooltipProvider></DeliveryContext.Provider>;
+        <nav aria-label={mobile ? '移动工作台导航' : '工作台导航'} className="studio-nav">
+          {workbenchNavigation.map(item)}
+          <div className="studio-nav-section">
+            {!compact && <p>流量与选题</p>}{opportunityNavigation.map(item)}
+          </div>
+          <EditorialLinks key={current?.to ?? location.pathname} compact={compact} active={editorialNavigation.some(e => e === current)} {...navProps}/>
+        </nav>
+        <footer className="studio-sidebar-footer">
+          <button type="button" className="studio-nav-trigger" popoverTarget="admin-system-popover" aria-label="系统管理" title={compact ? '系统管理' : undefined}>
+            <SlidersHorizontal/>{!compact && <>系统管理<ChevronRight className="ml-auto"/></>}
+          </button>
+          <section ref={system} id="admin-system-popover" popover="auto" className="studio-popover system-drawer" aria-labelledby="system-title">
+            <header><h2 id="system-title">系统管理</h2><button type="button" popoverTarget="admin-system-popover" popoverTargetAction="hide" aria-label="关闭系统管理"><X/></button></header>
+            <nav aria-label="系统与工程后台">{groups.map(group => <div key={group.group}><h3>{group.group}</h3>
+              {group.items.map(entry => <NavItem key={entry.to} entry={entry} collapsed={false} {...navProps}/>)}
+            </div>)}</nav>
+          </section>
+          <div className="studio-user">
+            {!compact && <><span aria-hidden="true">{me.name.slice(0, 1)}</span><p>{me.name}{me.dev && <small>开发</small>}</p></>}
+            <form method="post" action="/api/auth/logout"><Button type="submit" variant="ghost" size="icon" aria-label="退出登录"><LogOut className="size-4"/></Button></form>
+          </div>
+        </footer>
+      </aside>
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="studio-header sticky top-0 z-30 shrink-0 border-b border-line bg-surface">
+          <div className="studio-header-bar">
+            <div className="studio-header-title flex min-w-0 items-center gap-1.5 sm:gap-2">
+              <Button type="button" variant="ghost" size="icon" className="hidden lg:inline-flex" aria-label={collapsed ? '展开侧栏' : '收起侧栏'} onClick={() => setCollapsed(v => !v)}>{collapsed ? <PanelLeftOpen/> : <PanelLeftClose/>}</Button>
+              <Button type="button" variant="ghost" size="icon" className="studio-header-menu-btn size-9 lg:hidden sm:size-10" popoverTarget="studio-sidebar" aria-label="打开工作台导航"><Menu/></Button>
+              <span className="studio-header-crumb hidden text-xs text-ink-4 sm:inline">编辑台</span><ChevronRight className="studio-header-crumb hidden size-3 text-ink-4 sm:inline" aria-hidden="true"/>
+              <span className="truncate text-sm font-medium">{current?.label || '内容工作'}</span>
+            </div>
+            <div className="studio-header-tools">
+              <Link to="/admin/studio?tab=tasks" aria-label="查看处理进度" title="查看处理进度"><Activity/><span className="studio-header-label studio-header-label-progress hidden md:inline">查看处理进度</span></Link>
+              <button type="button" popoverTarget="operator-guide-popover" aria-label="新手 4 步指南" title="新手 4 步指南"><BookOpenText/><span className="studio-header-label hidden sm:inline">新手 4 步指南</span></button>
+              <OperatorGuide/>
+              <ThemeSwitch className="studio-theme-switch h-[30px] w-[78px] shrink-0 sm:h-[32px] sm:w-[96px]"/>
+              <OperatorModeSwitch/>
+            </div>
+          </div>
+        </header>
+        <main id="admin-main" className="min-w-0 flex-1"><Outlet/></main>
+      </div><Toaster/>
+    </div>
+  </TooltipProvider></DeliveryContext.Provider></OperatorModeProvider>;
 }

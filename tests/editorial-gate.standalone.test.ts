@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Packet, Response } from '../scripts/editorial-pilot-lib.ts';
-import { editorialGate, evaluateDraft, type GateContext, type GateReport } from '../packages/backend/src/studio/editorial-gate.ts';
+import type { GateReport } from '@aihot/contracts/studio-handoff';
+import { editorialGate, evaluateDraft, type GateContext } from '../packages/backend/src/studio/editorial-gate.ts';
 import { buildEditorialIssues } from '../packages/backend/src/studio/editorial-issues.ts';
 import { IDENTITY_LEXICON } from '@aihot/industry/taxonomy';
 import { publicDraft } from '../packages/backend/src/studio/studio-publication.ts';
@@ -524,6 +525,12 @@ test('W8 absent history differs from an explicitly empty history; no pooling acr
   const d = withBody('abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ9876543210');
   const r = check(d, packet, { publishedTexts: [d.body_en.slice(0, 25), d.body_en.slice(30, 55)] });
   assert.equal(has(r, 'W8'), false);
+});
+
+test('W8 counts supplementary letters as single Unicode code points', () => {
+  const body = Array.from({ length: 28 }, (_, i) => String.fromCodePoint(0x20000 + i)).join('');
+  const result = check(withBody(body), packet, { publishedTexts: [body] });
+  assert.ok(result.findings.some(f => f.ruleId === 'W8' && f.field === 'body_en' && f.reason.includes('24/24')));
 });
 
 test('all findings slice exactly, including emoji, CRLF and aggregate draft prefixes; input stays untouched', () => {

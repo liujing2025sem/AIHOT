@@ -1,6 +1,8 @@
-// A tiny toast stack for admin command results (no dependency, one instance in the admin layout).
+// A tiny toast stack for admin command results (one instance in the admin layout).
+import { AlertCircle, CheckCircle2, Info } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
+import { MOTION_DURATION_MS, MOTION_EASE, useReducedMotionFlag } from "../../lib/motion";
 
 type Tone = "ok" | "error" | "info";
 interface Item {
@@ -9,26 +11,44 @@ interface Item {
   tone: Tone;
 }
 
+const MAX_TOASTS = 3;
+
 let listeners: Array<(items: Item[]) => void> = [];
 let items: Item[] = [];
 let seq = 0;
+const evictedIds = new Set<number>();
 
 function emit() {
   for (const l of listeners) l(items);
 }
 
 export function toast(text: string, tone: Tone = "info") {
+  if (items.some(item => item.text === text && item.tone === tone)) return;
   const id = ++seq;
-  items = [...items, { id, text, tone }].slice(-4);
+  const next = [...items, { id, text, tone }];
+  if (next.length > MAX_TOASTS) {
+    for (const dropped of next.slice(0, next.length - MAX_TOASTS)) {
+      evictedIds.add(dropped.id);
+    }
+  }
+  items = next.slice(-MAX_TOASTS);
   emit();
   setTimeout(() => {
+    evictedIds.delete(id);
     items = items.filter((i) => i.id !== id);
     emit();
   }, tone === "error" ? 6500 : 3200);
 }
 
+const TONE_META: Record<Tone, { surface: string; iconClass: string; Icon: typeof CheckCircle2 }> = {
+  ok: { surface: "bg-raised text-ink ring-ok/40", iconClass: "text-ok", Icon: CheckCircle2 },
+  error: { surface: "bg-raised text-ink ring-hot/50", iconClass: "text-hot", Icon: AlertCircle },
+  info: { surface: "bg-raised text-ink ring-line-strong", iconClass: "text-accent", Icon: Info },
+};
+
 export function Toaster() {
   const [list, setList] = useState<Item[]>([]);
+  const noMotion = useReducedMotionFlag();
   useEffect(() => {
     listeners.push(setList);
     return () => {
@@ -38,21 +58,25 @@ export function Toaster() {
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-4 z-[80] flex flex-col items-center gap-2 px-4" role="status" aria-live="polite">
       <AnimatePresence initial={false}>
-        {list.map((t) => (
-          <motion.div
-            key={t.id}
-            layout
-            initial={{ opacity: 0, y: 12, scale: 0.97 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 6, scale: 0.98 }}
-            transition={{ duration: 0.22, ease: [0.25, 1, 0.5, 1] }}
-            className={`pointer-events-auto max-w-md rounded-card px-4 py-2.5 text-[13.5px] shadow-lg ring-1 backdrop-blur ${
-              t.tone === "error" ? "bg-hot text-white ring-hot/40" : t.tone === "ok" ? "bg-ink text-bg ring-line-strong" : "bg-surface text-ink ring-line-strong"
-            }`}
-          >
-            {t.text}
-          </motion.div>
-        ))}
+        {list.map((t) => {
+          const { surface, iconClass, Icon } = TONE_META[t.tone];
+          return (
+            <motion.div
+              key={t.id}
+              data-toast-item="true"
+              data-tone={t.tone}
+              layout={!noMotion}
+              initial={noMotion ? false : { opacity: 0, y: 10, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={noMotion || evictedIds.has(t.id) ? { opacity: 0, transition: { duration: 0 } } : { opacity: 0, y: 6, scale: 0.985, transition: { duration: MOTION_DURATION_MS.micro / 1000, ease: MOTION_EASE.exit } }}
+              transition={noMotion ? { duration: 0 } : { duration: MOTION_DURATION_MS.control / 1000, ease: MOTION_EASE.control }}
+              className={`pointer-events-auto flex max-w-md items-start gap-2 rounded-card px-3.5 py-2.5 text-[13.5px] leading-snug shadow-[var(--shadow-pop)] ring-1 ${surface}`}
+            >
+              <Icon className={`mt-0.5 size-4 shrink-0 ${iconClass}`} aria-hidden="true" />
+              <span className="min-w-0 break-words">{t.text}</span>
+            </motion.div>
+          );
+        })}
       </AnimatePresence>
     </div>
   );

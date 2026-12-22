@@ -20,8 +20,8 @@ export async function audit(
 }
 
 /** The latest manual changes of one subject (`source:<id>`, `content:<id>`), newest first. */
-export async function auditHistory(subject: string, limit = 20): Promise<BeforeJson<AdminAuditEntry>[]> {
-  return sql<BeforeJson<AdminAuditEntry>[]>`
+export async function auditHistory(subject: string, limit = 20, db: Db = sql): Promise<BeforeJson<AdminAuditEntry>[]> {
+  return db<BeforeJson<AdminAuditEntry>[]>`
     SELECT created_at, actor, action, reason, before, after FROM audit_log WHERE subject = ${subject} ORDER BY created_at DESC LIMIT ${limit}`;
 }
 

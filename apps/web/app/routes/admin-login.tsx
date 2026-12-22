@@ -77,5 +77,5 @@ export default function AdminLogin() {
 }
 
 function LinkBrand() {
-  return <div className="workbench-login-brand"><span aria-hidden="true">A</span><div><strong>AIHOT</strong><span>Chipshow 内容工作台</span></div></div>;
+  return <div className="workbench-login-brand"><span aria-hidden="true">C</span><div><strong>Chipshow</strong><span>内容工作台</span></div></div>;
 }

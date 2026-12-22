@@ -4,9 +4,10 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { sql, closeDb } from '@aihot/backend/db';
 import { audit } from '@aihot/backend/audit';
-import { createStudioTask, exportStudioTask, reviewStudioDraft, studioDraft } from '@aihot/backend/studio/studio';
+import { createStudioTask, exportStudioTask, reviewStudioDraft, studioDraft, studioDraftFigures } from '@aihot/backend/studio/studio';
 import { stopBoss } from '@aihot/backend/jobs/queue';
 import { getStudioPublishingSettings, setStudioPublishingSettings, publishStudioDraft, listStudioPublishingReviews, actOnStudioPublishingReview, enqueueStudioMaterialPublication, runStudioMaterialPublication } from '@aihot/backend/studio/studio-publishing';
+import { editorialMaterials } from '@aihot/backend/studio/studio-materials';
 import { preparePublicationCopy } from '@aihot/backend/studio/studio-publishing-content';
 import { fragmentSchema } from '../scripts/editorial-pitch-lib.ts';
 import { checkedUpdatePatch, publicStudioTitle, studioUpgradeContext, updateBaselineHash } from '@aihot/backend/studio/studio-upgrade';
@@ -29,18 +30,29 @@ test('one-click publication retains manual draft state, reads back, corrects and
   await sql`INSERT INTO articles(id,source_id,identity_key,url,title,discovered_at,timeline_at,body_status,body_text) VALUES (${article},${source},${article},${'https://source.example.test/'+article},'MiP packaging guidance',now(),now(),'ok',${sourceText})`;
   const task=await createStudioTask({article_ids:[article]},actor),packet=(await exportStudioTask(task.id))!.request;
   const id=randomUUID(),document={source:packet.articles[0].binding,title_zh:'封装选型',title_en:'MiP packaging guide',review_zh:'内部核对',body_en:'<p>MiP encapsulation is a component choice. Buyers should confirm the complete display specifications with their supplier.</p>',evidence:[{claim:'Inspect conditions',quote:'The source also explains inspection and installation conditions.'}],questions_zh:['工程师尚未回复'],keyword_hypothesis:'MiP',meta_description_en:'Compare MiP packaging with the specifications of a completed LED display.'};
-  await sql`INSERT INTO studio_drafts(id,task_id,article_id,document,updated_by) VALUES (${id},${task.id},${article},${sql.json(document)},${actor})`;
+  const diagram = { template:'signal-flow', params:{ source:'HDMI', grid:[8,4], ports:4, backup:true },
+    alt_en:'Legacy equipment description '.repeat(14), caption_en:'' };
+  await sql`INSERT INTO studio_drafts(id,task_id,article_id,document,updated_by) VALUES (${id},${task.id},${article},${sql.json({ ...document, figures: [diagram] })},${actor})`;
+  const preview = await studioDraftFigures(id);
+  assert.equal(preview?.figures.length, 1);
   type Post={id:number;slug:string;link:string;status:string;title:{raw:string};content:{raw:string};excerpt:{raw:string};meta:Record<string,string>;categories:number[];tags:number[];featured_media:number};
   const posts=new Map<number,Post>(),revisions=new Map<number,Post[]>();let next=200,mediaNext=500,loseCreate=true,badRead=false,modelCalls=0;
   const mediaIds:number[]=[];
   t.mock.method(globalThis,'fetch',async(input:string|URL|Request,init?:RequestInit)=>{
     const url=new URL(input instanceof Request?input.url:input);const json=(data:unknown,status=200)=>Response.json(data,{status});
-    if(url.hostname==='llm.example.test'){modelCalls++;const {source:_source,...draft}=document;return json({choices:[{message:{content:JSON.stringify({decision:'draft',draft})}}],usage:{prompt_tokens:100,completion_tokens:70}});}
+    if(url.hostname==='llm.example.test'){modelCalls++;const {source:_source,...draft}=document;return json({choices:[{message:{content:JSON.stringify({decision:'draft',draft:{...draft,evidence:[{claim:'Shared',quote:'A supplier describes packaging choices for an indoor LED display.'},...draft.evidence]}})}}],usage:{prompt_tokens:100,completion_tokens:70}});}
     assert.equal(url.hostname,'wp.example.test','no external services in this test');
     if(!url.pathname.startsWith('/wp-json/'))return new Response('<article>Published</article>');
     if(url.pathname.endsWith('/categories'))return json([{id: url.searchParams.get('slug')==='industry-news'?72:29,slug:url.searchParams.get('slug')}]);
     if(url.pathname.endsWith('/tags'))return json([{id:8,slug:'consumer-display'}]);
-    if(url.pathname.endsWith('/media')&&init?.body instanceof FormData){const mid=mediaNext++;mediaIds.push(mid);return json({id:mid,slug:init.body.get('slug'),source_url:'https://wp.example.test/uploads/'+mid+'.png',alt_text:init.body.get('alt_text'),caption:{raw:init.body.get('caption')}});}
+    if (url.pathname.endsWith('/media') && init?.body instanceof FormData) {
+      const mid=mediaNext++, file=init.body.get('file');
+      assert.ok(file instanceof File);
+      assert.doesNotMatch(file.name,/aihot/i);
+      mediaIds.push(mid);
+      return json({ id:mid, slug:init.body.get('slug'), source_url:'https://wp.example.test/uploads/'+file.name,
+        alt_text:init.body.get('alt_text'), caption:{raw:init.body.get('caption')} });
+    }
     const rev=/\/posts\/(\d+)\/revisions$/.exec(url.pathname);if(rev)return json((revisions.get(Number(rev[1]))??[]).map((p,i)=>({...p,id:1000+i,parent:p.id,slug:p.id+'-revision-'+i})).reverse());
     const match=/\/posts\/(\d+)$/.exec(url.pathname);const postId=match?Number(match[1]):undefined;
     if(!init?.body){assert.equal(init?.method,'POST');assert.equal(new Headers(init?.headers).get('X-HTTP-Method-Override'),'GET','authenticated reads avoid the observed stale CDN cache');if(postId!==undefined){const p=posts.get(postId)!;return json(badRead&&p.status==='publish'?{...p,content:{raw:'Mismatched remote content'}}:p);}return json([...posts.values()].filter(p=>p.slug===url.searchParams.get('slug')));}
@@ -55,6 +67,11 @@ test('one-click publication retains manual draft state, reads back, corrects and
   assert.equal(posts.size,0);
   await setStudioPublishingSettings({mode:'one_click',enabled:true},actor);
   process.env.WP_DRAFT_PUSH_ENABLED='false'; // The explicit one-click setting is its switch; this older valve is for the draft-only path.
+  const writing = { site:'unishineled.com', target_url:'https://unishineled.com/guide', page_type:'guide' };
+  await sql`UPDATE studio_tasks SET request=request||${sql.json({writing})} WHERE id=${task.id}`;
+  await assert.rejects(publishStudioDraft(id,{version:1,kind:'guide',section:'components-ics'},actor), {code:'conflict'});
+  assert.equal(posts.size, 0);
+  await sql`UPDATE studio_tasks SET request=request-'writing' WHERE id=${task.id}`;
   const published=await publishStudioDraft(id,{version:1,kind:'guide',section:'components-ics'},actor);
   assert.equal(published!.status,'published',JSON.stringify(published!.issues));
   assert.equal(posts.size,1,'lost create acknowledgement is reconciled before creating again');
@@ -64,8 +81,12 @@ test('one-click publication retains manual draft state, reads back, corrects and
   assert.equal(p.meta._yoast_wpseo_metadesc,document.meta_description_en);
   assert.ok(p.featured_media);assert.match(p.content.raw,/<figure class="cs-figure">/);
   assert.ok(published!.figures?.[0].score?.total);
+  assert.equal(published!.figures?.[0].hash, preview!.figures[0].hash, 'publish the diagram the editor previewed');
+  assert.equal(published!.figures?.[0].alt_en, preview!.figures[0].alt_en);
+  await sql`UPDATE studio_drafts SET document=jsonb_set(document, '{meta_description_en}', '"内部待改摘要"') WHERE id=${id}`;
   const corrected=await actOnStudioPublishingReview(id,{action:'correct',title:'Corrected MiP guide',reason:'attribution'},actor);
   assert.equal(corrected!.title,'Corrected MiP guide');
+  await sql`UPDATE studio_drafts SET document=jsonb_set(document, '{meta_description_en}', to_jsonb(${document.meta_description_en}::text)) WHERE id=${id}`;
   await actOnStudioPublishingReview(id,{action:'unpublish',reason:'other'},actor);
   assert.equal(posts.get(p.id)!.status,'draft');
   assert.equal((await listStudioPublishingReviews()).weekly.reasons.length,2);
@@ -84,13 +105,43 @@ test('one-click publication retains manual draft state, reads back, corrects and
   assert.equal(posts.get(privatePost!.postId!)!.status,'draft');
   // The same input response is saved as an unapproved draft by the background material path.
   Object.assign(process.env,{LLM_BASE_URL:'https://llm.example.test/v1',LLM_API_KEY:'fixture-key',LLM_MODEL:'test-flash'});
-  const queued=await enqueueStudioMaterialPublication({article_ids:[article],kind:'article',section:'components-ics'},actor);
-  await runStudioMaterialPublication({id:queued.id,actor,article_ids:[article],kind:'article',section:'components-ics'});
+  const unused = 'alternate-' + suffix;
+  await sql`INSERT INTO articles(id,source_id,identity_key,url,title,discovered_at,timeline_at,body_status,body_text)
+    VALUES(${unused},${source},${unused},${'https://source.example.test/'+unused},'Alternative',now(),now(),'ok','A supplier describes packaging choices for an indoor LED display. Another project.')`;
+  const selection = [article, unused];
+  const target = process.env.WP_BASE_URL;
+  const pending = await enqueueStudioMaterialPublication({article_ids:[article],kind:'guide',section:'components-ics'},actor);
+  process.env.WP_BASE_URL='https://www.unishineled.com/';
+  try {
+    await assert.rejects(enqueueStudioMaterialPublication({article_ids:selection,kind:'article',section:'components-ics'},actor), {code:'conflict'});
+    await runStudioMaterialPublication({id:pending.id,actor,article_ids:[article],kind:'guide',section:'components-ics'});
+    assert.equal(modelCalls,0, 'a new target must be checked again before any generation');
+    const stopped=(await listStudioPublishingReviews()).rows.find(r=>r.id===pending.id)!;
+    assert.equal(stopped.status,'failed');
+  } finally {
+    process.env.WP_BASE_URL=target;
+  }
+  const queued=await enqueueStudioMaterialPublication({article_ids:selection,kind:'article',section:'components-ics'},actor);
+  await runStudioMaterialPublication({id:queued.id,actor,article_ids:selection,kind:'article',section:'components-ics'});
   assert.equal(modelCalls,1);
   const materialResult=(await listStudioPublishingReviews()).rows.find(r=>r.id===queued.id)!;
   assert.equal(materialResult.status,'published',JSON.stringify(materialResult.issues));
-  await runStudioMaterialPublication({id:queued.id,actor,article_ids:[article],kind:'article',section:'components-ics'});
+  const [saved] = await sql`SELECT d.article_id,t.response FROM studio_drafts d JOIN studio_tasks t ON t.id=d.task_id
+    WHERE d.id=${materialResult.draft_id}`;
+  assert.equal(saved.article_id, article, 'a shared quote must not displace the actual primary');
+  const decisions = saved.response.decisions.map((d:{article_id:string;decision:string}) => [d.article_id, d.decision]);
+  assert.deepEqual(Object.fromEntries(decisions), { [article]: 'KEEP', [unused]: 'SKIP' });
+  assert.deepEqual((await editorialMaterials({ids:selection})).map(row => row.already_published), [true,false]);
+  await sql`UPDATE studio_drafts SET document=jsonb_set(document,'{body_en}',to_jsonb(${'https://source.example.test/' + unused}::text))
+    WHERE id=${materialResult.draft_id}`;
+  assert.equal((await editorialMaterials({ids:[unused]}))[0].already_published,false,'later edits cannot rewrite release history');
+  await runStudioMaterialPublication({id:queued.id,actor,article_ids:selection,kind:'article',section:'components-ics'});
   assert.equal(modelCalls,1,'completed work is not regenerated');
+  const revised = '<p>Compare installation conditions in <a href="https://source.example.test/'+unused+'">this report</a>.</p>';
+  const correction = await actOnStudioPublishingReview(queued.id,{action:'correct',content:revised},actor);
+  assert.equal(correction!.status,'published');
+  assert.equal((await editorialMaterials({ids:[unused]}))[0].already_published,true,
+    'a new source in a verified correction counts in publication history');
   // Wrong readback is demoted automatically.
   badRead=true;
   await sql`UPDATE studio_drafts SET version=version+1 WHERE id=${id}`;
@@ -160,9 +211,22 @@ test('manual delivery blocks saved one-click settings and retained jobs without 
 test('five automatic filters remove content, keep WARN optional and preserve authorised own-page wording',()=>{
   const packet={articles:[{source_name:'Kinglight',title:'Reference',body_text:'A long copied sentence contains enough distinct English words to reproduce the original source text without any editorial transformation or additional insight for the potential display purchaser today.',binding:{url:'https://maker.example.test/source'}}]} as unknown as Parameters<typeof preparePublicationCopy>[0]['packet'];
   const draft={source:{url:'https://maker.example.test/source',published_at:null},title_en:'Packaging selection',title_zh:'包装',review_zh:'内部',body_en:'<p>Buyers can compare packaging technologies using application requirements.</p><p>Email: buyer@example.test.</p><p>Kinglight is inferior and unreliable.</p><p>api_key=sk-abcdefghijklmnopqrstuvwx</p><p>'+packet.articles[0].body_text+'</p>',questions_zh:['Unanswered'],meta_description_en:'Application requirements guide packaging selection.',evidence:[],keyword_hypothesis:'packaging'} as unknown as Parameters<typeof preparePublicationCopy>[0]['draft'];
+  assert.throws(() => preparePublicationCopy({draft:{...draft, title_en:'Hemao equipment guide'},packet}), /公开英文稿/);
+  assert.throws(() => preparePublicationCopy({
+    draft:{...draft, body_en:'<p>Check the He<strong>mao</strong> guide.</p>'}, packet, html:true, correction:true,
+  }), /公开英文稿/);
+  const image = '<img src="https://wp.example.test/uploads/aihot-studio-1234567890abcdef12345678-figure-1-aa.png" alt="LED cabinet">';
+  const correction = (body_en: string) => preparePublicationCopy({ draft:{...draft, body_en}, packet, html:true, correction:true });
+  assert.match(correction('<p>Corrected text</p>'+image).html, /figure-1-aa.png/);
+  assert.throws(() => correction(image.replace('LED cabinet','AIHOT display')), /公开英文稿/);
+  assert.throws(() => correction('<p><a href="https://unishineled.com/">Source</a></p>'), /公开英文稿/);
   const clean=preparePublicationCopy({draft,packet});
   assert.match(clean.html,/Buyers can compare/);assert.doesNotMatch(clean.html,/buyer@example|inferior|api_key|long copied/);
   assert.ok(clean.issues.some(i=>i.code==='privacy'));assert.ok(clean.issues.some(i=>i.code==='copy'));
+  const links = preparePublicationCopy({draft:{...draft, body_en:'<p><a href="http://localhost/private">Private</a> <a href="https://example.org/?token=public">Public</a> http://[invalid</p>'}, packet, html:true, correction:true});
+  assert.doesNotMatch(links.html, /localhost/);
+  assert.match(links.html, /https:\/\/example.org/);
+  assert.match(links.html, /http:\/\/\[invalid/);
   const own=preparePublicationCopy({draft:{...draft,body_en:'<p>'+packet.articles[0].body_text+'</p>'},packet,existingUrl:packet.articles[0].binding.url,correction:true});
   assert.ok(own.html.includes(packet.articles[0].body_text!),'authorised old-page keep text is not plagiarism');
   assert.equal(fragmentSchema.parse({html_en:'<p>Readable text.</p>',zh_review:'文本',used_facts:['f1'],figure:{template:'invented'}}).figure,undefined,'a malformed optional figure does not block text');

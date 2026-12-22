@@ -7,19 +7,25 @@ import { execFile } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { after, test } from "node:test";
+import { after, before, test } from "node:test";
 import { promisify } from "node:util";
 
 const exec = promisify(execFile);
 const directory = await mkdtemp(path.join(os.tmpdir(), "outbound-protocol-"));
 const cert = path.join(directory, "cert.pem");
 const key = path.join(directory, "key.pem");
-await exec("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", key, "-out", cert,
-  "-days", "1", "-subj", "/CN=outbound.invalid", "-addext",
-  "subjectAltName=DNS:outbound.invalid,DNS:cloudflare-dns.com,IP:127.0.0.1,IP:93.184.216.34"]);
+before(async () => {
+  // Git for Windows ships OpenSSL outside the default PATH.
+  const openssl = process.platform === "win32"
+    ? path.resolve((await exec("git", ["--exec-path"])).stdout.trim(), "../../bin/openssl.exe")
+    : "openssl";
+  await exec(openssl, ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", key, "-out", cert,
+    "-days", "1", "-subj", "/CN=outbound.invalid", "-addext",
+    "subjectAltName=DNS:outbound.invalid,DNS:cloudflare-dns.com,IP:127.0.0.1,IP:93.184.216.34"]);
+});
 after(() => rm(directory, { recursive: true, force: true }));
 
-for (const route of ["direct", "proxy", "secure-proxy", "dns"] as const) {
+for (const route of ["direct", "proxy", "secure-proxy", "dns", "secure-dns"] as const) {
   test(`outbound ${route} negotiates HTTP/1.1 and retains TLS identity`, async () => {
     const { stdout } = await exec(process.execPath, ["--input-type=module", "-e", `
       import { readFileSync } from 'node:fs';
@@ -41,7 +47,8 @@ for (const route of ["direct", "proxy", "secure-proxy", "dns"] as const) {
           res.end(JSON.stringify({ Status: 0, Answer: [{ type: 1, data: '93.184.216.34', TTL: 60 }] }));
         } else res.end('ok');
       });
-      const proxy = route === 'secure-proxy' ? createSecureServer(options) : createServer();
+      const secure = route.startsWith('secure-');
+      const proxy = secure ? createSecureServer(options) : createServer();
       function tunnel(req, socket, head) {
         tunnels.push(req.url);
         const upstream = net.connect(origin.address().port, '127.0.0.1', () => {
@@ -55,7 +62,7 @@ for (const route of ["direct", "proxy", "secure-proxy", "dns"] as const) {
         socket.on('close', () => upstream.destroy());
       }
       proxy.on('connect', tunnel);
-      if (route === 'secure-proxy') {
+      if (secure) {
         proxy.on('secureConnection', socket => proxyProtocols.push(socket.alpnProtocol));
         proxy.on('stream', stream => { stream.respond({ ':status': 503 }); stream.end(); });
       }
@@ -70,20 +77,20 @@ for (const route of ["direct", "proxy", "secure-proxy", "dns"] as const) {
         if (options.host === '93.184.216.34') options = { ...options, host: '127.0.0.1', port: origin.address().port };
         return connect.call(this, options, ...rest);
       };
-      const proxyUrl = (route === 'secure-proxy' ? 'https' : 'http') + '://127.0.0.1:' + proxy.address().port;
+      const proxyUrl = (secure ? 'https' : 'http') + '://127.0.0.1:' + proxy.address().port;
       let error = null, agent;
       try {
         if (route === 'direct') {
           const result = await guardedFetch('https://93.184.216.34/item', { route: 'direct' });
           if (result.text() !== 'ok') throw new Error('response lost');
-        } else if (route === 'dns') {
+        } else if (route.endsWith('dns')) {
           await createEgressResolver(proxyUrl)('outbound.invalid');
         } else {
           agent = createEgressProxy(proxyUrl, async () => ['93.184.216.34']);
           const response = await fetch('https://outbound.invalid/item', { dispatcher: agent, signal: AbortSignal.timeout(2000) });
           if (await response.text() !== 'ok') throw new Error('response lost');
         }
-      } catch (failure) { error = String(failure); }
+      } catch (failure) { error = [failure, failure.cause].filter(Boolean).map(String).join(': '); }
       finally {
         await agent?.destroy();
         for (const socket of sockets) socket.destroy();
@@ -104,8 +111,8 @@ for (const route of ["direct", "proxy", "secure-proxy", "dns"] as const) {
       assert.equal(result.requests[0]!.host, "outbound.invalid");
       assert.equal(result.requests[0]!.sni, "outbound.invalid");
     }
-    if (route === "secure-proxy") assert.deepEqual(result.proxyProtocols, ["http/1.1"]);
-    if (route === "dns") {
+    if (route.startsWith("secure-")) assert.deepEqual(result.proxyProtocols, ["http/1.1"]);
+    if (route.endsWith("dns")) {
       assert.ok(result.requests.every(request => request.host === "cloudflare-dns.com" && request.sni === "cloudflare-dns.com"));
     }
   });

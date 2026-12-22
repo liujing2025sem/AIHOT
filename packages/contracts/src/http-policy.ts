@@ -3,6 +3,8 @@
 // read this module.
 import { ABOUT, POLICY, SITE } from "@aihot/site";
 import { MODULES } from "@aihot/site/modules";
+import type { RedirectRule } from "./modules.ts";
+export type { RedirectRule } from "./modules.ts";
 
 /** CORS for /api/v1/* and /openapi-v1.json. */
 export const PUBLIC_API_CORS: Record<string, string> = {
@@ -26,19 +28,6 @@ export const PUBLIC_API_CORS: Record<string, string> = {
 export const PUBLIC_INTERFACE_VERSION = SITE.interfaceVersion;
 
 export const NO_STORE = "no-store";
-
-export interface RedirectRule {
-  match: "exact" | "regex" | "prefix";
-  path: string;
-  status: 301 | 302 | 307 | 308 | 404 | 410;
-  /** Relative Location. `$1`… refer to regex groups; `*` appends the remainder for prefix rules. */
-  location?: string;
-  keepQuery?: boolean;
-  /** Appended after the query, as `#fragment`. */
-  fragment?: string;
-  headers?: Record<string, string>;
-  why?: string;
-}
 
 /** Redirects. Locations are always relative, so they stay right behind any proxy. */
 const ENGINE_REDIRECTS: RedirectRule[] = [

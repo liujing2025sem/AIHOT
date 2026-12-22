@@ -10,7 +10,7 @@ import { config } from '@aihot/backend/config';
 import { sql, closeDb } from '@aihot/backend/db';
 import { upsertMaterial } from '@aihot/backend/content/materials';
 import { extractArticleBody } from '@aihot/backend/content/extract';
-import { buildScoreInput, loadAnalyzeInput } from '@aihot/backend/editorial/analyze';
+import { buildScoreInput, loadAnalyzeInput, scoreInputTime } from '@aihot/backend/editorial/analyze';
 import { collectSource } from '@aihot/backend/sources/collect';
 import { groupArticle } from '@aihot/backend/events/group';
 import { publishArticle } from '@aihot/backend/publication/publish';
@@ -44,6 +44,12 @@ async function highScore(id:string){
   await sql`UPDATE articles SET grouping_status='complete',grouped_at=now(),selection_adds_value=true WHERE id=${id}`;
   await publishArticle(id);
 }
+
+test('editorial timestamps preserve the score prompt format at midnight and fractional seconds', () => {
+  assert.equal(scoreInputTime(new Date('2026-11-01T16:00:00Z')), '2026-11-02T00:00:00+08:00');
+  assert.equal(scoreInputTime(new Date('2026-11-01T15:59:59.004Z')), '2026-11-01T23:59:59.004+08:00');
+  assert.equal(scoreInputTime(new Date('2026-12-31T16:30:00.120Z')), '2027-01-01T00:30:00.120+08:00');
+});
 
 test('a previously unseen, undated tail cannot become selected news, heat, a report or a queued push',async()=>{
   const now=new Date();

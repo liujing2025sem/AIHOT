@@ -111,17 +111,19 @@ function decodeTweetEntities(text: string): string {
   return text.replace(/&(?:amp|lt|gt);/g, entity => entities[entity]!);
 }
 
+const mediaOf = (t: SdTweet) => t.extended_entities?.media ?? t.entities?.media ?? [];
+
 export function tweetText(t: SdTweet): string {
   // Decode before inserting expanded URLs: literal code and destination URLs keep their own bytes.
   let text = decodeTweetEntities(t.full_text ?? t.text ?? "");
   // Expand t.co links and drop trailing media links.
   for (const u of t.entities?.urls ?? []) text = text.replaceAll(u.url, u.expanded_url);
-  for (const m of t.extended_entities?.media ?? t.entities?.media ?? []) text = text.replace(/\s*https:\/\/t\.co\/\w+\s*$/, "");
+  for (let left = mediaOf(t).length; left > 0; left--) text = text.replace(/\s*https:\/\/t\.co\/\w+\s*$/, "");
   return text.trim();
 }
 
 export function tweetMedia(t: SdTweet) {
-  return (t.extended_entities?.media ?? t.entities?.media ?? []).map((m) => ({
+  return mediaOf(t).map((m) => ({
     kind: m.type === "photo" ? ("image" as const) : ("video" as const),
     url: m.media_url_https,
     width: m.original_info?.width ?? null,

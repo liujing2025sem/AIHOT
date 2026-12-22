@@ -1,0 +1,192 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TED_EXPORT><NOTICE_DATA><NO_DOC_EXT>2025-000057</NO_DOC_EXT><DOC_ID>040716-2025</DOC_ID><URI_DOC>https://www.find-tender.service.gov.uk/Notice/040716-2025</URI_DOC><PUBLISHED>2025-07-17T09:23:41+01:00</PUBLISHED></NOTICE_DATA><FORM_SECTION>
+    <UK4_2023 FORM="UK4" LEGAL_BASIS="2023/54">
+      <id>040716-2025</id>
+      <date>2025-07-17T09:23:41+01:00</date>
+      <tag>tenderUpdate</tag>
+      <initiationType>tender</initiationType>
+      <previousNotice>036427-2025</previousNotice>
+      <ocid>ocds-h6vhtk-0556c2</ocid>
+      <parties>
+        <name>Dartford Borough Council</name>
+        <id>GB-PPON-PZJD-3364-WHJT</id>
+        <identifier>
+          <scheme>GB-PPON</scheme>
+          <id>PZJD-3364-WHJT</id>
+        </identifier>
+        <address>
+          <streetAddress>Civic Centre, Home Gardens</streetAddress>
+          <locality>Dartford</locality>
+          <postalCode>DA1 1DR</postalCode>
+          <country>GB</country>
+          <countryName>United Kingdom</countryName>
+          <region>UKJ43</region>
+        </address>
+        <contactPoint>
+          <name>Dartford Borough Council Procurement Team</name>
+          <email>procurement@dartford.gov.uk</email>
+          <telephone>01322 343434</telephone>
+        </contactPoint>
+        <roles>buyer</roles>
+        <details>
+          <url>http://www.dartford.gov.uk</url>
+          <classifications>
+            <scheme>UK_CA_TYPE</scheme>
+            <id>publicAuthoritySubCentralGovernment</id>
+          </classifications>
+        </details>
+      </parties>
+      <buyer>
+        <id>GB-PPON-PZJD-3364-WHJT</id>
+        <name>Dartford Borough Council</name>
+      </buyer>
+      <tender>
+        <id>DN779775</id>
+        <title>Christmas Lights Switch-On Event and Big Day Out</title>
+        <description>
+          <p>The Christmas Switch-on is a free family event which takes place the first Saturday following Remembrance Sunday in November of each year. Dartford has hosted the event for over 20 years.</p>
+          <p>The Big Day Out, now in its 4th year is a free 2-day family fun weekend held in Central Park in July each year</p>
+        </description>
+        <status>active</status>
+        <items>
+          <id>1</id>
+          <additionalClassifications>
+            <scheme>CPV</scheme>
+            <id>92300000</id>
+          </additionalClassifications>
+          <deliveryAddresses>
+            <region>UKJ43</region>
+          </deliveryAddresses>
+          <relatedLot>1</relatedLot>
+        </items>
+        <items>
+          <id>2</id>
+          <additionalClassifications>
+            <scheme>CPV</scheme>
+            <id>92300000</id>
+          </additionalClassifications>
+          <deliveryAddresses>
+            <region>UKJ43</region>
+          </deliveryAddresses>
+          <relatedLot>2</relatedLot>
+        </items>
+        <value>
+          <amountGross>221760</amountGross>
+          <amount>184800</amount>
+          <currency>GBP</currency>
+        </value>
+        <procurementMethod>open</procurementMethod>
+        <procurementMethodDetails>Below threshold - open competition</procurementMethodDetails>
+        <mainProcurementCategory>services</mainProcurementCategory>
+        <aboveThreshold>false</aboveThreshold>
+        <submissionMethodDetails>
+          <p>Tender submissions must be uploaded to the Kent Business Portal, http://www.kentbusinessportal.org.uk/ by the submission deadline of 12 mid-day on Monday 28th July 2025</p>
+        </submissionMethodDetails>
+        <submissionTerms>
+          <electronicSubmissionPolicy>allowed</electronicSubmissionPolicy>
+        </submissionTerms>
+        <tenderPeriod>
+          <endDate>2025-07-28T12:00:00+01:00</endDate>
+        </tenderPeriod>
+        <enquiryPeriod>
+          <endDate>2025-07-17T23:59:00+01:00</endDate>
+        </enquiryPeriod>
+        <lots>
+          <id>1</id>
+          <title>Christmas Lights Switch On</title>
+          <description>
+            <p>The contractor will hire and manage the following:</p>
+            <p>•	Stage</p>
+            <p>Limited space means a specified size is required; 6.1m wide x 4.88m deep with roof frame to span over the stage and with front of stage barriers for use on hard standing, including 2m gate for disabled access.</p>
+            <p>The stage must be delivered, built, derigged and taken from site the same day. Access to the site is available from 6.30am.</p>
+            <p>•	PA/Sound</p>
+            <p>PA, FOH Stage Monitor System, Control side of stage, Microphones &amp; DI&#039;s, RF Equipment and Technical Services</p>
+            <p>•	Stage Lighting</p>
+            <p>Technical specification as deemed appropriate by the contractor</p>
+            <p>•	Generator</p>
+            <p>Technical specification as deemed appropriate by the contractor</p>
+            <p>•	Stage Management</p>
+          </description>
+          <status>active</status>
+          <value>
+            <amountGross>100800</amountGross>
+            <amount>84000</amount>
+            <currency>GBP</currency>
+          </value>
+          <awardCriteriaDetails>
+            <p>Tender submissions will be evaluated using a price quality split of 40% for price and 60% quality.</p>
+          </awardCriteriaDetails>
+          <suitability>
+            <sme>true</sme>
+          </suitability>
+          <contractPeriod>
+            <startDate>2025-08-18T00:00:00+01:00</startDate>
+            <endDate>2026-08-17T23:59:59+01:00</endDate>
+            <maxExtentDate>2027-08-17T23:59:59+01:00</maxExtentDate>
+          </contractPeriod>
+          <hasRenewal>true</hasRenewal>
+          <renewal>
+            <description>
+              <p>Use of 2 x 12 month extensions is dependent on the successful delivery of the initial year events</p>
+            </description>
+          </renewal>
+        </lots>
+        <lots>
+          <id>2</id>
+          <title>Big Day Out</title>
+          <description>
+            <p>The successful contractor will hire and manage the following:</p>
+            <p>•	Stage</p>
+            <p>A stage with a maximum size of 7m wide x 45m deep with roof frame to span over the stage and with front of stage barriers, for use on grass.</p>
+            <p>The stage must be delivered and built on the Friday before the event then derigged and taken from site at the close of the event on the Sunday.</p>
+            <p>•	PA/Sound</p>
+            <p>PA, FOH Stage Monitor System, Control side of stage, Microphones &amp; DI&#039;s, RF Equipment and Technical Services</p>
+            <p>•	Stage Lighting</p>
+            <p>Technical specification as deemed appropriate by the contractor, likely minimal given that the event takes place in daylight.</p>
+            <p>•	Generator</p>
+            <p>Technical specification as deemed appropriate by the contractor</p>
+            <p>•	Mobile screen</p>
+            <p>There will be one mobile screen side stage, wholly managed by the contractor. The Council is open to appropriate recommendations in respect of the screen, but the following has worked well in previous years;</p>
+            <p>5m x 3m LED screen with 4.8mm Pixel pitch and Audio. The screen to be delivered, installed and taken away, and at least one on-site technician to remain for the 2 days of the event.</p>
+          </description>
+          <status>active</status>
+          <value>
+            <amountGross>120960</amountGross>
+            <amount>100800</amount>
+            <currency>GBP</currency>
+          </value>
+          <awardCriteriaDetails>
+            <p>Tender submissions will be evaluated using a price quality split of 40% for price and 60% quality.</p>
+          </awardCriteriaDetails>
+          <suitability>
+            <sme>true</sme>
+          </suitability>
+          <contractPeriod>
+            <startDate>2025-08-18T00:00:00+01:00</startDate>
+            <endDate>2026-08-17T23:59:59+01:00</endDate>
+            <maxExtentDate>2027-08-17T23:59:59+01:00</maxExtentDate>
+          </contractPeriod>
+          <hasRenewal>true</hasRenewal>
+          <renewal>
+            <description>
+              <p>Use of 2 x 12 month extensions is dependent on the successful delivery of the initial year events</p>
+            </description>
+          </renewal>
+        </lots>
+        <documents>
+          <id>L-1</id>
+          <documentType>biddingDocuments</documentType>
+          <description>
+            <p>Kent Business Portal opportunity</p>
+          </description>
+          <url>https://procontract.due-north.com/Advert?advertId=bb3430c3-a651-f011-813a-005056b64545&amp;p=8691483f-2f3d-e711-80e1-005056b64545</url>
+        </documents>
+        <amendments>
+          <description>
+            <p>Original value did not allow for potential price increases.</p>
+          </description>
+        </amendments>
+      </tender>
+      <language>en</language>
+    </UK4_2023>
+  </FORM_SECTION></TED_EXPORT>

@@ -6,6 +6,9 @@
   "exports": {
     ".": "./site.ts",
     "./models": "./models.ts",
+    "./editorial": "./editorial.ts",
+    "./editorial-sources": "./editorial-sources.ts",
+    "./editorial-ownership": "./editorial-ownership.ts",
     "./modules": "./modules/index.ts",
     "./modules/server": "./modules/server.ts",
     "./modules/web": "./modules/web.ts",

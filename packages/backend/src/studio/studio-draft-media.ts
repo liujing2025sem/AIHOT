@@ -1,8 +1,9 @@
-import { createHash } from 'node:crypto';
+import { sha256 } from '../lib/ids.ts';
 import sharp from 'sharp';
-import type { Packet } from '@aihot/contracts/studio-handoff';
-import { buildFigure, type FigureSpec } from './studio-figures.ts';
-import type { EditorialDraft, PublicationIssue } from './studio-publishing-content.ts';
+import type { Packet, EditorialDraft } from '@aihot/contracts/studio-handoff';
+import type { FigureSpec } from '@aihot/contracts/studio-pitch';
+import { buildFigure } from './studio-figures.ts';
+import type { PublicationIssue } from './studio-publishing-content.ts';
 
 type Render = typeof buildFigure;
 export type DraftMediaInput = {
@@ -26,7 +27,7 @@ export async function prepareStudioFigures(input: DraftMediaInput, render: Rende
     try {
       const png = await sharp(Buffer.from(briefSvg)).png().toBuffer();
       figures.push({ svg: briefSvg, png, alt_en: '', caption_en: '', score: null,
-        hash: createHash('sha256').update(png).digest('hex'), role: 'decorative' });
+        hash: sha256(png), role: 'decorative' });
     } catch { issues.push({ code: 'figure_missing', message: '本期装饰封面未能生成，可继续审稿。' }); }
     return { figures, issues };
   }
@@ -57,6 +58,6 @@ export async function previewStudioDraftMedia(packet: Packet, draft: EditorialDr
   return { issues: result.issues, figures: result.figures.map(figure => ({
     hash: figure.hash, src: 'data:image/png;base64,' + figure.png.toString('base64'),
     alt_en: figure.alt_en, caption_en: figure.caption_en, role: figure.role, score: figure.score,
-    width: 1200, height: 675,
+    width: figure.role === 'decorative' ? 1200 : 1600, height: figure.role === 'decorative' ? 675 : 900,
   })) };
 }

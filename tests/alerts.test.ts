@@ -3,6 +3,7 @@
 import { tag } from "./setup.ts";
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
+import { config } from "@aihot/backend/config";
 import { closeDb, sql } from "@aihot/backend/db";
 import { upsertMaterial } from "@aihot/backend/content/materials";
 import { getBoss, stopBoss } from "@aihot/backend/jobs/queue";
@@ -38,6 +39,15 @@ before(async () => {
 after(async () => {
   await stopBoss();
   await closeDb();
+});
+
+test("alerts follow effective channel state when it differs from the boot environment", async t => {
+  const backlog = async () => (await collectFindings()).some(f => f.key === "content.process");
+  t.mock.getter(config, "collectEnabled", () => true);
+  const enabled = t.mock.getter(config, "modelCallsEnabled", () => true);
+  assert.equal(await backlog(), true);
+  enabled.mock.mockImplementation(() => false);
+  assert.equal(await backlog(), false);
 });
 
 test("an outage is announced once, repeated hourly, and closed with one recovery", async () => {

@@ -40,7 +40,7 @@ export default function Material({ loaderData: a }: Route.ComponentProps) {
   const last = a.last_extraction;
   const result = currentAttempt?.result;
   const state = currentAttempt ? result?.state ?? 'failed' : last?.state;
-  return <AdminPage title={a.title} subtitle={<span>{a.source_name} · {date ? /^\d{4}-\d{2}-\d{2}$/.test(date) ? <time dateTime={date}>{date}（原文仅日期）</time> : <><Time at={date} />{!a.publication_time && '（原始精度未知）'}</> : '发布日期待核实'} · 原文版本 {a.revision}</span>} actions={<Link to="/admin/studio" className="text-sm text-accent">返回素材池</Link>}>
+  return <AdminPage title={a.title} subtitle={<span>{a.source_name} · {date ? /^\d{4}-\d{2}-\d{2}$/.test(date) ? <time dateTime={date}>{date}（原文仅日期）</time> : <><Time at={date} />{!a.publication_time && '（原始精度未知）'}</> : '发布日期待核实'} · 原文版本 {a.revision}</span>} actions={<Link to="/admin/studio" className="text-sm text-accent">返回新闻材料</Link>}>
     <div className="mb-4 flex flex-wrap items-center gap-3">
       <a href={a.url} target="_blank" rel="noreferrer" className="rounded-control border border-line px-3 py-2 text-sm text-accent">打开原文 ↗</a>
       <Button disabled={busy || pending} onClick={() => void extract()}>{pending ? '正在补齐…' : '补齐正文 / 日期'}</Button>

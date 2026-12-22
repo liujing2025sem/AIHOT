@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Packet } from '../scripts/editorial-pilot-lib.ts';
-import { evaluateDraft, type Finding, type GateReport } from '../packages/backend/src/studio/editorial-gate.ts';
-import { buildEditorialIssues, validateEditorialConfirmations, type EditorialDraft, type EditorialIssues } from '../packages/backend/src/studio/editorial-issues.ts';
+import type { EditorialDraft, EditorialIssues, Finding, GateReport } from '@aihot/contracts/studio-handoff';
+import { evaluateDraft } from '../packages/backend/src/studio/editorial-gate.ts';
+import { buildEditorialIssues, validateEditorialConfirmations } from '../packages/backend/src/studio/editorial-issues.ts';
 import {applyReviewEdit,englishReviewHash,reviewEditSuggestions} from '../packages/backend/src/studio/studio-review-edits.ts';
 import {assembleFragments} from '../packages/backend/src/studio/studio-pitch-fragments.ts';
 

@@ -1,6 +1,10 @@
+import { CustomerAssets } from '../../features/admin/customer-assets';
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import type { Route } from './+types/studio-planning';
+import { useOperatorMode } from '../../features/admin/operator-mode';
+import { WorkflowStepper } from '../../features/admin/workflow-stepper';
+import { CommercialKnowledgePanel } from '../../features/admin/geo-persona-ssr-card';
 import { adminGet } from '../../lib/admin.server';
 import { useAdminAction } from '../../features/admin/action';
 import { AdminPage, Card, Button, ButtonLink, Badge, Time } from '../../features/admin/ui';
@@ -19,7 +23,7 @@ const actions:Record<string,string>={new_brief:'新写短讯',new_explainer:'新
 const pitchQuestionLink=(id:string)=>'/admin/studio/pitch?'+new URLSearchParams({question_id:id});
 const pitchStatus:Record<string,string>={preparing:'备料中',ready:'待确认',insufficient:'证据不足',failed:'备料失败',confirmed:'已确认'};
 const taskLink=(id:string)=>'/admin/studio?tab=tasks#task-'+encodeURIComponent(id);
-const control='mt-1 w-full rounded-control border border-line bg-surface p-2 text-sm';
+const control='mt-1 w-full rounded-control border border-control-border bg-surface p-2 text-sm';
 const blank=(role:string):QuestionDocument=>({question:'',question_en:'',keywords_zh:[],keywords_en:[],roles:[role],scenario:'',dimension:'场景',existing_url:'',existing_url_provenance:'operator_entered',condition_refs:[],source_ids:[],demand_evidence:[],keywords:[],content_type:'explainer',requires_first_party:false,active:true});
 
 const splitKeywords=(value:string)=>value.split(/[,，\n]/).map(v=>v.trim()).filter(Boolean);
@@ -75,15 +79,17 @@ export async function loader({request}:Route.LoaderArgs){
   ]);
   return {map,profiles,batches,demandOptions,recommendations,search};
 }
-export const meta=()=>[{title:'今日值得处理 · Chipshow Studio'}];
+export const meta=()=>[{title:'选题与旧页升级 · Chipshow Studio'}];
 export default function Planning({loaderData:data}:Route.ComponentProps){return <PlanningEditor data={data}/>}
 function PlanningEditor({data}:{data:Data}){
   const [sp,setSp]=useSearchParams(),tab=sp.get('tab')??'recommendations',navigate=useNavigate();
   const {run,busy}=useAdminAction();
+  const expert=useOperatorMode()==='expert';
+  const importRequested=sp.get('import')==='csv';
   const [editing,setEditing]=useState<Question|null>(null),[form,setForm]=useState<QuestionDocument>(blank(data.map.options.roles[0]));
   const [keywordsZh,setKeywordsZh]=useState(''),[keywordsEn,setKeywordsEn]=useState('');
   const [csv,setCsv]=useState(''),[filename,setFilename]=useState(''),[localError,setLocalError]=useState('');
-  const [capacity,setCapacity]=useState(String(data.recommendations.weeklyLimit??'')),[lookback,setLookback]=useState(String(data.recommendations.lookbackDays??'')),[showSettings,setShowSettings]=useState(false),[showHandled,setShowHandled]=useState(false),[rejecting,setRejecting]=useState(''),[reasons,setReasons]=useState<Record<string,string>>({});
+  const [capacity,setCapacity]=useState(String(data.recommendations.weeklyLimit??'')),[lookback,setLookback]=useState(String(data.recommendations.lookbackDays??'')),[rejecting,setRejecting]=useState(''),[reasons,setReasons]=useState<Record<string,string>>({});
   const [searchCsv,setSearchCsv]=useState(''),[searchKind,setSearchKind]=useState('gsc');
   const [demandImport,setDemandImport]=useState<{overlapping_rows?:number}|null>(null);
   const [manualResult,setManualResult]=useState<ManualRecommendation|null>(null);
@@ -104,67 +110,92 @@ function PlanningEditor({data}:{data:Data}){
   };
   const startManual=async(question:Question)=>{
     const result=await run<ManualRecommendation>('POST','/api/admin/studio/recommendations/manual',{question_id:question.id,question_version:question.version},{label:'发起人工选题'});
-    if(result){setManualResult(result);setShowHandled(true);setSp({tab:'recommendations'});}
+    if(result){setManualResult(result);setSp({tab:'recommendations'});}
   };
   const questionIdFor=(card:RecommendationRow)=>card.question_id??card.document.question_id;
   const tasksByQuestion=new Map(data.recommendations.rows.filter(card=>card.task_id&&card.status!=='rejected').map(card=>[questionIdFor(card),card.task_id]));
   const renderCard=(card:RecommendationRow)=>{
     const questionId=questionIdFor(card);
+    const pitchEntry=card.document.trigger==='M'&&questionId&&!card.stale&&!card.expired&&!card.capacity_full;
     if(card.document.prep)return <Card key={card.id} title={<span id={'recommendation-'+card.id} className="break-words">{card.document.title}</span>}>
       <div className="flex flex-wrap items-center gap-2">
         <Badge>{pitchStatus[card.document.prep.status]??'命题备料'}</Badge>
-        <ButtonLink to={card.task_id?taskLink(card.task_id):'/admin/studio/pitch?'+new URLSearchParams({id:card.id})}>{card.task_id?'继续原采编任务 →':'查看命题备料'}</ButtonLink>
+        <ButtonLink tone="primary" to={card.task_id?taskLink(card.task_id):'/admin/studio/pitch?'+new URLSearchParams({id:card.id})}>{card.task_id?'继续原采编任务 →':'查看命题备料'}</ButtonLink>
       </div>
     </Card>;
     return <Card key={card.id} title={<span id={`recommendation-${card.id}`} className="line-clamp-2 break-words">{card.document.title}</span>}>
         <div className="mb-3 flex flex-wrap gap-2"><Badge>{card.document.trigger==='M'?'人工选题':card.document.trigger} · {actions[card.document.action]}</Badge><Badge tone={card.status==='adopted'?'ok':card.status==='rejected'?'muted':'warn'}>{{pending:'待处理',adopted:'已采纳',rejected:'已否决',later:'稍后再看'}[card.status]??card.status}</Badge>{card.capacity_full&&<Badge tone="warn">待处理名额已满</Badge>}{card.expired&&<Badge tone="muted">已过时 · 不占名额</Badge>}{card.stale&&<Badge tone="warn">原文版本已变</Badge>}</div>
         <CardEvidence card={card}/>
-        {card.document.trigger==='M'&&questionId&&!card.task_id&&!card.stale&&['pending','later'].includes(card.status)&&<div className="mt-3"><ButtonLink to={pitchQuestionLink(questionId)} tone="primary">进入命题备料</ButtonLink></div>}
-        {card.task_id?<Link to={taskLink(card.task_id)} className="mt-4 block text-sm text-accent">继续原采编任务 →</Link>:card.status==='pending'||card.status==='later'?<div className="mt-4 flex flex-wrap gap-2"><Button tone="primary" disabled={busy||card.stale||card.expired||card.capacity_full} onClick={async()=>{const result=await run<{task_id:string}>('POST',`/api/admin/studio/recommendations/${card.id}/decision`,{action:'adopt'},{success:'已进入原有采编任务。'});if(result)navigate('/admin/studio?tab=tasks');}}>{card.expired?'已过时，保留参考':card.capacity_full?'待处理名额已满':'采纳并创建任务'}</Button><Button disabled={busy} onClick={()=>void run('POST',`/api/admin/studio/recommendations/${card.id}/decision`,{action:'later'},{success:'已保留，稍后再看。'})}>稍后再看</Button><Button disabled={busy} onClick={()=>setRejecting(card.id)}>否决</Button></div>:null}
-        {rejecting===card.id&&<div className="mt-3"><textarea aria-label="否决理由" placeholder="为什么不采用？用于改进选题，不是写作必填。" value={reasons[card.id]??''} onChange={e=>setReasons(v=>({...v,[card.id]:e.target.value}))} className={`${control} min-h-20`}/><Button className="mt-2" disabled={busy||!reasons[card.id]?.trim()} onClick={async()=>{if(await run('POST',`/api/admin/studio/recommendations/${card.id}/decision`,{action:'reject',reason:reasons[card.id]},{success:'否决理由已记录。'}))setRejecting('');}}>记录否决</Button></div>}
+        {card.task_id ? <div className="mt-3"><ButtonLink tone="primary" to={taskLink(card.task_id)}>继续原采编任务 →</ButtonLink></div>
+          : ['pending','later'].includes(card.status) && <div className="mt-3">
+            <div className="flex flex-wrap items-center gap-2">
+              {pitchEntry && <ButtonLink tone="primary" to={pitchQuestionLink(questionId!)}>进入命题备料</ButtonLink>}
+              <Button tone={pitchEntry?'ghost':'primary'} disabled={busy||card.stale||card.expired||card.capacity_full} onClick={async()=>{
+                const result=await run<{task_id:string}>('POST',`/api/admin/studio/recommendations/${card.id}/decision`,{action:'adopt'},{success:'已进入原有采编任务。'});
+                if(result)navigate(taskLink(result.task_id));
+              }}>{card.expired?'已过时，保留参考':card.capacity_full?'待处理名额已满':'采纳并建任务'}</Button>
+            </div>
+            <details className="operator-disclosure mt-2" open={expert}><summary>暂不写 / 否决</summary>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <Button disabled={busy} onClick={()=>void run('POST',`/api/admin/studio/recommendations/${card.id}/decision`,{action:'later'},{success:'已保留，稍后再看。'})}>稍后再看</Button>
+                <Button disabled={busy} onClick={()=>setRejecting(card.id)}>否决</Button>
+              </div>
+              {rejecting===card.id&&<div className="mt-2"><textarea aria-label="否决理由" placeholder="写下原因，供下次选题参考。" value={reasons[card.id]??''} onChange={e=>setReasons(v=>({...v,[card.id]:e.target.value}))} className={`${control} min-h-20`}/><Button className="mt-2" disabled={busy||!reasons[card.id]?.trim()} onClick={async()=>{if(await run('POST',`/api/admin/studio/recommendations/${card.id}/decision`,{action:'reject',reason:reasons[card.id]},{success:'否决理由已记录。'}))setRejecting('');}}>记录否决</Button></div>}
+            </details>
+          </div>}
         {card.document.action==='update_page'&&<details className="mt-4 text-xs"><summary className="cursor-pointer text-accent">可选：记录基线对照与更新完成</summary><label className="mt-2 block">定时检索基线是否也发现<select aria-label="基线是否也发现" value={card.baseline_found===null?'unknown':String(card.baseline_found)} disabled={busy} className={control} onChange={e=>void run('POST',`/api/admin/studio/recommendations/${card.id}/decision`,{action:'observe',baseline_found:e.target.value==='unknown'?null:e.target.value==='true'},{success:'基线观察已记录，未观察保持未知。'})}><option value="unknown">未知 / 未核对</option><option value="true">也发现了</option><option value="false">没有发现</option></select></label>{card.status==='adopted'&&<Button className="mt-3" disabled={busy||card.completed} onClick={()=>void run('POST',`/api/admin/studio/recommendations/${card.id}/decision`,{action:'complete'},{success:'已记录人工确认的旧页更新完成；不代表系统自动发布。'})}>{card.completed?'已记录完成':'我已完成旧页更新'}</Button>}</details>}
       </Card>;
   };
-  return <AdminPage title="选题与客户画像" subtitle={tab==='recommendations'?undefined:"先认识客户在问什么，再决定新写、更新或不做。画像只做定向，不当作公司或产品事实。"} actions={<Link to="/admin/studio?tab=materials" className="text-sm text-accent">进入素材与采编 →</Link>}>
-    <div className="mb-3 flex flex-wrap gap-2">{[['recommendations','今日值得处理'],['questions','问题地图'],['profiles','客户画像与导入'],['search','搜索信号']].map(([id,label])=><button key={id} onClick={()=>setSp({tab:id})} className={`rounded-full px-3 py-2 text-sm ${tab===id?'bg-accent text-white':'bg-surface text-ink-3 ring-1 ring-line'}`}>{label}</button>)}</div>
+  return <AdminPage title="选题与旧页升级" subtitle="先在「推荐选题」挑 1 张值得写的卡，点「采纳并建任务」开写。导入新表、调整名额都在「配置与导入」里。">
+    <WorkflowStepper active={1}/>
+    <div className="operator-tabs" role="group" aria-label="选题视图">{[['recommendations','推荐选题'],['questions','问题地图'],['profiles','客户画像'],['search','搜索信号'],['batches','导入批次']].map(([id,label])=>
+      <button type="button" aria-pressed={tab===id} key={id} onClick={()=>setSp({tab:id})}>{label}</button>)}</div>
     {localError&&<p role="alert" className="mb-4 text-sm text-hot">{localError}</p>}
+    {(tab==='recommendations' || tab==='questions') && <CommercialKnowledgePanel/>}
+          <CustomerAssets/>
     {tab==='recommendations'&&<>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
-        <p>待处理 {data.recommendations.pendingCount??readyCards.length}/{data.recommendations.weeklyLimit??'未设'} · 自动建议采纳率 {data.recommendations.metrics.adoptionRate===null?'未知':`${Math.round(data.recommendations.metrics.adoptionRate*100)}%`} · <button className="text-accent" aria-expanded={showSettings} aria-controls="planning-settings" onClick={()=>setShowSettings(v=>!v)}>设置 {showSettings?'↑':'↓'}</button></p>
+        <p>待处理 {data.recommendations.pendingCount??readyCards.length}/{data.recommendations.weeklyLimit??'未设'} · 自动建议采纳率 {data.recommendations.metrics.adoptionRate===null?'未知':`${Math.round(data.recommendations.metrics.adoptionRate*100)}%`}</p>
         <Button tone="primary" disabled={busy||!configured} onClick={()=>void run('POST','/api/admin/studio/recommendations/refresh',{}, {label:'整理选题建议',success:'建议已整理；没有新增时保留原计划。'})}>整理今日建议</Button>
       </div>
       <p className="mb-3 text-xs text-ink-3">人工选题：{data.recommendations.metrics.manual_total??0} 张 · 已采纳 {data.recommendations.metrics.manual_adopted??0} · 已否决 {data.recommendations.metrics.manual_rejected??0}（不计入自动建议采纳率）</p>
       {manualResult&&<p role="status" className="mb-3 text-sm text-ink-3">{manualResult.created?'人工选题卡已创建；请先绑定事实素材，再按原流程采纳。':'已找到现有人工选题卡，保留原处理结果。'} <a href={`#recommendation-${manualResult.id}`} className="text-accent">查看选题卡 →</a></p>}
-      {showSettings&&<Card title="整理范围与产能" className="mb-4"><div id="planning-settings" className="flex flex-wrap items-end gap-3"><label className="text-sm">待处理名额（5–15件）<input aria-label="待处理名额" type="number" min="5" max="15" step="1" value={capacity} onChange={e=>setCapacity(e.target.value)} className={control}/></label><label className="text-sm">近多少天素材（首次必填）<input aria-label="整理回看天数" type="number" min="1" step="1" value={lookback} onChange={e=>setLookback(e.target.value)} placeholder={data.recommendations.lookbackDays==null?'请由运营填写':`沿用 ${data.recommendations.lookbackDays} 天`} className={control}/></label><Button disabled={busy||!validCapacity||!validLookback||data.recommendations.lookbackDays==null&&!lookback.trim()} onClick={()=>void run('POST','/api/admin/studio/recommendations/capacity',{weekly_limit:Number(capacity),...(lookback.trim()?{lookback_days:Number(lookback)}:{})},{success:'整理范围与待处理名额已保存。'})}>保存设置</Button></div><p className="mt-3 text-xs leading-6 text-ink-3">当前回看：{data.recommendations.lookbackDays==null?'未设置':`${data.recommendations.lookbackDays} 天`}；已有回看范围时留空沿用。首次需两项均设置后才能整理；不自动填写天数或名额。活跃卡：{data.recommendations.activeCount??'未知'} · 超出名额：{data.recommendations.capacityFullCount??overflowCards.length}。名额按当前待处理卡计数；过时短讯不占名额，本次不调用模型。</p><p className="mt-2 text-xs leading-6 text-ink-3">自动建议采纳率分母：{data.recommendations.metrics.denominator}。{data.recommendations.note} <Link to="/admin/studio?tab=review" className="text-accent">查看审稿统计 →</Link></p></Card>}
-      {!configured&&<p className="mb-3 text-xs text-hot">先在“设置”填写待处理名额与回看天数，再整理建议。</p>}
+      <details className="operator-disclosure planning-config" open={expert}><summary>配置与导入</summary>
+        <div className="my-3 flex flex-wrap gap-4 text-sm text-accent"><Link to="?tab=search&import=csv#search-import">导入搜索 CSV</Link><Link to="?tab=profiles&import=csv#demand-import">导入脱敏需求 CSV</Link><Link to="?tab=batches">查看导入批次</Link></div>
+        <Card title="整理范围与产能"><div id="planning-settings" className="flex flex-wrap items-end gap-3"><label className="text-sm">待处理名额（5–15件）<input aria-label="待处理名额" type="number" min="5" max="15" step="1" value={capacity} onChange={e=>setCapacity(e.target.value)} className={control}/></label><label className="text-sm">近多少天素材（首次必填）<input aria-label="整理回看天数" type="number" min="1" step="1" value={lookback} onChange={e=>setLookback(e.target.value)} placeholder={data.recommendations.lookbackDays==null?'请由运营填写':`沿用 ${data.recommendations.lookbackDays} 天`} className={control}/></label><Button disabled={busy||!validCapacity||!validLookback||data.recommendations.lookbackDays==null&&!lookback.trim()} onClick={()=>void run('POST','/api/admin/studio/recommendations/capacity',{weekly_limit:Number(capacity),...(lookback.trim()?{lookback_days:Number(lookback)}:{})},{success:'整理范围与待处理名额已保存。'})}>保存设置</Button></div><p className="mt-3 text-xs leading-6 text-ink-3">当前回看：{data.recommendations.lookbackDays==null?'未设置':`${data.recommendations.lookbackDays} 天`}；已有回看范围时留空沿用。首次需两项均设置后才能整理；不自动填写天数或名额。活跃卡：{data.recommendations.activeCount??'未知'} · 超出名额：{data.recommendations.capacityFullCount??overflowCards.length}。名额按当前待处理卡计数；过时短讯不占名额，本次不调用模型。</p><p className="mt-2 text-xs leading-6 text-ink-3">自动建议采纳率分母：{data.recommendations.metrics.denominator}。{data.recommendations.note} <Link to="/admin/studio?tab=review" className="text-accent">查看审稿统计 →</Link></p></Card></details>
+      {!configured&&<p className="mb-3 text-xs text-hot">先在「配置与导入」填写待处理名额与回看天数，再整理建议。</p>}
       {!!data.recommendations.historicalVersionCount&&<p className="mb-3 text-xs leading-6 text-ink-3">已记录 {data.recommendations.historicalVersionCount} 个历史版本；首次导入仅保留作参考，不占待处理名额。后续新发现的版本再提示。</p>}
       <div className="space-y-4">{readyCards.map(renderCard)}</div>
       {!readyCards.length&&<Card><p className="py-3 text-sm text-ink-3">{overflowCards.length?'有候选待处理，待处理名额已满；可展开下方候选查看。':'暂无新增，保留原计划。可补充问题地图、脱敏需求或实际信源材料后再整理。'}</p></Card>}
-      {overflowCards.length>0&&<details className="mt-4" open={overflowCards.some(c=>c.id===manualResult?.id)||undefined}><summary className="cursor-pointer text-sm text-accent">待处理名额已满 · {overflowCards.length} 张候选（展开查看，暂不可采纳）</summary><div className="mt-3 space-y-4">{overflowCards.map(renderCard)}</div></details>}
-      {expiredCards.length>0&&<details className="mt-4" open={expiredCards.some(c=>c.id===manualResult?.id)||undefined}><summary className="cursor-pointer text-sm text-accent">已过时短讯 · {expiredCards.length} 张（不占待处理名额，展开查看）</summary><div className="mt-3 space-y-4">{expiredCards.map(renderCard)}</div></details>}
-      <Button className="mt-4" onClick={()=>setShowHandled(v=>!v)}>{showHandled?'收起稍后、已处理与历史':`查看已处理与历史（${historyCards.length}）`}</Button>
-      {showHandled&&<div className="mt-3 space-y-4">{historyCards.map(renderCard)}</div>}
+      {overflowCards.length>0&&<details className="mt-4" open={expert||overflowCards.some(c=>c.id===manualResult?.id)||undefined}><summary className="cursor-pointer text-sm text-accent">待处理名额已满 · {overflowCards.length} 张候选（展开查看，暂不可采纳）</summary><div className="mt-3 space-y-4">{overflowCards.map(renderCard)}</div></details>}
+      {expiredCards.length>0&&<details className="mt-4" open={expert||expiredCards.some(c=>c.id===manualResult?.id)||undefined}><summary className="cursor-pointer text-sm text-accent">已过时短讯 · {expiredCards.length} 张（不占待处理名额，展开查看）</summary><div className="mt-3 space-y-4">{expiredCards.map(renderCard)}</div></details>}
+      <details className="operator-disclosure mt-4" open={expert||historyCards.some(c=>c.id===manualResult?.id)}>
+        <summary>查看已处理与历史（{historyCards.length}）</summary>
+        <div className="mt-3 space-y-4">{historyCards.length?historyCards.map(renderCard):<p className="text-sm text-ink-3">暂无已处理记录。</p>}</div>
+      </details>
       {data.recommendations.metrics.reasons.length>0&&<details className="mt-5 text-sm"><summary className="cursor-pointer text-accent">否决理由分布</summary>{data.recommendations.metrics.reasons.map(r=><p key={r.reason} className="mt-2 break-words">{r.reason} · {r.count}</p>)}</details>}
     </>}
     {tab==='search'&&<>
       {!data.recommendations.ownershipConfigured&&<p className="mb-3 text-sm text-hot">自有域名清单尚未确认，Semrush 自有/竞品分类等待配置；暂不据此判断新写或补强旧页。</p>}
-      <Card title="导入GSC或Semrush CSV" className="mb-5"><p className="text-sm leading-6 text-ink-3">P0只导入CSV，不连接API。按模板保留查询/关键词、页面、排名和对应指标；没有的数据期留空。{data.search.note}</p><div className="my-3 flex flex-wrap items-center gap-3"><select aria-label="搜索数据类型" value={searchKind} onChange={e=>setSearchKind(e.target.value)} className="rounded-control border border-line bg-surface p-2 text-sm"><option value="gsc">GSC 查询与页面</option><option value="semrush">Semrush 对标</option></select><a href={`/api/admin/studio/search-signals/template/${searchKind}`} className="text-sm text-accent">下载对应模板</a><label className="cursor-pointer text-sm text-accent">读取CSV<input aria-label="读取搜索CSV" type="file" accept=".csv,text/csv" className="sr-only" onChange={async e=>{const f=e.target.files?.[0];if(f){if(f.size>2*1024*1024){setLocalError('文件最大2MB。');return;}setSearchCsv(await f.text());}e.target.value='';}}/></label></div><textarea aria-label="搜索CSV内容" value={searchCsv} onChange={e=>setSearchCsv(e.target.value)} className="min-h-40 w-full rounded-control border border-line bg-surface p-3 font-mono text-xs"/><Button className="mt-3" disabled={busy||!searchCsv.trim()} onClick={async()=>{const result=await run<{overlapping_rows?:number}>('POST','/api/admin/studio/search-signals/import',{kind:searchKind,csv:searchCsv},{success:'搜索信号已导入，可在今日建议中整理。'});if(result){setSearchCsv('');}}}>检查并导入</Button></Card>
+      <details id="search-import" className="operator-disclosure planning-config" open={expert||importRequested}><summary>配置与导入 · 搜索 CSV</summary>
+        <Card title="导入GSC或Semrush CSV" className="mt-2"><p className="text-sm leading-6 text-ink-3">P0只导入CSV，不连接API。按模板保留查询/关键词、页面、排名和对应指标；没有的数据期留空。{data.search.note}</p><div className="my-3 flex flex-wrap items-center gap-3"><select aria-label="搜索数据类型" value={searchKind} onChange={e=>setSearchKind(e.target.value)} className="rounded-control border border-control-border bg-surface p-2 text-sm"><option value="gsc">GSC 查询与页面</option><option value="semrush">Semrush 对标</option></select><a href={`/api/admin/studio/search-signals/template/${searchKind}`} className="text-sm text-accent">下载对应模板</a><label className="cursor-pointer text-sm text-accent">读取CSV<input aria-label="读取搜索CSV" type="file" accept=".csv,text/csv" className="sr-only" onChange={async e=>{const f=e.target.files?.[0];if(f){if(f.size>2*1024*1024){setLocalError('文件最大2MB。');return;}setSearchCsv(await f.text());}e.target.value='';}}/></label></div><textarea aria-label="搜索CSV内容" value={searchCsv} onChange={e=>setSearchCsv(e.target.value)} className="min-h-40 w-full rounded-control border border-control-border bg-surface p-3 font-mono text-xs"/><Button className="mt-3" disabled={busy||!searchCsv.trim()} onClick={async()=>{const result=await run<{overlapping_rows?:number}>('POST','/api/admin/studio/search-signals/import',{kind:searchKind,csv:searchCsv},{success:'搜索信号已导入，可在今日建议中整理。'});if(result){setSearchCsv('');}}}>检查并导入</Button></Card></details>
       <Card title={`搜索信号 · ${data.search.rows.length}行`}><div className="divide-y divide-line">{data.search.rows.slice(0,100).map(s=><div key={s.id} className="py-3 text-sm"><p>{s.record.query} · {s.record.kind.toUpperCase()} · 排名{s.record.position}</p><a href={s.record.page} target="_blank" rel="noreferrer" className="break-all text-xs text-accent">{s.record.page}</a><p className="text-xs text-ink-4">数据期：{s.record.period??'未知'}</p></div>)}</div>{data.search.batches.map(b=><div key={b.id} className="flex flex-wrap items-center gap-3 border-t border-line py-3 text-sm"><span className="flex-1"><Time at={b.created_at}/> · {b.kind} · {b.row_count}行</span><Button disabled={busy} onClick={()=>{if(window.confirm('撤回该搜索数据批次？已生成的选题卡保留历史。'))void run('DELETE',`/api/admin/studio/search-signals/batches/${b.id}`,undefined,{success:'搜索数据批次已撤回。'});}}>撤回本批</Button></div>)}</Card>
     </>}
     {tab==='profiles'&&<>
       {demandImport&&<p role="status" className="mb-3 text-sm text-ink-3">本次脱敏需求导入完成；重复行数：{demandImport.overlapping_rows??'后端未返回'}。未自动合并或删除旧批次；是否撤回由运营决定。</p>}
-      <Card title="导入脱敏需求" className="mb-5"><p className="text-sm leading-6 text-ink-3">只接收规定字段。不要上传客户名、公司名、联系方式、报价、项目地址或聊天原文。邮箱、电话、网址等模式一旦命中，整批不入库；系统不会替你清洗后保存。</p>
+      <details id="demand-import" className="operator-disclosure planning-config" open={expert||importRequested}><summary>配置与导入 · 脱敏需求 CSV</summary>
+        <Card title="导入脱敏需求" className="mt-2"><p className="text-sm leading-6 text-ink-3">只接收规定字段。不要上传客户名、公司名、联系方式、报价、项目地址或聊天原文。邮箱、电话、网址等模式一旦命中，整批不入库；系统不会替你清洗后保存。</p>
         <div className="my-3 flex flex-wrap items-center gap-3"><a href="/api/admin/studio/demand/template" className="text-sm text-accent">下载合成示例 CSV</a><label className="cursor-pointer rounded-control border border-line px-3 py-2 text-sm">读取脱敏 CSV<input aria-label="读取脱敏CSV" className="sr-only" type="file" accept=".csv,text/csv" disabled={busy} onChange={async e=>{const file=e.target.files?.[0];if(!file)return;if(file.size>2*1024*1024){setLocalError('文件最大2MB，请分批导入。');return;}setLocalError('');setCsv(await file.text());setFilename(file.name);e.target.value='';}}/></label><span className="text-xs text-ink-4">{filename||'示例不会自动导入'}</span></div>
-        <textarea aria-label="脱敏CSV内容" value={csv} onChange={e=>setCsv(e.target.value)} className="min-h-36 w-full rounded-control border border-line bg-surface p-3 font-mono text-xs" placeholder="week,region,channel,role,product_direction,scenario,need_tags,question_rewrite,grade"/>
+        <textarea aria-label="脱敏CSV内容" value={csv} onChange={e=>setCsv(e.target.value)} className="min-h-36 w-full rounded-control border border-control-border bg-surface p-3 font-mono text-xs" placeholder="week,region,channel,role,product_direction,scenario,need_tags,question_rewrite,grade"/>
         <Button className="mt-3" disabled={busy||!csv.trim()} onClick={async()=>{const result=await run<{overlapping_rows?:number}>('POST','/api/admin/studio/demand/import',{csv,filename},{label:'检查并导入脱敏需求',success:'整批校验通过并导入；原始CSV未保存。'});if(result){setDemandImport(result);setCsv('');setFilename('');}}}>检查并导入整批</Button>
         <details className="mt-3 text-xs leading-6 text-ink-3"><summary className="cursor-pointer text-accent">查看枚举与填写说明</summary>{Object.entries(data.demandOptions).map(([key,values])=><p key={key}>{key}：{values.join(' / ')}</p>)}<p>week填写ISO周，如2026-W44；need_tags用 | 分隔。product_direction、scenario与question_rewrite必须先脱敏。导入可选，不继续导入也能使用系统。</p></details>
-      </Card>
+      </Card></details>
       <Card title="聚合画像" className="mb-5"><p className="mb-3 text-sm text-ink-3">{data.profiles.countingBasis}。共{data.profiles.totals.recordCount}条登记提及、{data.profiles.totals.groupCount}组。最近导入：{data.profiles.lastImportedAt?<Time at={data.profiles.lastImportedAt}/>: '当前无有效批次'}。</p>
         <div className="grid gap-4 lg:grid-cols-2">{data.profiles.groups.map(g=><article key={JSON.stringify([g.role,g.region,g.scenario])} className="min-w-0 rounded-control border border-line p-4"><h2 className="text-sm font-medium">{g.role} · {g.region}</h2><p className="mt-1 text-sm">{g.scenario} · {g.recordCount}条提及</p><div className="my-2 flex flex-wrap gap-2">{g.needTags.map(t=><Badge key={t.tag}>{t.tag} {t.count}</Badge>)}</div><ul className="space-y-1 text-xs leading-6 text-ink-3">{g.representativeQuestions.map(q=><li key={q.questionRewrite} className="break-words">{q.questionRewrite}（{q.count}）</li>)}</ul></article>)}</div>
         {!data.profiles.groups.length&&<p className="py-4 text-sm text-ink-3">尚无需求数据。不会用合成示例假装真实客户画像。</p>}
       </Card>
-      <Card title="导入批次"><p className="mb-2 text-xs text-ink-3">撤回会删除该批次及其行，聚合计数随即重新计算；不影响其他批次。</p>{data.batches.rows.map(b=><div key={b.id} className="flex flex-wrap items-center gap-3 border-t border-line py-3 text-sm"><span className="min-w-0 flex-1 break-words"><Time at={b.created_at}/> · {b.row_count}行</span><Button disabled={busy} onClick={()=>{if(window.confirm('撤回本批脱敏需求及其全部行？其他批次保留。'))void run('DELETE',`/api/admin/studio/demand/batches/${b.id}`,undefined,{success:'批次已撤回，画像已更新。'});}}>撤回本批</Button></div>)}</Card>
     </>}
+    {(tab==='profiles'||tab==='batches')&&<Card title="导入批次"><p className="mb-2 text-xs text-ink-3">撤回会删除该批次及其行，聚合计数随即重新计算；不影响其他批次。</p>{data.batches.rows.map(b=><div key={b.id} className="flex flex-wrap items-center gap-3 border-t border-line py-3 text-sm"><span className="min-w-0 flex-1 break-words"><Time at={b.created_at}/> · {b.row_count}行</span><Button disabled={busy} onClick={()=>{if(window.confirm('撤回本批脱敏需求及其全部行？其他批次保留。'))void run('DELETE',`/api/admin/studio/demand/batches/${b.id}`,undefined,{success:'批次已撤回，画像已更新。'});}}>撤回本批</Button></div>)}{!data.batches.rows.length&&<p className="text-sm text-ink-3">暂无脱敏需求导入批次。</p>}</Card>}
     {tab==='questions'&&<div className="grid min-w-0 gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(300px,420px)]">
       <Card title={`问题地图 · ${data.map.rows.length}题`}><div className="mb-4 flex flex-wrap gap-3"><a href="/api/admin/studio/questions/example" className="text-sm text-accent">下载36题规划示例</a><label className="cursor-pointer text-sm text-accent">确认后导入清单<input aria-label="导入问题清单" className="sr-only" type="file" accept=".json,application/json" disabled={busy} onChange={async e=>{const file=e.target.files?.[0];if(!file)return;try{if(file.size>512*1024)throw Error('size');const input=JSON.parse(await file.text());if(window.confirm('导入这份待完善的选题清单？已有同名问题会保留，不覆盖人工修改。'))await run('POST','/api/admin/studio/questions/import',input,{success:'清单已导入。示例的来源、现有页面和需求证据仍须核对。'});setLocalError('');}catch{setLocalError('文件须为小于512KB的JSON问题清单。');}e.target.value='';}}/></label></div>
         <p className="mb-3 text-xs leading-6 text-ink-3">示例不是已核客户事实。已有页面只填你实际提供或读取的URL，未知留空。教程缺工程实机材料须HOLD。</p>

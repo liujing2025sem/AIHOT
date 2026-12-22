@@ -9,7 +9,7 @@ import { articleLd, breadcrumbLd, pageMeta, siteUrl, titled } from "../lib/seo";
 import { fullDateTime, relativeTime } from "../lib/format";
 import { markRead } from "../lib/local-state";
 import { copyText } from "../lib/clipboard";
-import { SameEventBadge, SelectedBadge } from "../components/ui/Badge";
+import { SameEventBadge, SelectedBadge, TagLinks, TopicChips } from "../components/ui/Badge";
 import { ScoreLabel, shownScore } from "../components/ui/Score";
 import { PillTabs } from "../components/ui/Tabs";
 import { ArticleLayout, RailSection, useContainedScroll } from "../components/ui/Page";
@@ -420,22 +420,14 @@ function ItemView({ item }: { item: SiteItemDetail }) {
       {item.topics.length > 0 && (
         <RailSection title="主题">
           <div className="flex flex-wrap gap-1.5">
-            {item.topics.map((t) => (
-              <Link viewTransition key={t.slug} to={`/topics/${t.slug}`} className="chip">
-                {t.name}
-              </Link>
-            ))}
+            <TopicChips topics={item.topics} />
           </div>
         </RailSection>
       )}
       {item.tags.length > 0 && (
         <RailSection title="标签">
           <div className="flex flex-wrap gap-1.5">
-            {item.tags.slice(0, 8).map((t) => (
-              <Link key={t} to={`/all?tag=${encodeURIComponent(t)}`} className="chip">
-                #{t}
-              </Link>
-            ))}
+            <TagLinks tags={item.tags.slice(0, 8)} />
           </div>
         </RailSection>
       )}
@@ -568,16 +560,8 @@ function ItemView({ item }: { item: SiteItemDetail }) {
 
           {(item.topics.length > 0 || item.tags.length > 0) && (
             <div className="mt-4 flex flex-wrap gap-1.5 lg:hidden">
-              {item.topics.map((t) => (
-                <Link viewTransition key={t.slug} to={`/topics/${t.slug}`} className="chip">
-                  {t.name}
-                </Link>
-              ))}
-              {item.tags.slice(0, 6).map((t) => (
-                <Link key={t} to={`/all?tag=${encodeURIComponent(t)}`} className="chip">
-                  #{t}
-                </Link>
-              ))}
+              <TopicChips topics={item.topics} />
+              <TagLinks tags={item.tags.slice(0, 6)} />
             </div>
           )}
 

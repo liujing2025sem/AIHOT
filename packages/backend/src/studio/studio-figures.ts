@@ -1,16 +1,11 @@
 import { z } from 'zod';
+import type { FigureSpec } from '@aihot/contracts/studio-pitch';
+import { incorrectCabinetRatio } from './geo-content-policy.ts';
 import {
-  inspectFigure, openFigureBrowser, renderFigure, shortLabel,
+  inspectFigure, renderDeterministicFigure, shortLabel,
 } from './studio-figures-render.ts';
 import type { FigureLayout, FigureProof } from './studio-figures-render.ts';
 
-export type FigureSpec = {
-  template: 'grid-sizer' | 'bar-compare' | 'layer-stack' | 'signal-flow';
-  params: Record<string, unknown>;
-  alt_en: string;
-  caption_en: string;
-  fact_ids?: string[];
-};
 type Fact = { id: string; statement: string; quote: string; calculation?: unknown };
 type FigureScore = { total: number; data: number; render: number; text: number; file: number };
 type FigureResult = {
@@ -156,6 +151,10 @@ function roundedDensity(value: number, exact: number): boolean {
 
 function plan(spec: FigureSpec, facts: readonly Fact[], notes: string[]): FigureLayout | undefined {
   const source = evidence(facts);
+  if ([spec.alt_en, spec.caption_en, ...facts.flatMap(f => [f.quote, f.statement])].some(incorrectCabinetRatio)) {
+    notes.push('A 640 × 480 mm cabinet is 4:3. A 4 × 3 cabinet wall is 16:9.');
+    return;
+  }
   switch (spec.template) {
     case 'grid-sizer': {
       const parsed = schemas[spec.template].safeParse(spec.params);
@@ -290,49 +289,38 @@ export async function buildFigure(spec: FigureSpec, facts: readonly Fact[], publ
   const layout = plan(spec, chosen, notes);
   if (!layout || notes.length) return empty;
   score.data = 30;
-  let browser;
-  try {
-    browser = await openFigureBrowser();
-    const page = await browser.newPage({ viewport: { width: 1200, height: 675 }, deviceScaleFactor: 1 });
-    let proof: FigureProof;
-    let svg: string;
-    let copy = figureText(layout, spec, false);
-    let repaired = false;
-    let reflow = false;
-    const assess = (candidate: FigureProof) => {
-      score.render = candidate.render;
-      score.file = candidate.file;
-      score.text = (validFigureAlt(copy.alt) ? 15 : 0) + (captionSource(copy.caption) ? 10 : 0);
-      score.total = score.data + score.render + score.text + score.file;
-    };
-    svg = renderFigure(layout, copy.alt);
-    proof = await inspectFigure(page, svg, publishedHashes);
-    assess(proof);
-    if ((score.total >= 60 && score.total < 80) || !validFigureAlt(copy.alt) || proof.render < 25) {
-      repaired = true;
-      reflow = proof.render < 25;
-      copy = figureText(layout, spec, true);
-      const revised = renderFigure(layout, copy.alt, reflow);
-      if (revised !== svg) {
-        svg = revised;
-        proof = await inspectFigure(page, svg, publishedHashes);
-      }
-      assess(proof);
+  let proof: FigureProof;
+  let svg: string;
+  let copy = figureText(layout, spec, false);
+  let repaired = false;
+  let reflow = false;
+  const assess = (candidate: FigureProof) => {
+    score.render = candidate.render;
+    score.file = candidate.file;
+    score.text = (validFigureAlt(copy.alt) ? 15 : 0) + (captionSource(copy.caption) ? 10 : 0);
+    score.total = score.data + score.render + score.text + score.file;
+  };
+  svg = renderDeterministicFigure(layout, copy.alt);
+  proof = await inspectFigure(svg, publishedHashes);
+  assess(proof);
+  if ((score.total >= 60 && score.total < 80) || !validFigureAlt(copy.alt) || proof.render < 25) {
+    repaired = true;
+    reflow = proof.render < 25;
+    copy = figureText(layout, spec, true);
+    const revised = renderDeterministicFigure(layout, copy.alt, reflow);
+    if (revised !== svg) {
+      svg = revised;
+      proof = await inspectFigure(svg, publishedHashes);
     }
-    notes.push(...proof.notes);
-    if (!validFigureAlt(copy.alt)) notes.push('ALT must have 10–18 English words without repeated keywords.');
-    if (!captionSource(copy.caption)) notes.push('Caption has no explicit source or exceeds two sentences.');
-    if (repaired) notes.push('Figure received one automatic repair pass.');
-    const labelsUnique = layout.kind !== 'bar-compare' || !reflow
-      || new Set(layout.bars.map(bar => shortLabel(bar.label).toLowerCase())).size === layout.bars.length;
-    if (!labelsUnique) notes.push('Shortened bar labels would no longer identify distinct items.');
-    return { svg, png: proof.png, hash: proof.hash, alt_en: copy.alt, caption_en: copy.caption, score,
-      usable: score.total >= 60 && labelsUnique, notes };
-  } catch (error) {
-    score.total = score.data;
-    notes.push(`Figure rendering failed: ${error instanceof Error ? error.message.split('\n')[0] : String(error)}`);
-    return empty;
-  } finally {
-    await browser?.close().catch(() => undefined);
+    assess(proof);
   }
+  notes.push(...proof.notes);
+  if (!validFigureAlt(copy.alt)) notes.push('ALT must have 10–18 English words without repeated keywords.');
+  if (!captionSource(copy.caption)) notes.push('Caption has no explicit source or exceeds two sentences.');
+  if (repaired) notes.push('Figure received one automatic repair pass.');
+  const labelsUnique = layout.kind !== 'bar-compare' || !reflow
+    || new Set(layout.bars.map(bar => shortLabel(bar.label).toLowerCase())).size === layout.bars.length;
+  if (!labelsUnique) notes.push('Shortened bar labels would no longer identify distinct items.');
+  return { svg, png: proof.png, hash: proof.hash, alt_en: copy.alt, caption_en: copy.caption, score,
+    usable: score.total >= 60 && labelsUnique, notes };
 }

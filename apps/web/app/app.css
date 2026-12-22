@@ -40,6 +40,7 @@
   --color-line: var(--line);
   --color-line-strong: var(--line-strong);
   --color-line-soft: var(--line-soft);
+  --color-control-border: var(--control-border);
   --color-accent: var(--accent);
   --color-accent-ink: var(--accent-ink);
   --color-accent-soft: var(--accent-soft);
@@ -48,6 +49,7 @@
   --color-note: var(--note);
   --color-hot: var(--hot);
   --color-hot-soft: var(--hot-soft);
+  --color-hot-contrast: var(--hot-contrast);
   --color-amber: var(--amber);
   --color-amber-ink: var(--amber-ink);
   --color-amber-soft: var(--amber-soft);
@@ -70,6 +72,9 @@
   --radius-sheet: 16px;
 
   --ease-out-quart: cubic-bezier(0.25, 1, 0.5, 1);
+  --ease-press: cubic-bezier(0.2, 0, 0, 1);
+  --ease-control: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
 
   /* Breakpoints: phones ≤ 640, the mobile shell up to 960, desktop above. */
   --breakpoint-sm: 641px;
@@ -91,6 +96,14 @@
   --bar-h: 48px;
   --gutter-l: max(16px, env(safe-area-inset-left));
   --gutter-r: max(16px, env(safe-area-inset-right));
+  /* Unified Apple-grade motion tokens (mirrored in apps/web/app/lib/motion.ts). */
+  --ease-press: cubic-bezier(0.2, 0, 0, 1);
+  --ease-control: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
+  --dur-micro: 120ms;
+  --dur-control: 200ms;
+  --dur-surface: 260ms;
+  --dur-route: 180ms;
   color-scheme: light;
   --bg: #faf9f6;
   --bg-sunk: #f3f3ef;
@@ -109,6 +122,7 @@
   --line: #dfe4e1;
   --line-strong: #d1d9d5;
   --line-soft: #e9ede9;
+  --control-border: #7c8b84;
   --accent: #176b75;
   --accent-ink: #145f68;
   --accent-soft: rgba(23, 107, 117, 0.08);
@@ -117,6 +131,7 @@
   --note: #526f72;
   --hot: #b3402a;
   --hot-soft: rgba(179, 64, 42, 0.08);
+  --hot-contrast: #ffffff;
   --amber: #b8873a;
   --amber-ink: #7c5a24;
   --amber-soft: rgba(184, 135, 58, 0.1);
@@ -167,6 +182,7 @@
   --line: rgba(255, 255, 255, 0.08);
   --line-strong: rgba(255, 255, 255, 0.12);
   --line-soft: rgba(255, 255, 255, 0.06);
+  --control-border: #819397;
   --accent: #12ccd8;
   --accent-ink: #2ce2e8;
   --accent-soft: rgba(18, 204, 216, 0.12);
@@ -175,6 +191,7 @@
   --note: #8fb8a8;
   --hot: #d86a52;
   --hot-soft: rgba(216, 106, 82, 0.12);
+  --hot-contrast: #000000;
   --amber: #d3b26a;
   --amber-ink: #d3b26a;
   --amber-soft: rgba(211, 178, 106, 0.12);
@@ -258,11 +275,14 @@
     color: var(--ink-4);
     background: var(--bg-sunk);
     border: 1px solid var(--line-soft);
-    transition: color 120ms, background-color 120ms, border-color 120ms;
+    touch-action: manipulation;
+    transition: color var(--dur-micro) var(--ease-press), background-color var(--dur-micro) var(--ease-press), border-color var(--dur-micro) var(--ease-press);
   }
-  a.chip:hover {
-    color: var(--accent);
-    border-color: var(--line-strong);
+  @media (hover: hover) and (pointer: fine) {
+    a.chip:hover {
+      color: var(--accent);
+      border-color: var(--line-strong);
+    }
   }
   .skeleton {
     background: var(--bg-muted);
@@ -326,11 +346,13 @@
   box-shadow: inset 0 0 0 1px var(--line-soft);
 }
 @utility card-hover {
-  transition: box-shadow 200ms var(--ease-out-quart), border-color 200ms, transform 200ms var(--ease-out-quart);
-  &:hover {
-    box-shadow: var(--shadow-card-hover);
-    border-color: var(--line-strong);
-    transform: translateY(-1px);
+  transition: box-shadow var(--dur-control) var(--ease-control), border-color var(--dur-control) var(--ease-control), transform var(--dur-control) var(--ease-control);
+  @media (hover: hover) and (pointer: fine) {
+    &:hover {
+      box-shadow: var(--shadow-card-hover);
+      border-color: var(--line-strong);
+      transform: translateY(-1px);
+    }
   }
 }
 
@@ -368,27 +390,47 @@
 @keyframes aihot-bump { from { transform: scale(0.7); } 55% { transform: scale(1.08); } to { transform: scale(1); } }
 @keyframes aihot-pop-in { from { opacity: 0; transform: scale(0.6); } 60% { opacity: 1; transform: scale(1.05); } to { transform: scale(1); } }
 @keyframes aihot-reveal { from { clip-path: inset(-12px 100% -12px -12px); } to { clip-path: inset(-12px -12px -12px -12px); } }
-.anim-collapse-in { animation: aihot-collapse-in var(--anim-ms, 240ms) var(--ease-out-quart) both; }
-.anim-collapse-out { animation: aihot-collapse-out var(--anim-ms, 240ms) var(--ease-out-quart) both; }
-.anim-fade-in { animation: aihot-fade-in var(--anim-ms, 160ms) ease-out both; }
-.anim-fade-out { animation: aihot-fade-out var(--anim-ms, 160ms) ease-in both; }
-.anim-drop-in { animation: aihot-drop-in 140ms var(--ease-out-quart) both; }
-.anim-drop-out { animation: aihot-drop-out 140ms ease-in both; }
-.anim-notice-in { animation: aihot-notice-in 200ms var(--ease-out-quart) both; }
-.anim-zoom-in { animation: aihot-zoom-in 180ms var(--ease-out-quart) both; }
-.anim-fade-out > .lightbox-img { animation: aihot-zoom-out 160ms ease-in both; }
-.anim-sheet-in { animation: aihot-sheet-in 320ms cubic-bezier(0.22, 1, 0.36, 1) both; }
-.anim-fade-out > .sheet-panel { animation: aihot-sheet-out 220ms cubic-bezier(0.4, 0, 1, 1) both; }
-.anim-swap-in { animation: aihot-swap-in 120ms var(--ease-out-quart) both; }
+.anim-collapse-in { animation: aihot-collapse-in var(--anim-ms, var(--dur-surface)) var(--ease-control) both; }
+.anim-collapse-out { animation: aihot-collapse-out var(--anim-ms, var(--dur-surface)) var(--ease-exit) both; }
+.anim-fade-in { animation: aihot-fade-in var(--anim-ms, 160ms) var(--ease-control) both; }
+.anim-fade-out { animation: aihot-fade-out var(--anim-ms, 160ms) var(--ease-exit) both; }
+.anim-drop-in { animation: aihot-drop-in 140ms var(--ease-control) both; }
+.anim-drop-out { animation: aihot-drop-out 140ms var(--ease-exit) both; }
+.anim-notice-in { animation: aihot-notice-in var(--dur-control) var(--ease-control) both; }
+.anim-zoom-in { animation: aihot-zoom-in var(--dur-route) var(--ease-control) both; }
+.anim-fade-out > .lightbox-img { animation: aihot-zoom-out 160ms var(--ease-exit) both; }
+.anim-sheet-in { animation: aihot-sheet-in 320ms var(--ease-control) both; }
+.anim-fade-out > .sheet-panel { animation: aihot-sheet-out 220ms var(--ease-exit) both; }
+.anim-swap-in { animation: aihot-swap-in var(--dur-micro) var(--ease-press) both; }
 .anim-bump { animation: aihot-bump 320ms var(--ease-out-quart) both; }
 .anim-pop-in { animation: aihot-pop-in 460ms var(--ease-out-quart) both; }
 .anim-reveal { animation: aihot-reveal 900ms var(--ease-out-quart) both; }
 
+/* Restrained Apple-grade view swap and inline status/error feedback (GPU compositor only). */
+@keyframes studio-view-enter {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes studio-alert-enter {
+  0% { opacity: 0; transform: translateX(-3px); }
+  65% { opacity: 1; transform: translateX(1.5px); }
+  100% { opacity: 1; transform: translateX(0); }
+}
+.studio-view-enter {
+  animation: studio-view-enter var(--dur-route) var(--ease-control) both;
+}
+.studio-status-enter {
+  animation: aihot-notice-in var(--dur-control) var(--ease-control) both;
+}
+.studio-alert-enter {
+  animation: studio-alert-enter var(--dur-control) var(--ease-control) both;
+}
+
 /* The theme switch cross-fades the whole document. */
 ::view-transition-old(root),
 ::view-transition-new(root) {
-  animation-duration: 200ms;
-  animation-timing-function: cubic-bezier(0.25, 1, 0.5, 1);
+  animation-duration: var(--dur-route);
+  animation-timing-function: var(--ease-control);
 }
 
 /* Page changes (components/shell/transitions.ts sets data-vt): on phones a page opened from a link slides
@@ -420,11 +462,27 @@
 @keyframes aihot-page-in-left { from { transform: translateX(-28%); } }
 
 @media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-micro: 0ms;
+    --dur-control: 0ms;
+    --dur-surface: 0ms;
+    --dur-route: 0ms;
+  }
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
     scroll-behavior: auto !important;
+  }
+  ::backdrop {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+  .studio-alert-enter {
+    animation: none !important;
+    transform: none !important;
   }
   ::view-transition-group(*),
   ::view-transition-old(*),
@@ -516,8 +574,10 @@
 .prose .code-block { margin-top: 1.2em; border: 1px solid var(--line); border-radius: var(--radius-tile); overflow: hidden; background: var(--code-bg); }
 .prose .code-block pre { margin: 0; border: 0; border-radius: 0; }
 .prose .code-block-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 8px 6px 14px; border-bottom: 1px solid var(--line-soft); font-size: 12px; line-height: 1.4; color: var(--ink-4); letter-spacing: 0; }
-.prose .code-block-copy { display: inline-flex; align-items: center; height: 26px; padding: 0 10px; border: 1px solid var(--line); border-radius: var(--radius-mark); background: var(--surface); color: var(--ink-3); font-size: 12px; transition: color 120ms, border-color 120ms; }
-.prose .code-block-copy:hover { color: var(--ink); border-color: var(--line-strong); }
+.prose .code-block-copy { display: inline-flex; align-items: center; height: 26px; padding: 0 10px; border: 1px solid var(--line); border-radius: var(--radius-mark); background: var(--surface); color: var(--ink-3); font-size: 12px; touch-action: manipulation; transition: color var(--dur-micro) var(--ease-press), border-color var(--dur-micro) var(--ease-press), transform var(--dur-micro) var(--ease-press); }
+@media (hover: hover) and (pointer: fine) {
+  .prose .code-block-copy:hover { color: var(--ink); border-color: var(--line-strong); }
+}
 .prose .code-block-copy[data-status="copied"] { color: var(--ok-ink); }
 .prose .hljs-comment, .prose .hljs-quote { color: var(--ink-4); font-style: italic; }
 .prose .hljs-keyword, .prose .hljs-selector-tag, .prose .hljs-doctag, .prose .hljs-name { color: var(--code-keyword); }

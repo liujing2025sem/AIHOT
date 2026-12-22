@@ -6,6 +6,34 @@ import { fakeApi, itemDetail, startWebServer, visit, type WebServer } from "./we
 // Failure mode (#182 left half-fixed): between lg and 2xl the outline sits under the right rail's other
 // blocks; on a 1366x657 laptop window only one entry was visible, and a little shorter the rail grew
 // past the window again so the later entries could not be reached at all.
+test("topic and tag destinations survive a change of viewport, and the mobile toolbar returns at the end", async () => {
+  const tag = "Power & control + LED";
+  const item = itemDetail({
+    id: "reading-links", title: "Reading links", tags: [tag], topics: [{slug: "display-tools", name: "Display tools"}],
+    body: { zh: "<p>Read on.</p>".repeat(120), zhKind: "original", original: null, complete: true },
+  });
+  const web = await startWebServer(fakeApi(url => url.pathname === "/api/site/items/reading-links" ? item : undefined));
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ reducedMotion: "reduce" });
+    await visit(page, web.origin + "/items/reading-links");
+    for (const width of [1440,390]) {
+      await page.setViewportSize({width, height: 844});
+      await expect(page.getByRole("link", { name: "Display tools", exact:true })).toHaveAttribute("href", "/topics/display-tools");
+      await expect(page.getByRole("link", { name: "#" + tag, exact:true })).toHaveAttribute("href", "/all?tag="+encodeURIComponent(tag));
+    }
+    const toolbar = page.getByLabel("阅读工具", {exact:true});
+    await expect(toolbar).toBeInViewport();
+    await page.evaluate(() => window.scrollTo(0, window.innerHeight));
+    await expect(toolbar).not.toBeInViewport();
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    await expect(toolbar).toBeInViewport();
+  } finally {
+    await browser.close();
+    await web.stop();
+  }
+});
+
 test("a short laptop window keeps several outline entries and can reach the last one", async () => {
   const outline = Array.from({ length: 40 }, (_, i) => ({ id: `section-${i}`, level: 2, text: `Section ${i}` }));
   const item = itemDetail({

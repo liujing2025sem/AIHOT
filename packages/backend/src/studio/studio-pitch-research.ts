@@ -2,16 +2,40 @@ import {readFileSync} from 'node:fs';
 import {isIP} from 'node:net';
 import {load} from 'cheerio';
 import {XMLParser} from 'fast-xml-parser';
-import {credential} from '../config.ts';
+import type { z } from 'zod';
+import type { pitchPlanSchema, pitchType, OperatorFact, EditorialChoices } from '@aihot/contracts/studio-pitch';
+import { audit } from '../audit.ts';
+import { sql } from '../db.ts';
+import { upsertMaterial } from '../content/materials.ts';
+import { fetchDetail } from '../sources/web-list.ts';
+import { assertCollectEnabled } from '../sources/valve.ts';
+import type { SourceRow } from '../sources/types.ts';
+import { extractStudioMaterial, studioMaterial } from './studio.ts';
+import { config } from '../config.ts';
 import {guardedFetch,requireOk,type GuardedFetchOptions,type GuardedResponse} from '../lib/http-fetch.ts';
-import {isBlockedAddress,normalizeUrl} from '../lib/url.ts';
-import {redactPitch} from './studio-pitch-evidence.ts';
+import {identityKeyForUrl,isBlockedAddress,normalizeUrl} from '../lib/url.ts';
+import { redactPitch, type searchPitchMaterials } from './studio-pitch-evidence.ts';
 import {SITE} from '@aihot/site';
 
 type Question={id:string;zh:string;en:string;terms:string[]};
 type ResearchSource={name:string;url:string;terms:string[]};
 export type ResearchReport={state:'complete'|'partial'|'unavailable';queries:string[];imported:number;failures:{url:string;reason:string}[]};
 export type ResearchResult={article_ids:string[];report:ResearchReport};
+
+export type Material=Awaited<ReturnType<typeof searchPitchMaterials>>[number]&{existing_page?:boolean};
+export type Prep=Omit<Partial<z.infer<typeof pitchPlanSchema>>,'output_type'>&{
+  workflow_version?:2;
+  model_outcome?:'unknown';pending_receipt_id?:number|null;
+  version:number;status:'preparing'|'ready'|'insufficient'|'failed'|'confirmed';question:string;output_type:z.infer<typeof pitchType>;existing_url:string;links:string[];
+  started_at:string;finished_at?:string;question_en?:string;keywords?:string[];entities?:string[];materials?:Material[];
+  related_pages?:{title:string;url:string}[];blacklist?:{configured:boolean;blocked:number;pending:number};
+  research?:ResearchReport;editorial_choices?:EditorialChoices;
+  operator_facts?:OperatorFact[];
+  scope_options?:{id:string;question:string;includes:string[];omits:string[];subquestion_ids:string[]}[];
+  scope?:{original_question:string;question:string;omitted_questions:string[]};
+  error?:string;link_errors?:{url:string;reason:string}[];metrics?:{preparation_ms:number|null;replayed?:boolean;replay_ms?:number;confirmation_elapsed_ms?:number;receipts:{id:number;usage:unknown;model:string}[]};
+};
+
 type FetchPage=(url:string,options?:GuardedFetchOptions)=>Promise<GuardedResponse>;
 type ImportPage=(url:string)=>Promise<string>;
 const references=JSON.parse(readFileSync(new URL('../../../../industry/reference-pages.json',import.meta.url),'utf8')) as {topic:string;name:string;url:string;scope:string}[];
@@ -20,8 +44,8 @@ const escape=(value:string)=>value.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
 
 function candidateUrl(value:unknown,base?:string):string|null{
   if(typeof value!=='string')return null;
-  let url:URL;try{url=new URL(value,base);}catch{return null;}
-  if(!normalizeUrl(url.href))return null;
+  const url = URL.parse(value, base);
+  if (!url || !normalizeUrl(url.href)) return null;
   const host=url.hostname.replace(/^\[|\]$/g,'').toLowerCase();
   if(url.username||url.password||host==='localhost'||/\.(?:localhost|internal|local)$/.test(host)||isIP(host)&&isBlockedAddress(host))return null;
   if(/\.(?:pdf|zip|jpg|png|mp4)$/i.test(url.pathname))return null;
@@ -56,7 +80,7 @@ function robots(text:string){
 export async function discoverPitchEvidence(questions:readonly Question[],importPage:ImportPage,fetchPage:FetchPage=guardedFetch):Promise<ResearchResult>{
   const report:ResearchReport={state:'unavailable',queries:[],imported:0,failures:[]};
   if(!questions.length)return {article_ids:[],report};
-  if(credential('collectors','COLLECT_ENABLED')!=='true'){
+  if (!config.collectEnabled) {
     report.failures.push({url:'',reason:'自动采集尚未启用，已保留命题和现有资料。'});
     return {article_ids:[],report};
   }
@@ -120,4 +144,56 @@ export async function discoverPitchEvidence(questions:readonly Question[],import
   report.imported=article_ids.length;report.state=report.imported?(report.failures.length?'partial':'complete'):'unavailable';
   if(!report.imported&&!report.failures.length)report.failures.push({url:'',reason:'已检查公开目录，暂未找到与这道买家问题相关的可读资料。'});
   return {article_ids,report};
+}
+
+// Only the operator path may repair an incomplete cached article via studio extraction.
+// Automated research keeps the original source and never reuses empty content as evidence.
+export async function importLink(url: string, actor: string, mode: 'operator' | 'discovery' = 'operator') {
+  const automatic = mode === 'discovery';
+  const target = normalizeUrl(url);
+  if (!target) throw new Error('资料链接须为有效的网页地址。');
+  // Release feeds can bind one section per article. Prefer that exact identity over the whole page.
+  const section = identityKeyForUrl(url, { keepFragment: true });
+  const page = identityKeyForUrl(url);
+  const alternate = new URL(target);
+  if (!alternate.pathname.endsWith('/')) alternate.pathname += '/';
+  const aliases = new Set([url, target, alternate.href]);
+  const [existing] = await sql<{ id: string; title: string; source_id: string }[]>`
+    SELECT id,title,source_id FROM articles
+    WHERE identity_key IN (${section},${page}) OR url=ANY(${[...aliases]})
+    ORDER BY (identity_key=${section}) DESC,(url=${url}) DESC,(identity_key=${page}) DESC,discovered_at,id
+    LIMIT 1`;
+  const hostname = new URL(url).hostname;
+  if (existing && (automatic || existing.title !== hostname)) {
+    let material = await studioMaterial(existing.id);
+    if (!automatic && !material?.body_text) {
+      assertCollectEnabled();
+      await extractStudioMaterial(existing.id, actor);
+      material = await studioMaterial(existing.id);
+    }
+    if (material?.body_text?.trim()) return existing.id;
+    if (!automatic) throw new Error('该资料正文暂未取得，未记为可用证据。');
+  }
+
+  assertCollectEnabled();
+  const reuse = automatic && existing;
+  const sourceId = reuse ? reuse.source_id : automatic ? 'studio-reference-pages' : 'studio-operator-links';
+  if (!reuse) await sql`
+    INSERT INTO sources(id,name,kind,config,tier,participation_mode,first_party,enabled)
+    VALUES(${sourceId},${automatic ? '参考资料' : '运营提供'},'web_list',${sql.json({detail:{titleSelector:'h1'}})},'T2','isolated',false,false)
+    ON CONFLICT(id) DO UPDATE SET config=sources.config||EXCLUDED.config`;
+  const [source] = await sql<SourceRow[]>`SELECT * FROM sources WHERE id=${sourceId}`;
+  const result = await fetchDetail(url, automatic ? { ...source, config: { ...source.config, url: undefined } } : source,
+    { title: true, date: true, body: true, summary: false }, automatic ? 0 : undefined);
+  if (!result.body?.text) throw new Error(automatic
+    ? '已发现链接，但本轮未取得可读正文。可以继续自动查找其他资料。'
+    : '当前抽取器没有取得可读正文，请补充可访问的网页版资料。');
+  const saved = await upsertMaterial({
+    sourceId, url, title: reuse ? reuse.title : result.title || hostname, bodyText: result.body.text,
+    bodyHtml: result.body.html, bodyStatus: 'ok', publishedAt: result.publishedAt,
+    publicationTime: result.publicationTime, via: 'studio-pitch', backfill: 'operator-reference',
+  });
+  await audit(actor, 'studio.material.extract', `content:${saved.articleId}`,
+    automatic ? '自动发现公开链接，复用正文抽取' : '运营提供链接，复用正文抽取', null, { state: 'ok', via: 'studio-pitch' });
+  return saved.articleId;
 }

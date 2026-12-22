@@ -1,9 +1,8 @@
-/// <reference lib="dom" />
-import { existsSync } from 'node:fs';
-import type { Page } from 'playwright-core';
+import { load } from 'cheerio';
 import sharp from 'sharp';
 
 const width = 1200, height = 675;
+export const DETERMINISTIC_FIGURE_SIZE = Object.freeze({ width: 1600, height: 900 });
 const ink = '#13191c', muted = '#5c676c', teal = '#0a6f75', cyan = '#2ce2e8', warn = '#b5651d';
 const paper = '#fbfaf7', hair = '#e2e0da', tint = '#c7f4f3';
 type Pair = [number, number];
@@ -181,15 +180,28 @@ function signalFlow({ source, ports, grid: [cols, rows], backup }: Extract<Figur
   return diagram;
 }
 
-export function renderFigure(layout: FigureLayout, alt: string, repair = false): string {
+export function renderDeterministicFigure(layout: FigureLayout, alt: string, repair = false): string {
   const content = layout.kind === 'grid-sizer' ? gridSizer(layout) : layout.kind === 'bar-compare' ? barCompare(layout, repair)
     : layout.kind === 'layer-stack' ? layerStack(layout) : signalFlow(layout, repair);
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="img" aria-labelledby="figure-title" font-family="Inter, Segoe UI, Arial, sans-serif">`
-    + `<title id="figure-title">${xml(alt)}</title>` + rect(0, 0, width, height, paper) + content
-    + text(1136, 628, 'CHIPSHOW', 14, muted, 'end', 'letter-spacing="3"') + '</svg>';
+  const { width: w, height: h } = DETERMINISTIC_FIGURE_SIZE;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" role="img" aria-labelledby="figure-title" font-family="Segoe UI, Arial, sans-serif">`
+    + `<title id="figure-title">${xml(alt)}</title><g transform="scale(${w / width})">` + rect(0, 0, width, height, paper) + content
+    + text(1136, 628, 'CHIPSHOW', 14, muted, 'end', 'letter-spacing="3"') + '</g></svg>';
 }
 
-// A screenshot is the source for both PNG and its 64-bit perceptual hash.
+/** Rasterize the deterministic SVG without launching a browser. */
+export async function rasterizeDeterministicFigure(svg: string): Promise<Buffer> {
+  const output = await sharp(Buffer.from(svg, 'utf8'))
+    .resize(DETERMINISTIC_FIGURE_SIZE.width, DETERMINISTIC_FIGURE_SIZE.height, { fit: 'fill' })
+    .webp({ quality: 88, effort: 4, smartSubsample: true })
+    .toBuffer();
+  const metadata = await sharp(output).metadata();
+  if (metadata.width !== DETERMINISTIC_FIGURE_SIZE.width || metadata.height !== DETERMINISTIC_FIGURE_SIZE.height)
+    throw new Error('Deterministic figure raster has an unexpected canvas size');
+  return output;
+}
+
+// The delivery PNG is also the source of the 64-bit perceptual hash.
 const cos = Array.from({ length: 8 }, (_, u) => Array.from({ length: 32 }, (_, x) => Math.cos((2 * x + 1) * u * Math.PI / 64)));
 async function perceptualHash(png: Buffer): Promise<string> {
   const luminance = await sharp(png).resize(32, 32, { fit: 'fill' }).greyscale().raw().toBuffer();
@@ -210,72 +222,46 @@ function near(a: string, b: string): boolean {
   return distance <= 5;
 }
 
-async function retryTimeout<T>(run: () => Promise<T>): Promise<T> {
-  try { return await run(); }
-  catch (error) { if (!(error instanceof Error) || error.name !== 'TimeoutError') throw error; return run(); }
-}
-
-export async function openFigureBrowser() {
-  // The app can still start and publish text if a deployment omitted dev dependencies.
-  const { chromium } = await import('playwright-core');
-  // Playwright resolves PLAYWRIGHT_BROWSERS_PATH. Prefer its normal headless shell;
-  // if only the matching full Chromium is cached, use that existing binary.
-  return retryTimeout(async () => {
-    try { return await chromium.launch({ timeout: 15_000 }); }
-    catch (error) {
-      const full = chromium.executablePath();
-      if (!(error instanceof Error) || !/Executable doesn't exist/i.test(error.message) || !existsSync(full)) throw error;
-      return chromium.launch({ executablePath: full, timeout: 15_000 });
-    }
-  });
+function luminance(color: string) {
+  if (!/^#[0-9a-f]{6}$/i.test(color)) throw new Error('Figure color must be a six-digit hex value');
+  const [r,g,b] = [1,3,5].map(i => parseInt(color.slice(i, i + 2), 16) / 255)
+    .map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4);
+  return .2126 * r + .7152 * g + .0722 * b;
 }
 
 export type FigureProof = { render: number; file: number; png: Buffer; hash: string; notes: string[] };
-export function inspectFigure(page: Page, svg: string, publishedHashes: string[]): Promise<FigureProof> {
-  return retryTimeout(async () => {
-    await page.setContent(`<!doctype html><meta charset="utf-8"><style>body{margin:0}svg{display:block}</style>${svg}`, { timeout: 10_000 });
-    const root = page.locator('svg');
-    const geometry = await root.evaluate(async (element) => {
-      await document.fonts.ready;
-      const area = element.getBoundingClientRect();
-      const texts = Array.from(element.querySelectorAll('text')).map(node => ({
-        text: node.textContent ?? '', box: node.getBoundingClientRect(), style: getComputedStyle(node),
-        max: Number(node.getAttribute('data-max-width')) || Infinity,
-        background: node.getAttribute('data-background') ?? '#fbfaf7',
-      }));
-      const luminance = (color: string) => {
-        const rgb = color.startsWith('#') ? color.slice(1).match(/../g)?.map(pair => parseInt(pair, 16)) : color.match(/[\d.]+/g)?.map(Number);
-        if (!rgb || rgb.length < 3) return NaN;
-        const linear = rgb.slice(0, 3).map(value => value / 255).map(value => value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4);
-        return .2126 * linear[0] + .7152 * linear[1] + .0722 * linear[2];
-      };
-      const outside = texts.find(({ box, max }) => box.left < area.left || box.top < area.top || box.right > area.right || box.bottom > area.bottom || box.width > max);
-      let overlap: [string, string] | undefined;
-      for (const [i, a] of texts.entries()) for (const b of texts.slice(i + 1)) {
-        if (Math.min(a.box.right, b.box.right) - Math.max(a.box.left, b.box.left) > .5
-          && Math.min(a.box.bottom, b.box.bottom) - Math.max(a.box.top, b.box.top) > .5) overlap ??= [a.text, b.text];
-      }
-      return {
-        outside: outside?.text, overlap, small: texts.find(({ style }) => parseFloat(style.fontSize) < 14)?.text,
-        contrast: texts.find(({ style, background }) => {
-          const a = luminance(style.fill), b = luminance(background);
-          return !((Math.max(a, b) + .05) / (Math.min(a, b) + .05) >= 4.5);
-        })?.text,
-      };
-    }, undefined, { timeout: 10_000 });
-    const notes: string[] = [];
-    if (geometry.outside) notes.push(`Text exceeds its available area: ${geometry.outside}.`);
-    if (geometry.overlap) notes.push(`Text overlaps: ${geometry.overlap.join(' / ')}.`);
-    if (geometry.small) notes.push(`Text is smaller than 14 px: ${geometry.small}.`);
-    if (geometry.contrast) notes.push(`Text contrast is below 4.5:1: ${geometry.contrast}.`);
-    const render = (geometry.outside || geometry.overlap ? 0 : 15) + (geometry.small ? 0 : 5) + (geometry.contrast ? 0 : 5);
-    const screenshot = await root.screenshot({ timeout: 10_000, scale: 'css' });
-    const png = await sharp(screenshot).png({ palette: true, colours: 128, dither: 0, compressionLevel: 9 }).toBuffer();
-    const hash = await perceptualHash(png);
-    const duplicate = publishedHashes.some(other => near(hash, other));
-    if (png.length > 300_000) notes.push('PNG exceeds 300 KB.');
-    if (duplicate) notes.push('Figure is visually too similar to a published figure.');
-    const file = (png.length <= 300_000 ? 10 : 0) + (duplicate ? 0 : 10);
-    return { render, file, png, hash, notes };
-  });
+// Measure the actual painted glyphs with the same SVG renderer used for delivery.
+export async function inspectFigure(svg: string, publishedHashes: string[]): Promise<FigureProof> {
+  const $ = load(svg, { xml: true });
+  const labels = await Promise.all($('text').toArray().map(async node => {
+    const el = $(node);
+    const x = Number(el.attr('x')), y = Number(el.attr('y')), size = Number(el.attr('font-size'));
+    const label = el.text();
+    const sample = el.clone().attr({ x: '1240', y: '64', fill: '#000000' });
+    const glyphs = '<svg xmlns="http://www.w3.org/2000/svg" width="2480" height="128" font-family="Segoe UI, Arial, sans-serif">'
+      + $.xml(sample) + '</svg>';
+    const { info } = await sharp(Buffer.from(glyphs)).trim({ threshold: 1 }).png().toBuffer({ resolveWithObject: true });
+    const left = x - 1240 - info.trimOffsetLeft!, top = y - 64 - info.trimOffsetTop!;
+    const fg = luminance(el.attr('fill') ?? '#000000'), bg = luminance(el.attr('data-background') ?? paper);
+    return { label, size, left, top, right: left + info.width, bottom: top + info.height,
+      wide: info.width > Number(el.attr('data-max-width') ?? Infinity), contrast: (Math.max(fg,bg) + .05) / (Math.min(fg,bg) + .05) };
+  }));
+  const outside = labels.find(b => b.left < 0 || b.top < 0 || b.right > width || b.bottom > height || b.wide);
+  const small = labels.find(b => b.size < 14);
+  const contrast = labels.find(b => b.contrast < 4.5);
+  const overlap = labels.find((a, i) => labels.slice(i + 1).some(b =>
+    Math.min(a.right, b.right) > Math.max(a.left, b.left) && Math.min(a.bottom, b.bottom) > Math.max(a.top, b.top)));
+  const notes: string[] = [];
+  if (outside) notes.push('Text exceeds its available area: ' + outside.label + '.');
+  if (overlap) notes.push('Text overlaps another label: ' + overlap.label + '.');
+  if (small) notes.push('Text is smaller than 14 px: ' + small.label + '.');
+  if (contrast) notes.push('Text contrast is below 4.5:1: ' + contrast.label + '.');
+  const render = (outside || overlap ? 0 : 15) + (small ? 0 : 5) + (contrast ? 0 : 5);
+  const png = await sharp(Buffer.from(svg)).png({ palette: true, colours: 128, dither: 0, compressionLevel: 9 }).toBuffer();
+  const hash = await perceptualHash(png);
+  const duplicate = publishedHashes.some(other => near(hash, other));
+  if (png.length > 300_000) notes.push('PNG exceeds 300 KB.');
+  if (duplicate) notes.push('Figure is visually too similar to a published figure.');
+  const file = (png.length <= 300_000 ? 10 : 0) + (duplicate ? 0 : 10);
+  return { render, file, png, hash, notes };
 }

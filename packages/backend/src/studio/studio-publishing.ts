@@ -1,24 +1,24 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { CATEGORIES } from '@aihot/industry/taxonomy';
-import { responseSchema, safeId, type Packet } from '@aihot/contracts/studio-handoff';
+import { responseSchema, safeId, type Packet, type EditorialDraft } from '@aihot/contracts/studio-handoff';
 import { sha256 } from '../lib/ids.ts';
-import { packetSchema } from './studio-handoff.ts';
-import { resolveWordPressPlacement, studioWordPressReceipt, studioWordPressSlug, wordpressClient, wordpressSettings, WordPressError } from './studio-wordpress.ts';
+import { MAX_DRAFT_FIGURES, storedFigureSpec } from '@aihot/contracts/studio-pitch';
+import { packetSchema, storedDraft } from './studio-handoff.ts';
+import { requireWordPressSite, resolveWordPressPlacement, studioWordPressReceipt, studioWordPressSlug, wordpressClient, wordpressSettings, WordPressError } from './studio-wordpress.ts';
 import { audit, Conflict } from '../audit.ts';
 import { sql, type Db, type Tx } from '../db.ts';
 import { enqueue, QUEUES, type JobData } from '../jobs/queue.ts';
 import { chatJson } from '../providers/llm.ts';
 import { createStudioTask, studioGenerationStatus, studioTask } from './studio.ts';
-import { preparePublicationCopy, type EditorialDraft, type PublicationIssue } from './studio-publishing-content.ts';
-import { equivalentPage, figureSpecSchema, wpFigures, wpMeta, wpPreviousRevision, wpRead, wpReserve, wpRetry,
+import { preparePublicationCopy, sameWordPressHtml, type PublicationIssue } from './studio-publishing-content.ts';
+import { equivalentPage, wpFigures, wpMeta, wpPreviousRevision, wpRead, wpReserve, wpRetry,
   wpUpdateTarget, wpVerify, wpWrite, type Visibility, type PublishedFigure } from './studio-publishing-wordpress.ts';
 import { checkedUpdatePatch, publicStudioTitle, studioUpgradeContext, updateBaselineHash } from './studio-upgrade.ts';
-import { sameWordPressHtml } from './studio-publishing-content.ts';
+import { receiptAction, publicationPrefix, publicationAttribution } from './studio-receipts.ts';
 import { ManualDeliveryError, requireStudioWordPressWrite } from './studio-delivery.ts';
 
 const settingKey = 'studio.publishing';
-const receiptAction = 'studio.publishing.receipt';
 const privateAction = 'studio.publishing.private_test';
 const reasonSchema = z.enum(['number', 'attribution', 'outdated', 'tone', 'other']);
 const kind = z.enum(['brief', 'article', 'guide', 'update']);
@@ -35,7 +35,8 @@ function settingsValue(raw: unknown) {
 }
 const draftInput = z.object({
   version: z.number().int().positive(), kind: kind.default('guide'), section,
-  figures: z.array(figureSpecSchema).max(3).optional(),
+  // Keep the direct publishing API's copy limits separate from stored draft metadata.
+  figures: z.array(storedFigureSpec.extend({ alt_en: z.string().max(300), caption_en: z.string().max(500) })).max(MAX_DRAFT_FIGURES).optional(),
   confirm_update: z.object({ target_post_id: z.number().int().positive(), baseline_sha256: z.string().regex(/^[a-f0-9]{64}$/) }).strict().optional(),
 }).strict();
 const materialInput = z.object({
@@ -66,8 +67,8 @@ type Review = {
   delivery?: 'shadow_draft' | 'live'; target_post_id?: number; target_existing_url?: string;
   baseline_sha256?: string | null; notice?: string;
 };
-type Receipt = Review & { site: string | null; visibility: 'public' | 'private_test'; existing_url?: string; wp_status?: string };
-const subject = (id: string) => 'studio-publication:' + id;
+type Receipt = Review & { source_ids?: string[]; site: string | null; visibility: 'public' | 'private_test'; existing_url?: string; wp_status?: string };
+const subject = (id: string) => publicationPrefix + id;
 const invalid = (message: string): never => { throw Object.assign(new Error(message), { statusCode: 400 }); };
 const issue = (code: string, message: string): PublicationIssue => ({ code, message });
 const targetSettings = (): Target => {
@@ -76,7 +77,7 @@ const targetSettings = (): Target => {
   if (!target.ready) return invalid(target.message);
   return target;
 };
-const view = ({ site: _site, visibility: _visibility, existing_url: _existing, wp_status: _status, ...row }: Receipt): Review => row;
+const view = ({ site: _site, visibility: _visibility, existing_url: _existing, wp_status: _status, source_ids: _sources, ...row }: Receipt): Review => row;
 
 export async function getStudioPublishingSettings(db: Db = sql) {
   const [row] = await db<{ value: unknown }[]>`SELECT value FROM settings WHERE key=${settingKey}`;
@@ -121,15 +122,7 @@ async function loadDraft(db: Db, id: string) {
   const [row] = await db<{ version: number; document: unknown; request: unknown }[]>`SELECT d.version,d.document,t.request
     FROM studio_drafts d JOIN studio_tasks t ON t.id=d.task_id WHERE d.id=${id} FOR SHARE OF d,t`;
   if (!row) return null;
-  const envelope = z.object({ editorial_gate: z.unknown().optional(), camos: z.unknown().optional(), figures: z.unknown().optional(), review_sync: z.unknown().optional(), revision_request: z.unknown().optional() })
-    .passthrough().parse(row.document);
-  const { editorial_gate: _gate, camos: _camos, review_sync: _reviewSync, revision_request: _revision, figures, ...document } = envelope;
-  const draft = responseSchema.shape.drafts.element.parse(document);
-  const specs = Array.isArray(figures) ? figures.flatMap(spec => {
-    const parsed = figureSpecSchema.safeParse(spec);
-    return parsed.success ? [parsed.data] : [];
-  }) : [];
-  return { version: row.version, draft, packet: packetSchema.parse(row.request), specs };
+  return { version: row.version, ...storedDraft.parse(row.document), packet: packetSchema.parse(row.request) };
 }
 
 export async function publishStudioDraft(id: string, raw: unknown, actor: string) {
@@ -157,6 +150,7 @@ async function publishDraft({ id, input, actor, visibility, reviewId }: {
     const before = await latest(reviewId, visibility === 'public' ? receiptAction : privateAction, tx);
     if (before?.site && before.site !== target.base.href) throw new Conflict('此稿已绑定另一 WordPress 站点。');
     const packet = row.packet, draft = row.draft;
+    requireWordPressSite(target.base, packet.writing?.site);
     const upgrade = studioUpgradeContext(packet);
     const deliveryKind = upgrade ? 'update' as const : packet.brief ? 'brief' as const : input.kind;
     if (before?.status === 'published' && before.version === row.version && before.kind === deliveryKind && before.section === input.section) return view(before);
@@ -170,7 +164,7 @@ async function publishDraft({ id, input, actor, visibility, reviewId }: {
     const shadow = !!upgrade && visibility === 'public' && !input.confirm_update;
     const status: Visibility = copy.retained < .6 || shadow ? 'draft' : visibility === 'public' ? 'publish' : 'private';
     const receipt: Receipt = { ...fresh(reviewId, { ...input, kind: deliveryKind }, visibility), created_at: before?.created_at ?? new Date().toISOString(),
-      site: target.base.href, draft_id: id, version: row.version, title: copy.title, content: copy.html, issues: copy.issues, existing_url: existingUrl,
+      site: target.base.href, draft_id: id, version: row.version, title: copy.title, content: copy.html, issues: [...copy.issues, ...row.figureIssues], existing_url: existingUrl,
       ...(upgrade ? { delivery: status === 'draft' ? 'shadow_draft' : 'live',
         target_existing_url: upgrade.target_existing_url, baseline_sha256: upgrade.baseline_sha256, notice: upgrade.notice } : {}) };
     if (copy.retained < .6) receipt.issues.push(issue('low_retention', '清理后正文不足原稿 60%，仅保留为草稿。'));
@@ -216,8 +210,8 @@ async function publishDraft({ id, input, actor, visibility, reviewId }: {
       const published=await tx<{after:Receipt}[]>`SELECT after FROM (SELECT DISTINCT ON(subject) after FROM audit_log WHERE action=${receiptAction} ORDER BY subject,id DESC) latest WHERE after->>'status'='published'`;
       const publishedHashes=published.flatMap(r=>(r.after.figures??[]).map(f=>f.hash));
       const media = updatePatch ? { content: updatePatch.content, featured: undefined, issues: [], figures: [] } : await wpFigures(request, {
-        ...input, kind: deliveryKind, specs: input.figures ?? row.specs, packet, draft, title: copy.title, content: copy.html, slug, parent: postId,
-        publishedHashes,
+        ...input, kind: deliveryKind, specs: input.figures ?? draft.figures ?? [], packet, draft, title: copy.title, content: copy.html, slug, parent: postId,
+        publishedHashes, allowFallback: visibility === 'public' && reviewId !== id && !row.figureIssues.length,
       });
       receipt.issues.push(...media.issues);
       receipt.figures=media.figures;
@@ -238,6 +232,7 @@ async function publishDraft({ id, input, actor, visibility, reviewId }: {
       receipt.status = status === 'draft' ? 'draft' : 'published';
       receipt.title = readback.title.raw;
       receipt.content = readback.content.raw;
+      receipt.source_ids = publicationAttribution(packet, { ...draft, body_en: receipt.content }).sourceIds;
       receipt.url = status === 'publish' ? readback.link : null;
       receipt.canRollback = status !== 'draft' && (deliveryKind === 'update' || visibility === 'private_test');
     } catch (error) {
@@ -314,12 +309,21 @@ async function actOnReview(id: string, action: Action, actor: string, auditActio
     if (current.status !== 'publish' && current.status !== 'private' && current.status !== 'draft') {
       return invalid('这篇 WordPress 文章当前状态不支持抽查操作。');
     }
+    let correction: Awaited<ReturnType<typeof loadDraft>> = null;
     let payload: { status: Visibility; title?: string; content?: string; excerpt?: string } = { status: current.status };
     if (action.action === 'unpublish') payload = { status: 'draft' };
     else if (action.action === 'rollback') {
       if (!before.canRollback) return invalid('仅升级稿或私密测试支持回滚。');
       const prior = await wpPreviousRevision(request, current);
       if (!prior) return invalid('WordPress 没有可恢复的上一版。');
+      // A restored body can predate this draft. Only credit a matching readback on this post.
+      const [snapshot] = await tx<{ source_ids: string[] | null }[]>`SELECT after->'source_ids' AS source_ids
+        FROM audit_log WHERE subject=${subject(id)} AND action=${auditAction}
+          AND after->>'postId'=${String(current.id)} AND after->>'site'=${target.base.href}
+          AND after->>'content'=${prior.content.raw} AND after->>'status'='published'
+        ORDER BY id DESC LIMIT 1`;
+      if (!snapshot?.source_ids) after.issues.push(issue('source_unverified', '上一版缺少来源快照，未给本次回滚追加来源归属。'));
+      after.source_ids = snapshot?.source_ids ?? [];
       // Core REST exposes revisions for reading. Restore the revision fields on the same parent.
       payload = { status: current.status, title: prior.title.raw, content: prior.content.raw,
         ...(prior.excerpt ? { excerpt: prior.excerpt.raw } : {}) };
@@ -336,11 +340,13 @@ async function actOnReview(id: string, action: Action, actor: string, auditActio
       }
       const row = before.draft_id ? await loadDraft(tx, before.draft_id) : null;
       if (!row) return invalid('找不到纠错所需的原稿素材。');
+      requireWordPressSite(target.base, row.packet.writing?.site);
       const existing = before.existing_url;
-      const copy = preparePublicationCopy({ draft: { ...row.draft, title_en: action.title ?? current.title.raw, body_en: content },
+      const copy = preparePublicationCopy({ draft: { ...row.draft, title_en: action.title ?? current.title.raw, body_en: content, meta_description_en: '' },
         packet: row.packet, html: true, correction: true,
         existingUrl: existing ? row.packet.articles.find(a => equivalentPage(a.binding.url, existing))?.binding.url : undefined });
       const changedBody = action.content !== undefined || !!action.replace;
+      if (changedBody) correction = row;
       if (changedBody && copy.retained < .6 && before.existing_url && before.visibility === 'public' && before.delivery !== 'shadow_draft') {
         throw new Conflict('纠错后的可保留正文不足，原页面保持现状；请先交付影子稿再核对。');
       }
@@ -363,6 +369,14 @@ async function actOnReview(id: string, action: Action, actor: string, auditActio
       after.wp_status = verified.status;
       after.title = verified.title.raw;
       after.content = verified.content.raw;
+      if (correction) {
+        const {packet, draft, version} = correction;
+        const exact = version === before.version;
+        after.source_ids = publicationAttribution(exact ? packet : { articles: packet.articles }, {
+          source: draft.source, body_en: after.content, evidence: exact ? draft.evidence : [],
+          brief: exact ? draft.brief : undefined,
+        }).sourceIds;
+      }
       after.status = verified.status === 'draft' ? 'draft' : 'published';
       after.url = verified.status === 'publish' ? verified.link : null;
     } catch (error) {
@@ -379,10 +393,10 @@ async function actOnReview(id: string, action: Action, actor: string, auditActio
 export async function enqueueStudioMaterialPublication(raw: unknown, actor: string) {
   const input = materialInput.parse(raw);
   await requireOneClick();
-  targetSettings();
+  requireWordPressSite(targetSettings().base);
   const articleIds = [...new Set(input.article_ids)].sort();
   const id = 'materials-' + randomUUID();
-  const key = createHash('sha256').update(JSON.stringify([articleIds, input.kind, input.section])).digest('hex');
+  const key = sha256(JSON.stringify([articleIds, input.kind, input.section]));
   return sql.begin(async tx => {
     const rows = await tx<{ id: string }[]>`SELECT id FROM articles WHERE id=ANY(${articleIds}) AND body_status='ok' AND length(trim(body_text))>0`;
     if (rows.length !== articleIds.length) return invalid('有素材缺少完整正文，请补采后再提交。');
@@ -431,7 +445,7 @@ export async function runStudioMaterialPublication(job: JobData['studio.publish'
   let draftId = before.draft_id;
   try {
     await requireOneClick();
-    targetSettings();
+    requireWordPressSite(targetSettings().base);
     if (!draftId) {
       const generation = await studioGenerationStatus();
       if (!generation.ready) return invalid(generation.reason);
@@ -445,14 +459,13 @@ export async function runStudioMaterialPublication(job: JobData['studio.publish'
         return save(sql, job.actor, { ...finished, status: 'skipped',
           issues: [issue('no_story', '选中素材没有形成适合上线的稿件。')] });
       }
-      const evidence = result.data.draft.evidence.filter(e => packet.articles.some(a => a.title.includes(e.quote) || a.body_text?.includes(e.quote)));
-      const primary = packet.articles.find(a => evidence.some(e => a.title.includes(e.quote) || a.body_text?.includes(e.quote)));
-      if (!primary) return invalid('成稿没有匹配原文的证据。');
-      const draft: EditorialDraft = { ...result.data.draft, evidence, source: primary.binding,
+      const { primary, evidence, decisions } = publicationAttribution(packet, result.data.draft);
+      if (!primary) return invalid('请提供能定位来源的逐字引文，或补充与引文匹配的原文链接。');
+      const draft: EditorialDraft = { ...result.data.draft, evidence, source: primary,
         camos_rule_ids: result.data.draft.camos_rule_ids?.filter(id => packet.methods?.ruleIds.includes(id)) };
       const response = responseSchema.parse({ task_id: packet.task_id, run_id: 'one-click-' + job.id,
         producer: { agent_id: 'studio-one-click', model: 'default', input_files: ['selected source snapshots'] },
-        decisions: packet.articles.map(a => ({ article_id: a.binding.article_id, decision: 'KEEP', reason_zh: '用于本次一键采编的原文素材' })), drafts: [draft] });
+        decisions, drafts: [draft] });
       const document = { ...draft, camos: packet.methods ? { status: packet.methods.status,
         ruleIds: draft.camos_rule_ids ?? [], suppliedRuleIds: packet.methods.ruleIds,
         usageEvidence: 'DECLARED_BY_WRITER_NOT_SEMANTICALLY_VERIFIED', provenance: z.json().parse(packet.methods.provenance) } : null };
@@ -460,7 +473,7 @@ export async function runStudioMaterialPublication(job: JobData['studio.publish'
       const id = draftId;
       await sql.begin(async (tx: Tx) => {
         await tx`INSERT INTO studio_drafts (id,task_id,article_id,document,updated_by)
-          VALUES (${id},${packet.task_id},${primary.binding.article_id},${tx.json(document)},${job.actor})`;
+          VALUES (${id},${packet.task_id},${primary.article_id},${tx.json(document)},${job.actor})`;
         await tx`UPDATE studio_tasks SET state='received',response=${tx.json(response)},response_hash=${sha256(JSON.stringify(response))},received_at=now() WHERE id=${packet.task_id}`;
         await audit(job.actor, 'studio.task.receive', 'studio-task:' + packet.task_id, null, null, { drafts: 1 }, { db: tx });
         await save(tx, job.actor, { ...finished, draft_id: id, version: 1 });

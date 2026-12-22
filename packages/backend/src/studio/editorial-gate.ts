@@ -1,15 +1,11 @@
-import type { Packet, Response } from '@aihot/contracts/studio-handoff';
+import type { Packet, Response, EditorialDraft as Draft, Finding, GateReport } from '@aihot/contracts/studio-handoff';
+import { gateReport } from './editorial-issues.ts';
 import { ENTITIES } from '@aihot/industry/taxonomy';
 import sourceConfig from '../../../../industry/sources.json' with { type: 'json' };
 import { pitchDraftFindings } from './studio-company-facts.ts';
 import {assembleFragments,validateFragment} from './studio-pitch-fragments.ts';
 import {evaluateBriefDraft} from './studio-brief-content.ts';
 
-export type Finding = {
-  ruleId: string; severity: 'BLOCK' | 'WARN'; field: string;
-  start: number; end: number; quote: string; reason: string;
-};
-export type GateReport = { version: string; blocked: boolean; findings: Finding[]; mandatoryReview: string[] };
 /** Caller-owned records only: never populate these from response.evidence or generated text.
  * A reference identifies the external record; it does not make a model assertion verified.
  */
@@ -25,9 +21,7 @@ export type GateContext = {
   }[];
 };
 
-type Draft = Response['drafts'][number];
 type Span = { text: string; start: number; end: number };
-const VERSION = 'editorial-gate/1';
 const contentFields = ['title_zh', 'review_zh', 'title_en', 'body_en', 'meta_description_en'] as const;
 function citationUrls(draft: Draft): Set<string> {
   const citations = new Set([draft.source.url.replace(/\/$/, '')]);
@@ -103,16 +97,11 @@ function dateMs(value: string | null | undefined): number | null {
   const day = Date.parse(value.slice(0, 10));
   return Number.isFinite(ms) && Number.isFinite(day) && new Date(day).toISOString().slice(0, 10) === value.slice(0, 10) ? ms : null;
 }
-function report(findings: Finding[]): GateReport {
-  return { version: VERSION, blocked: findings.some(f => f.severity === 'BLOCK'), findings,
-    mandatoryReview: [...new Set(findings.filter(f => f.severity === 'WARN').map(f => f.ruleId))] };
-}
-
 /** UTF-16 [start,end) offsets address the untouched named draft field (source.body_text for source).
  * This is a lexical review aid, not semantic completeness, certification validation or legal advice.
  */
 export function evaluateDraft(packet: Packet, draft: Draft, context: GateContext = {}): GateReport {
-  if(draft.brief)return evaluateBriefDraft(packet,draft,context,evaluateDraft);
+  if (draft.brief) return evaluateBriefDraft(packet, draft, (scope, piece) => evaluateDraft(scope, piece, context));
   if(context.reviewLanguage==='en')draft={...draft,title_zh:'',review_zh:''};
   const fragmentPlan=packet.pitch?.fragments_plan;
   if(fragmentPlan?.fragments){
@@ -134,7 +123,7 @@ export function evaluateDraft(packet: Packet, draft: Draft, context: GateContext
     const findings=gate.findings.filter(f=>f.ruleId!=='W2'||fullCitations.size===1).map(f=>f.field==='body_en'
       ? {...f,quote:draft.body_en.slice(f.start,f.end)} : f);
     const wholeCompany=pitchDraftFindings(scopedPacket,draft);
-    return report([...findings,...wholeCompany,...errors.map(reason=>({ruleId:'D1',severity:'BLOCK' as const,field:'body_en',start:0,end:Math.min(300,draft.body_en.length),quote:draft.body_en.slice(0,300),reason}))]);
+    return gateReport([...findings,...wholeCompany,...errors.map(reason=>({ruleId:'D1',severity:'BLOCK' as const,field:'body_en',start:0,end:Math.min(300,draft.body_en.length),quote:draft.body_en.slice(0,300),reason}))]);
   }
   const findings: Finding[] = [];
   const article = packet.articles.find(a => a.binding.article_id === draft.source.article_id);
@@ -300,11 +289,19 @@ export function evaluateDraft(packet: Packet, draft: Draft, context: GateContext
     // Each language body is compared separately with each historical text. Unicode code-point
     // 5-grams, lowercase, letters/digits only; unique-set containment (intersection/draft grams).
     // Never join history records or languages: no artificial cross-document n-grams.
-    const grams = (t: string) => {
-      const chars = [...t.toLowerCase().replace(/https?:\/\/\S+/g, '').replace(/[^\p{L}\p{N}]/gu, '')];
-      return new Set(Array.from({ length: Math.max(0, chars.length - 4) }, (_, i) => chars.slice(i, i + 5).join('')));
+    const grams = (text: string) => {
+      const normalized = text.toLowerCase().replace(/https?:\/\/\S+/g, '').replace(/[^\p{L}\p{N}]/gu, '');
+      const result = new Set<string>();
+      let start = 0, end = 0, count = 0;
+      for (const char of normalized) {
+        end += char.length;
+        if (++count < 5) continue;
+        result.add(normalized.slice(start, end));
+        start += normalized.codePointAt(start)! > 0xffff ? 2 : 1;
+      }
+      return result;
     };
-    const histories = context.publishedTexts.map(grams);
+    let histories: Set<string>[] | undefined;
     for (const field of ['review_zh', 'body_en'] as const) {
       if(field==='review_zh'&&context.reviewLanguage==='en')continue;
       const draftGrams = grams(draft[field]);
@@ -312,18 +309,21 @@ export function evaluateDraft(packet: Packet, draft: Draft, context: GateContext
         add('W8', 'WARN', field, draft[field], 0, draft[field].length, '正文不足20个不同5-gram，重复度样本太短，转人工判断。');
         continue;
       }
+      histories ??= context.publishedTexts.map(grams);
       histories.forEach((h, i) => {
-        const overlap = [...draftGrams].filter(g => h.has(g)).length;
+        let overlap = 0;
+        const [smaller, larger] = h.size < draftGrams.size ? [h, draftGrams] : [draftGrams, h];
+        for (const gram of smaller) if (larger.has(gram)) overlap++;
         if (overlap / draftGrams.size > 0.6) add('W8', 'WARN', field, draft[field], 0, draft[field].length, `与publishedTexts[${i}]重合${overlap}/${draftGrams.size}个不同字符5-gram（${(overlap / draftGrams.size * 100).toFixed(2)}%），超过60%；分母为当前单语正文，非语义抄袭判断。`);
       });
     }
   }
-  return report([...findings,...pitchDraftFindings(packet,draft)]);
+  return gateReport([...findings,...pitchDraftFindings(packet,draft)]);
 }
 
 /** Aggregate fields use drafts[i].field; source findings retain source.body_text as contracted. */
 export function editorialGate(packet: Packet, response: Response, context?: GateContext): GateReport {
-  return report(response.drafts.flatMap((draft, i) => evaluateDraft(packet, draft, context).findings.map(f => ({
+  return gateReport(response.drafts.flatMap((draft, i) => evaluateDraft(packet, draft, context).findings.map(f => ({
     ...f, field: f.field === 'source.body_text' ? f.field : `drafts[${i}].${f.field}`,
   }))));
 }

@@ -10,26 +10,8 @@ import { emit } from "../modules.ts";
 import { rebaseTranslation } from "./presentation.ts";
 import { audit } from "../audit.ts";
 
-export interface MediaItem {
-  kind: "image" | "video";
-  url: string;
-  width?: number | null;
-  height?: number | null;
-  alt?: string | null;
-  poster?: string | null;
-}
-
-export interface XPostData {
-  tweetId: string;
-  authorName: string;
-  handle: string;
-  avatarUrl?: string | null;
-  text: string;
-  quoted?: { authorName: string; handle: string; text: string; url: string; media?: MediaItem[] } | null;
-  media?: MediaItem[];
-  lang?: string | null;
-  replyTo?: string | null;
-}
+import type { MediaItem, XPostData } from "./posts.ts";
+export type { MediaItem, XPostData } from "./posts.ts";
 
 export interface MaterialInput {
   sourceId: string;

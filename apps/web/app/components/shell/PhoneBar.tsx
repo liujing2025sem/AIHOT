@@ -3,6 +3,7 @@
 // pages also get a large title under the bar. Desktop pages keep their own headers.
 import { forwardRef, useEffect, useLayoutEffect, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router";
+import { subscribeScrollFrame } from "../../lib/motion";
 import { IconChevronLeft } from "../icons";
 import { historyIndex, previousScreen } from "./screens";
 import { markBack } from "./transitions";
@@ -29,7 +30,8 @@ export function PhoneBar({ back, title, large = false, sub, leading, center, act
   center?: ReactNode;
   actions?: ReactNode;
 }) {
-  const scrolled = useScrolled();
+  const [scrolled, setScrolled] = useState(false);
+  useEffect(() => subscribeScrollFrame(y => setScrolled(y > 4)), []);
   const titleShown = useHeadingUnderBar(!center && !!title);
   const wideCenter = !!center && !back && !leading;
   return (
@@ -112,27 +114,6 @@ export const BarButton = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTML
     </button>
   );
 });
-
-function useScrolled(): boolean {
-  const [scrolled, setScrolled] = useState(false);
-  useEffect(() => {
-    let frame = 0;
-    const update = () => {
-      frame = 0;
-      setScrolled(window.scrollY > 4);
-    };
-    const onScroll = () => {
-      if (!frame) frame = requestAnimationFrame(update);
-    };
-    update();
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => {
-      cancelAnimationFrame(frame);
-      window.removeEventListener("scroll", onScroll);
-    };
-  }, []);
-  return scrolled;
-}
 
 /**
  * True once the page's visible heading ([data-page-title]) has gone up under the bar. Without such a

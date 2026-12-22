@@ -1,7 +1,9 @@
+import type { EditorialConfirmation, EditorialIssues, Finding, GateReport } from '@aihot/contracts/studio-handoff';
 import { useState, useEffect, useRef, useCallback, type Ref } from 'react';
-import { Link, useSearchParams } from 'react-router';
+import { Link, useLocation, useSearchParams } from 'react-router';
 import { ExternalLink, FileCheck2, FileText, History, Link2, LocateFixed, MessageSquareText, Save, ShieldAlert } from 'lucide-react';
 import { CATEGORIES } from '@aihot/industry/taxonomy';
+import type { StudioDeliverablesSummary, StudioLedgerSummary } from '@aihot/contracts/studio-ledger';
 import type { Route } from './+types/studio-draft';
 import { adminGet } from '../../lib/admin.server';
 import { scrollBehavior } from '../../lib/motion';
@@ -10,7 +12,10 @@ import { AdminPage, Card, Button, Badge, Field, Input, Select, Textarea, Time } 
 import { DirectPublish } from '../../features/admin/publishing';
 import { useDelivery, type DeliveryCapability } from '../../features/admin/delivery';
 import { ArticleWorkflow, type DraftStage } from '../../features/admin/workflow';
+import { EngineeringVision } from '../../features/admin/geo-engineering-vision';
 import { DraftCovers } from '../../features/admin/draft-covers';
+import { DraftLedgerCard } from '../../features/admin/draft-ledger-card';
+import { OPERATOR_STATUS_COPY } from '../../features/admin/operator-status-copy';
 import { useDraftEditNavigation } from '../../features/admin/draft-edit-navigation';
 import { DraftRevisionStatus, useDraftRevision, type DraftRevisionRequest } from '../../features/admin/draft-revision';
 import { Checkbox } from '../../components/ui/primitives/checkbox';
@@ -50,8 +55,6 @@ type Document = {
   source: { url: string; revision: number; published_at: string | null };
 };
 type SourceSnapshot = { binding: { article_id: string; url: string }; title: string; body_text: string | null };
-type Finding = { ruleId: string; severity: 'BLOCK' | 'WARN'; field: string; start: number; end: number; quote: string; reason: string };
-type Issue = { id: string; fingerprint: string; ruleId: string; severity: 'BLOCK' | 'WARN'; title: string; group: 'required' | 'recommended'; confirmable: boolean; count: number; occurrences: Finding[] };
 const issueRemedies: Record<string, string> = {
   D1: '按上方具体原因核对当前稿件、绑定原文及编辑计划。只修改允许编辑的内容；需要依据时先补证据，原文保留段保持不变。',
   D2: '核对排名所依据的独立评测与比较条件。缺少依据时，删除排名承诺，保留可核对的事实。',
@@ -81,6 +84,9 @@ type UpgradeContext = {
   changes: { operation: string; paragraph: string; reason: string; original_text?: string | null; replacement_text?: string | null }[];
 };
 type Detail = {
+  deliverables?: StudioDeliverablesSummary;
+  ledger?: StudioLedgerSummary;
+  body_html: string;
   delivery?: DeliveryCapability;
   pitch_id?: string | null;
   editorial_context?: { question: string; scope_question?: string; unanswered_questions: string[]; additions?: string[] } | null;
@@ -92,10 +98,11 @@ type Detail = {
   upgrade_context?: UpgradeContext | null;
   engineer_review?: {mode:'conservative'|'engineer';name:string;reply:string;answers:{question_id:string;choice:string;note?:string}[]}|null;
   source_snapshot: { body_text: string | null; title: string };
-  issues: { items: Issue[]; summary: { findingCount: number; issueCount: number; requiredCount: number; recommendedCount: number } };
-  confirmed_issues: { issueId: string; fingerprint: string }[];
-  gate: { blocked: boolean; findings: Finding[]; mandatoryReview: string[] };
+  issues: EditorialIssues;
+  confirmed_issues: EditorialConfirmation[];
+  gate: GateReport;
   id: string; document: Document; status: string; version: number; updated_at: string;
+  geoSite: 'global' | 'us' | 'eu' | null;
   material: { title: string; body_text: string; revision: number };
   history: { created_at: string; actor: string; action: string; reason: string | null }[];
   wordpress: { ready: boolean; message: string | null; receipt: WordPressReceipt | null;
@@ -119,12 +126,14 @@ function DraftWorkspace({ row }: { row: Detail }) {
   useEffect(() => {
     const before = previous.current;
     previous.current = { id: row.id, stage };
-    // Only a committed step change moves focus. Saving, loading and cancelled exits do not.
     if (before.id === row.id && before.stage !== stage) stageHeading.current?.focus();
   }, [row.id, stage]);
   return <Editor key={row.version} row={row} stage={stage} stageHeadingRef={stageHeading} note={note} setNote={setNote} />;
 }
 
+const coverStateLabels = { adopted_confirmed: '已采用，已确认', adopted_unconfirmed: '已采用，待确认', none_confirmed: '无封面，已确认', none_unconfirmed: '无封面，待确认' };
+const wordpressLabels = { synced_current: '当前版本已送达', synced_stale: '已送达旧版', pending_recovery: '等待读回核对', mismatch: '读回内容不一致', blocked: '送达受阻', not_sent: '尚无已核对送达记录' };
+const bundleLabels = { ready: '已确认', needs_approval: '待批准正文', needs_confirmation: '待确认成品' };
 function editableDocument(document: Document) {
   const { title_zh, title_en, review_zh, body_en, keyword_hypothesis, meta_description_en, questions_zh, news_status = 'reported' } = document;
   return { title_zh, title_en, review_zh, body_en, keyword_hypothesis, meta_description_en, questions_zh, news_status };
@@ -239,10 +248,8 @@ function DraftFigures({id,version}:{id:string;version:number}){
 
 function evidenceUrl(value: string | undefined): string | null {
   if (!value) return null;
-  try {
-    const url = new URL(value);
-    return ['https:', 'http:'].includes(url.protocol) && !url.username && !url.password ? url.href : null;
-  } catch { return null; }
+  const url = URL.parse(value);
+  return url && ['https:', 'http:'].includes(url.protocol) && !url.username && !url.password ? url.href : null;
 }
 
 function evidenceEntries(document: Document, snapshots: SourceSnapshot[]) {
@@ -288,11 +295,23 @@ function Editor({ row, stage, stageHeadingRef, note, setNote }: { row: Detail; s
   const allConfirmed = row.issues.items.every(i => i.confirmable && confirmed.includes(i.id));
   const remaining = row.issues.items.filter(i => !i.confirmable || !confirmed.includes(i.id)).length;
   const [substantive, setSubstantive] = useState(false), [categories, setCategories] = useState<string[]>([]), [minutes, setMinutes] = useState(''), [fullReview, setFullReview] = useState(false);
+  const [timingCategory, setTimingCategory] = useState('');
+  const { state } = useLocation();
+  const proposal = state?.rewrite;
   const [d, setD] = useState(row.document), [tab, setTab] = useState('en');
   const documentInput = useRef(row.document);
   const [englishReviewed,setEnglishReviewed]=useState(false);
-  const [fulltextOpen, setFulltextOpen] = useState(false);
-  const fulltextToggle = useRef<HTMLElement>(null);
+  const [editingEnglish, setEditingEnglish] = useState(false);
+  const fulltextHeading = useRef<HTMLElement>(null);
+  const manuscriptBody = useRef<HTMLDivElement>(null);
+  const issuePanel = useRef<HTMLElement>(null);
+  const [returnTarget, setReturnTarget] = useState<HTMLButtonElement | null>(null);
+  useEffect(() => {
+    manuscriptBody.current?.querySelectorAll('table').forEach((table, index) => {
+      table.tabIndex = 0;
+      table.setAttribute('aria-label', `Article table ${index + 1}`);
+    });
+  }, [row.body_html, editingEnglish, tab]);
   const [location, setLocation] = useState<{ field: string; finding?: Finding } | null>(null);
   const [revisionGoals, setRevisionGoals] = useState<string[]>(['clarify_buyer_answer']);
   const [metadataOpen, setMetadataOpen] = useState('');
@@ -301,6 +320,7 @@ function Editor({ row, stage, stageHeadingRef, note, setNote }: { row: Detail; s
   const draftEndpoint = '/api/admin/studio/drafts/' + row.id;
   const reviewEndpoint = draftEndpoint + '/review';
   const revision = useDraftRevision(reviewEndpoint, row.version, row.revision_request, run);
+  const englishDirty = d.title_en !== row.document.title_en || d.body_en !== row.document.body_en;
   const dirty = JSON.stringify(editableDocument(d)) !== JSON.stringify(editableDocument(row.document));
   const saveDocument = (revalidate = true) => run('PATCH', draftEndpoint, { version: row.version, ...editableDocument(documentInput.current) }, { success: '已保存为待编辑稿。', revalidate });
   const navigation = useDraftEditNavigation({
@@ -318,18 +338,23 @@ function Editor({ row, stage, stageHeadingRef, note, setNote }: { row: Detail; s
     : dirty ? '保存修改后再核对并审核。'
     : row.gate.blocked ? '先处理上方需要修改的问题。'
     : !allConfirmed ? '还有待确认的问题，全部核对后可审核。'
-    : row.review_sync?.status === 'stale' && !englishReviewed ? '请先勾选“已按当前英文主稿核对”，再确认审核通过。'
+    : row.review_sync?.status === 'stale' && !englishReviewed ? '请核对当前英文稿，再勾选版本确认。'
     : null;
   const openDraft = (readingTab?: 'en' | 'zh' | 'source') => {
-    if (readingTab) setTab(readingTab);
-    setFulltextOpen(true);
-    fulltextToggle.current?.scrollIntoView({ block: 'start', behavior: scrollBehavior() });
-    fulltextToggle.current?.focus({ preventScroll: true });
+    setTab(readingTab ?? 'en');
+    if ((!readingTab || readingTab === 'en') && !englishDirty) setEditingEnglish(false);
+    fulltextHeading.current?.scrollIntoView({ block: 'start', behavior: scrollBehavior() });
+    fulltextHeading.current?.focus({ preventScroll: true });
   };
-  const locate = (f?: Finding) => {
+  const openIssues = () => {
+    issuePanel.current?.scrollIntoView({ block: 'start', behavior: scrollBehavior() });
+    issuePanel.current?.focus({ preventScroll: true });
+  };
+  const locate = (f: Finding | undefined, trigger: HTMLButtonElement) => {
     const targetField = f?.field ?? 'body_en';
     setStage('review');
-    setFulltextOpen(true);
+    if (targetField === 'title_en' || targetField === 'body_en') setEditingEnglish(true);
+    setReturnTarget(trigger);
     setTab(targetField === 'source.body_text'||targetField.startsWith('source[') ? 'source' : targetField.endsWith('_zh') ? 'zh' : 'en');
     if (targetField === 'meta_description_en' || targetField === 'keyword_hypothesis') setMetadataOpen('metadata');
     setLocation({ field: targetField, finding: f });
@@ -343,7 +368,6 @@ function Editor({ row, stage, stageHeadingRef, note, setNote }: { row: Detail; s
     el.focus({ preventScroll: true });
     const f = location.finding;
     const text = el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement ? el.value : el.textContent ?? '';
-    // A local edit may have moved the old finding. Open its field without selecting unrelated text.
     if (f && text.slice(f.start, f.end) === f.quote) {
       if (el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement) el.setSelectionRange(f.start, f.end);
       else if (el.firstChild?.nodeType === Node.TEXT_NODE) {
@@ -375,7 +399,7 @@ function Editor({ row, stage, stageHeadingRef, note, setNote }: { row: Detail; s
         {!suggestions.length && <div className="mt-3 space-y-2">
           {first?.reason && <p className="break-words text-xs leading-6 text-ink-2">{first.reason}</p>}
           <p className="break-words text-xs leading-6 text-ink-2"><span className="font-medium">处理建议：</span>{Object.hasOwn(issueRemedies, i.ruleId) ? issueRemedies[i.ruleId] : '按提示对照绑定原文与当前稿件。证据不足时补齐依据，或修改可编辑的表述后保存，再重新核对。'}</p>
-          <Button size="sm" onClick={() => locate(first)}><LocateFixed aria-hidden="true" />{sourceFinding ? '查看对应原文' : first ? '定位并核对' : '打开英文稿核对'}</Button>
+          <Button size="sm" onClick={event => locate(first, event.currentTarget)}><LocateFixed aria-hidden="true" />{sourceFinding ? '查看对应原文' : first ? '定位并核对' : '打开英文稿核对'}</Button>
         </div>}
         {suggestions.map(s=><div key={s.id} className="mt-3 space-y-2 border-t border-line pt-3">
           <p className="text-xs font-medium text-ink">建议修改英文主稿</p>
@@ -393,7 +417,7 @@ function Editor({ row, stage, stageHeadingRef, note, setNote }: { row: Detail; s
               {i.occurrences.map((f, index) => <div key={index} className="mt-3 border-l-2 border-line pl-3">
                 <p className="text-xs leading-6 text-ink-2">{f.reason}</p>
                 <blockquote className="mt-2 max-h-64 overflow-y-auto whitespace-pre-wrap break-words rounded-control bg-bg-sunk p-2.5 text-xs leading-6 text-ink-3">{quoteText(f.quote)}</blockquote>
-                <Button size="sm" tone="ghost" className="mt-1" onClick={() => locate(f)}><LocateFixed aria-hidden="true" />定位到稿件</Button>
+                <Button size="sm" tone="ghost" className="mt-1" onClick={event => locate(f, event.currentTarget)}><LocateFixed aria-hidden="true" />定位到稿件</Button>
                 <p className="mt-1 break-all text-[11px] text-ink-4">规则 {f.ruleId} · {f.severity} · {f.field} · {f.start}–{f.end}</p>
               </div>)}
             </AccordionContent>
@@ -409,7 +433,7 @@ function Editor({ row, stage, stageHeadingRef, note, setNote }: { row: Detail; s
     setD(next);
   };
   const field = (key: keyof Document, title: string, large = false) => <div className="mb-5"><Field label={title}>
-    {large ? <Textarea ref={focusLocation} data-field={key} lang={key.endsWith('_en') ? 'en' : undefined} aria-describedby={key === 'body_en' ? 'draft-body-edit-help' : undefined} readOnly={busy} value={String(d[key])} onChange={e => change(key, e.target.value)} className={'min-h-[440px] text-[15px] leading-8' + (key === 'body_en' ? ' draft-english-body' : '')} /> : <Input ref={focusLocation} data-field={key} lang={key.endsWith('_en') ? 'en' : undefined} readOnly={busy} value={String(d[key])} onChange={e => change(key, e.target.value)} />}
+    {large ? <Textarea ref={focusLocation} data-field={key} lang={key.endsWith('_en') ? 'en' : undefined} aria-describedby={key === 'body_en' ? 'draft-body-edit-help' : undefined} readOnly={busy} value={String(d[key])} onChange={e => change(key, e.target.value)} className={'min-h-[440px] sm:text-[15px] leading-8' + (key === 'body_en' ? ' draft-english-body' : '')} /> : <Input ref={focusLocation} data-field={key} lang={key.endsWith('_en') ? 'en' : undefined} readOnly={busy} value={String(d[key])} onChange={e => change(key, e.target.value)} />}
   </Field></div>;
   const history = <div className="divide-y divide-line">
     {row.history.map((h, i) => <div className="py-3 text-xs leading-6" key={i}>
@@ -424,13 +448,25 @@ function Editor({ row, stage, stageHeadingRef, note, setNote }: { row: Detail; s
     <ArticleWorkflow current={stage} draftId={row.id} directionTo={row.pitch_id ? '/admin/studio/pitch?id=' + encodeURIComponent(row.pitch_id) : '/admin/studio/pitch'} onStage={setStage} stageHeadingRef={stageHeadingRef} />
     <div className="mb-5 flex flex-wrap items-center gap-x-5 gap-y-2 rounded-card border border-line bg-surface px-4 py-3 text-xs text-ink-3">
       <span className="inline-flex items-center gap-2"><FileText className="size-4 text-accent" aria-hidden="true" />中文核对，英文交付</span>
-      <span>原信源日期：{d.source.published_at ?? '尚待核实'}</span>
+      {row.geoSite && !dirty && stage === 'review' &&
+        <Link className="font-medium text-accent" to={'/admin/studio/seo-geo?' + new URLSearchParams({
+          view: 'ops', pane: 'workshop', site: row.geoSite, draftId: row.id, draftVersion: String(row.version),
+        })}>核对 GEO 改写</Link>}
+      <span>来源发布日期：{d.source.published_at ?? '尚待核实'}</span>
       <a href={d.source.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 font-medium text-accent"><Link2 className="size-3.5" aria-hidden="true" />打开原始来源</a>
       {row.material?.revision !== d.source.revision && <span className="text-hot">原文版本已变化，请重新建立采编任务核对。</span>}
     </div>
 
     {dirty && stage !== 'review' && <p role="status" className="mb-5 rounded-control bg-amber-soft p-4 text-sm leading-7 text-amber-ink">正文还有未保存的修改。先保存，再继续配图和交付。<Button className="ml-3" onClick={() => setStage('review')}>返回审稿</Button></p>}
     <div hidden={stage !== 'review'}>
+    {proposal?.draftId === row.id && typeof proposal.candidate === 'string' && !dirty && proposal.candidate !== row.document.body_en &&
+      <Card title="工坊候选稿" className="mb-5">
+        {proposal.draftVersion === row.version ? <>
+          <p>应用后仍需保存并重新审稿，原来的批准不会沿用。</p>
+          <details><summary>查看候选英文</summary><pre className="whitespace-pre-wrap break-words">{proposal.candidate}</pre></details>
+          <Button disabled={busy} onClick={() => { change('body_en', proposal.candidate); setTab('en'); setEditingEnglish(true); }}>载入编辑器</Button>
+        </> : <p role="alert">原稿版本已变化，请回工坊重新核对。</p>}
+      </Card>}
     <Card title="这篇文章要确认什么" className="mb-5 draft-decision-summary">
       <p className="text-sm font-semibold leading-6">这篇帮助读者解决：{row.editorial_context?.scope_question || row.editorial_context?.question || row.document.title_zh}</p>
       <p className="mt-2 text-sm leading-6">{row.review_sync?.status === 'stale' ? '英文已更新，中文全文对照暂未同步。请按下方原句和建议核对当前英文。' : reviewExcerpt(row.document.review_zh) || '当前没有中文正文，可查看英文稿与依据。'}</p>
@@ -439,23 +475,20 @@ function Editor({ row, stage, stageHeadingRef, note, setNote }: { row: Detail; s
         <p className="font-medium">本次明确未回答</p>
         <ul className="list-disc pl-4">{row.editorial_context.unanswered_questions.map((question, i) => <li key={i}>{question}</li>)}</ul>
       </div>}
-      <Button className="mt-3" onClick={() => openDraft()}>展开完整稿件</Button>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <Button onClick={() => openDraft()}>阅读英文稿</Button>
+        {hasIssues && <Button onClick={openIssues}>核对问题 · {remaining} 项待处理</Button>}
+      </div>
       <DraftRevisionStatus revision={row.revision_request} control={revision} disabled={pending !== null || dirty} />
     </Card>
 
     <EvidenceDesk document={d} snapshots={row.source_snapshots ?? []} onOpenSources={() => openDraft('source')} />
     <div className="draft-review-layout grid min-w-0 grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
-      <div className="order-2 min-w-0 space-y-5 xl:order-1">
+      <div className="min-w-0 space-y-5">
         {row.review_sync?.status==='stale'&&<div role="status" className="rounded-card border border-amber-ink/20 bg-amber-ink/5 p-4 text-sm leading-6 text-amber-ink">英文主稿已变更。中文对照是旧版，仅供参考；请核对当前英文后批准。保存与采纳修改都不会上线。</div>}
-        {!fulltextOpen && <section className="draft-manuscript-preview" aria-label="当前英文开篇预览">
-          <p className="draft-manuscript-caption">当前英文稿</p>
-          <h2 lang="en">{d.title_en}</h2>
-          <div lang="en">{d.body_en.trim().split(/\n\s*\n/).filter(Boolean).slice(0, 3).map((paragraph, index) => <p key={index}>{quoteText(paragraph.replace(/^(?:#{1,6}|>|[-*])\s+/, '').replace(/\*\*([^*]+)\*\*/g, '$1').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')).slice(0, 650)}</p>)}</div>
-          <Button onClick={() => openDraft('en')}>阅读完整英文并编辑</Button>
-        </section>}
-        <details id="draft-fulltext" open={fulltextOpen} onToggle={event => setFulltextOpen(event.currentTarget.open)}>
-          <summary ref={fulltextToggle} className="mb-3 cursor-pointer rounded-card border border-line bg-surface p-4 text-sm font-medium text-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">完整稿件与原文</summary>
-          <Card title="审阅与编辑" right={<span>{dirty ? '有修改未保存' : '当前版本已保存'}</span>}>
+        <section id="draft-fulltext" ref={fulltextHeading} tabIndex={-1} aria-label="完整稿件与原文">
+          <Card title="完整稿件与原文" right={<span>{dirty ? '有修改未保存' : '当前版本已保存'}</span>}>
+          {returnTarget && <Button className="mb-3" onClick={() => { if (!returnTarget.isConnected) { openIssues(); return; } returnTarget.scrollIntoView({ block: 'center', behavior: scrollBehavior() }); returnTarget.focus({ preventScroll: true }); }}>回到这项问题</Button>}
           <Tabs value={tab} onValueChange={setTab}>
             <TabsList aria-label="稿件阅读方式" className="w-full justify-start">
               <TabsTrigger value="en">英文正文</TabsTrigger>
@@ -469,11 +502,24 @@ function Editor({ row, stage, stageHeadingRef, note, setNote }: { row: Detail; s
               <Field label="待核实问题（每行一项）"><Textarea readOnly={busy} value={d.questions_zh.join('\n')} onChange={e => change('questions_zh', e.target.value)} className="min-h-28 leading-6" /></Field>
             </TabsContent>
             <TabsContent value="en">
-              <p className="mb-4 text-xs leading-6 text-ink-3">在这里修改待交付的英文正文，保留限定条件、日期和出处。</p>
-              {field('title_en', 'English title')}
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                <p className="text-xs text-ink-3">已保存版本 {row.version}{dirty ? ' · 本地修改尚未保存' : ''}</p>
+                <Button onClick={() => setEditingEnglish(value => !value)}>{editingEnglish ? '返回阅读' : '编辑源稿'}</Button>
+              </div>
               {row.upgrade_context && <UpgradeChanges context={row.upgrade_context} />}
-              <p id="draft-body-edit-help" className="mb-3 text-xs leading-6 text-ink-3">沿用现有 Markdown 或 HTML 格式，保留来源链接。分片稿只修改新增或计划调整的内容；原文保留段和外层格式保持不变。</p>
-              {field('body_en', '英文正文（源稿）', true)}
+              {!editingEnglish && englishDirty && <div role="status" className="mb-4 rounded-control bg-amber-soft p-3 text-sm text-amber-ink">
+                <p>当前阅读视图展示的是已保存版本 {row.version}；尚未保存的英文修改不会在此预览中显示。</p>
+                <div className="mt-2 flex flex-wrap gap-2"><Button size="sm" onClick={() => setEditingEnglish(true)}>继续编辑源稿</Button><Button size="sm" disabled={busy} onClick={() => void saveDocument()}>保存修改</Button></div>
+              </div>}
+              {editingEnglish ? <>
+                {field('title_en', 'English title')}
+                <p id="draft-body-edit-help" className="mb-3 text-xs leading-6 text-ink-3">沿用现有 Markdown 或 HTML 格式，保留来源链接。分片稿只修改新增或计划调整的内容；原文保留段和外层格式保持不变。</p>
+                {field('body_en', '英文正文（源稿）', true)}
+              </> : <article lang="en" className="draft-manuscript-preview" aria-label="已保存英文稿">
+                <h2>{row.document.title_en}</h2>
+                <div ref={manuscriptBody} className="prose draft-manuscript-body" dangerouslySetInnerHTML={{ __html: row.body_html }} />
+              </article>}
+              {hasIssues && <Button className="my-4" onClick={openIssues}>继续核对问题</Button>}
               <Accordion type="single" collapsible value={metadataOpen} onValueChange={setMetadataOpen}>
                 <AccordionItem value="metadata">
                   <AccordionTrigger>搜索摘要与消息状态</AccordionTrigger>
@@ -515,7 +561,7 @@ function Editor({ row, stage, stageHeadingRef, note, setNote }: { row: Detail; s
             </TabsContent>
           </Tabs>
           </Card>
-        </details>
+        </section>
 
         <Card>
           <Accordion type="multiple">
@@ -531,7 +577,7 @@ function Editor({ row, stage, stageHeadingRef, note, setNote }: { row: Detail; s
         </Card>
       </div>
 
-      <aside className="order-1 min-w-0 space-y-5 xl:order-2" aria-label="审稿确认与交付">
+      <aside ref={issuePanel} tabIndex={-1} className="min-w-0 space-y-5" aria-label="审稿确认与交付">
         <Card title={<span className="inline-flex items-center gap-2">{row.gate.blocked ? <ShieldAlert className="size-4 text-hot" aria-hidden="true" /> : <FileCheck2 className="size-4 text-accent" aria-hidden="true" />}{row.gate.blocked ? '需要修改' : hasIssues ? '问题确认' : '核对稿件'}</span>} right={<Badge tone={row.gate.blocked ? 'bad' : !hasIssues ? 'muted' : remaining ? 'warn' : 'ok'}>{row.gate.blocked ? '人审待修改' : !hasIssues ? '本版没有待勾选项' : remaining ? '剩余 ' + remaining + ' 项' : '当前问题均已勾选'}</Badge>}>
           {hasIssues && <p className="mb-4 text-xs leading-6 text-ink-3">查看对应原文，再勾选确认。</p>}
           {row.gate.blocked && <p className="mb-4 rounded-control bg-hot-soft p-3 text-xs leading-6 text-hot">请先处理阻断问题，再确认通过。可以随时保存修改和核对进度。</p>}
@@ -570,7 +616,7 @@ function Editor({ row, stage, stageHeadingRef, note, setNote }: { row: Detail; s
             <Button className="mb-3 w-full" disabled={busy || dirty || (!revisionGoals.length && !note.trim())} onClick={() => void sendReview('request_revision', { revision_goals: revisionGoals, note }, '已提交 AI 修订请求。完成后请重新审稿。')}>请求 AI 修订</Button>
             {!revisionGoals.length && !note.trim() && <p className="mb-3 text-xs text-ink-3">请选择修改目标，或填写审稿意见。</p>}
           </details>
-          {row.review_sync?.status==='stale'&&<label className="mb-3 flex items-start gap-2 text-xs leading-6"><Checkbox checked={englishReviewed} onCheckedChange={value=>setEnglishReviewed(value===true)} disabled={busy||dirty} aria-label="已按当前英文主稿核对" className="mt-1" />已按当前英文主稿核对，未以旧中文代替审稿</label>}
+          {row.review_sync?.status==='stale'&&<label className="mb-3 flex items-start gap-2 text-xs leading-6"><Checkbox checked={englishReviewed} onCheckedChange={value=>setEnglishReviewed(value===true)} disabled={busy||dirty} aria-label={`我已核对当前英文稿（版本 ${row.version}）`} className="mt-1" />我已核对当前英文稿（版本 {row.version}）</label>}
           <div className="flex flex-wrap gap-2">
             {row.status === 'draft' && <Button tone={dirty ? 'secondary' : 'primary'} className="w-full" disabled={busy || dirty} onClick={() => void sendReview('submit', { note }, '已提交审稿。')}>提交审稿</Button>}
             {row.status === 'in_review' && <Button tone={dirty ? 'secondary' : 'primary'} className="w-full" disabled={approvalHold !== null} aria-describedby="approval-hint" onClick={() => void sendReview('approve', { note, confirmations, ...(row.review_sync?.status === 'stale' ? { english_reviewed: englishReviewed } : {}) }, '审核通过，可以导出。')}>确认通过</Button>}
@@ -592,9 +638,13 @@ function Editor({ row, stage, stageHeadingRef, note, setNote }: { row: Detail; s
                 <label className="flex items-start gap-2.5 text-sm leading-6"><Checkbox checked={substantive} onCheckedChange={value => setSubstantive(value === true)} className="mt-0.5" />本稿需要实质修改才能发布</label>
                 <div className="my-4 flex flex-wrap gap-3">{[['fact', '事实'], ['attribution', '归属'], ['conclusion', '结论'], ['title', '标题'], ['format', '格式']].map(([key, name]) => <label key={key} className="flex items-center gap-2 text-xs"><Checkbox checked={categories.includes(key)} onCheckedChange={value => setCategories(v => value === true ? [...v, key] : v.filter(x => x !== key))} />{name}</label>)}</div>
                 <Field label="人工耗时（分钟，可留空）"><Input type="number" min="0" max="1440" value={minutes} onChange={e => setMinutes(e.target.value)} /></Field>
+                <Field label="耗时归类（选填）"><Select aria-label="耗时归类" value={timingCategory} onChange={e => setTimingCategory(e.target.value)}>
+                  <option value="">未归类</option><option value="verify_source">核查原文</option><option value="rewrite_candidate">改写候选</option>
+                  <option value="ui_operation">界面操作</option><option value="specialist_check">专业复核</option>
+                </Select></Field>
                 <label className="my-4 flex items-start gap-2.5 text-sm leading-6"><Checkbox checked={fullReview} onCheckedChange={value => setFullReview(value === true)} className="mt-0.5" />本次完成了逐篇全审</label>
-                <Button className="w-full" disabled={busy || dirty || !note.trim()} onClick={() => void run('POST', '/api/admin/studio/drafts/' + row.id + '/intervention', { version: row.version, substantive, categories, minutes: minutes === '' ? null : Number(minutes), full_review: fullReview, missed_block: false, major_fact_error: false, note }, { success: '人工介入记录已保存。' })}>保存审稿观察</Button>
-                <Button className="mt-3 w-full" disabled={busy || dirty || !note.trim()} onClick={() => void run('POST', '/api/admin/studio/drafts/' + row.id + '/intervention', { version: row.version, substantive: true, categories: ['fact'], minutes: minutes === '' ? null : Number(minutes), full_review: fullReview, missed_block: true, major_fact_error: true, note }, { success: '已记录重大事实错误，审稿策略退回上一档。' })}>记录重大事实错误并退档</Button>
+                <Button className="w-full" disabled={busy || dirty || !note.trim()} onClick={() => void run('POST', '/api/admin/studio/drafts/' + row.id + '/intervention', { version: row.version, substantive, categories, minutes: minutes === '' ? null : Number(minutes), ...(timingCategory ? { category: timingCategory } : {}), full_review: fullReview, missed_block: false, major_fact_error: false, note }, { success: '人工介入记录已保存。' })}>保存审稿观察</Button>
+                <Button className="mt-3 w-full" disabled={busy || dirty || !note.trim()} onClick={() => void run('POST', '/api/admin/studio/drafts/' + row.id + '/intervention', { version: row.version, substantive: true, categories: ['fact'], minutes: minutes === '' ? null : Number(minutes), ...(timingCategory ? { category: timingCategory } : {}), full_review: fullReview, missed_block: true, major_fact_error: true, note }, { success: '已记录重大事实错误，审稿策略退回上一档。' })}>记录重大事实错误并退档</Button>
                 <p className="mt-3 text-xs leading-5 text-ink-3">以上使用“审稿意见”作为说明。记录严重错误时写清原文位置。</p>
               </AccordionContent>
             </AccordionItem>
@@ -610,6 +660,8 @@ function Editor({ row, stage, stageHeadingRef, note, setNote }: { row: Detail; s
     </div>
 
     <section hidden={stage !== 'cover'} aria-label="配图" className="draft-stage-content space-y-5">
+      {stage === 'cover' && row.geoSite && row.status === 'approved' && !dirty &&
+        <EngineeringVision site={row.geoSite} draftId={row.id} draftVersion={row.version}/>}
       {stage === 'cover' && <DraftCovers key={coverReset} id={row.id} version={row.version} approved={row.status === 'approved'} disabled={busy || dirty} stage="cover" onEditStateChange={navigation.reportCoverEdit} onDelivery={() => setStage('delivery')} onReview={() => setStage('review')} />}
       <DraftFigures id={row.id} version={row.version} />
     </section>
@@ -617,18 +669,24 @@ function Editor({ row, stage, stageHeadingRef, note, setNote }: { row: Detail; s
     <section hidden={stage !== 'delivery'} aria-label="交付" className="draft-stage-content space-y-5">
       {stage === 'delivery' && <DraftCovers key={coverReset} id={row.id} version={row.version} approved={row.status === 'approved'} disabled={busy || dirty} stage="delivery" onEditStateChange={navigation.reportCoverEdit} onDelivery={() => setStage('delivery')} onReview={() => setStage('review')} />}
       <Card title="当前稿件与交付版本">
-        <dl className="space-y-2 text-sm" aria-label="稿件版本对应">
-          <div className="flex justify-between gap-3"><dt>当前稿件</dt><dd>版本 {row.version}{dirty && '，尚有未保存修改'}</dd></div>
-          <div className="flex justify-between gap-3"><dt>最近人工批准</dt><dd>{row.wordpress.approvedVersion != null ? '版本 ' + row.wordpress.approvedVersion : '尚未批准'}</dd></div>
-          <div className="flex justify-between gap-3"><dt>已核对送达 WP</dt><dd>{row.wordpress.syncedVersion != null ? '版本 ' + row.wordpress.syncedVersion : '尚未核对送达'}</dd></div>
-        </dl>
-        <p className="mt-3 text-sm leading-7 text-ink-3">{row.wordpress.currentSynced && !dirty ? '当前版本与已核对的 WordPress 草稿对应。' : delivery.wordpressWritesAllowed ? '修改稿件后，需要审核当前版本，再更新原 WordPress 草稿。' : '正文变更后重新审核。确认当前成品后可下载交付包。'}</p>
+        {row.deliverables && <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm" aria-label="稿件版本对应">
+          <dt>正文版本</dt><dd>版本 {row.deliverables.prose.version} · {label[row.deliverables.prose.status]}{dirty && '，尚有未保存修改'}</dd>
+          <dt>最近人工批准</dt><dd>{row.deliverables.prose.approvedVersion == null ? '尚未批准' : '版本 ' + row.deliverables.prose.approvedVersion}</dd>
+          <dt>封面状态</dt><dd>{coverStateLabels[row.deliverables.cover.state]} · 封面版本 {row.deliverables.cover.revision}</dd>
+          <dt>正文配图</dt><dd>{row.deliverables.figures.configuredCount} 张，绑定正文版本 {row.deliverables.figures.boundVersion}</dd>
+          <dt>交付包</dt><dd>{bundleLabels[row.deliverables.bundle.state]}</dd>
+          <dt>社媒派生</dt><dd>当前版本 {row.deliverables.social.currentVersionCount} 条，旧版 {row.deliverables.social.staleVersionCount} 条</dd>
+          <dt>WordPress 送达</dt><dd>{wordpressLabels[row.deliverables.wordpress.state]}{row.deliverables.wordpress.syncedVersion != null && ` · 版本 ${row.deliverables.wordpress.syncedVersion}`}</dd>
+        </dl>}
+        {row.ledger && <DraftLedgerCard ledger={row.ledger} />}
+        <p className="mt-3 text-sm leading-7 text-ink-3">{row.wordpress.currentSynced && !dirty ? '当前版本与已核对的 WordPress 草稿对应。' : delivery.wordpressWritesAllowed ? '修改稿件后，需要审核当前版本，再更新原 WordPress 草稿。' : row.status === 'approved' && row.deliverables?.bundle.state === 'ready' ? '当前正文与封面均已确认，可直接下载交付包，或在官网发布后派生海外社媒稿。' : OPERATOR_STATUS_COPY.draftPendingConfirmation}</p>
+        {row.status === 'approved' && <p className="mt-2 text-sm"><Link to={`/admin/studio/social?tab=derive&draft_id=${encodeURIComponent(row.id)}`} className="font-medium text-accent underline underline-offset-2">去派生本稿的海外社媒帖文 →</Link></p>}
       </Card>
       <Card title="单独下载正文">
         {row.status === 'approved' && !dirty ? <div className="flex flex-wrap gap-3">
-          {['md', 'html', 'json'].map(format => <a key={format} href={'/api/admin/studio/drafts/' + row.id + '/export?format=' + format + '&version=' + row.version} className="rounded-control border border-accent/30 px-4 py-3 text-sm font-medium text-accent">{'英文 ' + format.toUpperCase()}</a>)}
+          {['md', 'html', 'docx', 'json'].map(format => <a key={format} href={'/api/admin/studio/drafts/' + row.id + '/export?format=' + format + '&version=' + row.version} className="rounded-control border border-accent/30 px-4 py-3 text-sm font-medium text-accent">{'英文 ' + format.toUpperCase()}</a>)}
           <a href={'/api/admin/studio/drafts/' + row.id + '/export?format=review&version=' + row.version} className="rounded-control border border-line px-4 py-3 text-sm text-ink-3">内部中英审稿包</a>
-        </div> : <p className="text-sm leading-7 text-ink-3">人工审核通过并保存后，可下载 Markdown、HTML 和结构化稿件。</p>}
+        </div> : <p className="text-sm leading-7 text-ink-3">人工审核通过并保存后，可下载 Markdown、HTML、Word 和结构化稿件。</p>}
       </Card>
       {(!row.upgrade_context || row.status === 'approved' || row.wordpress.receipt) && <WordPressDraft row={row} dirty={dirty} busy={busy} run={run} />}
     </section>

@@ -1,35 +1,69 @@
 // Manual observations reuse the audit log. Missing observations never mean no human edits.
 import { z } from 'zod';
+import type { DraftStatus, ReviewObservationCategory } from '@aihot/contracts/studio-ledger';
 import { sql } from '../db.ts';
 import { audit, Conflict } from '../audit.ts';
 import { sha256 } from '../lib/ids.ts';
 
 export const documentIdentity = (d: Record<string, unknown>) => sha256(JSON.stringify([d.title_zh,d.title_en,d.review_zh,d.body_en,d.meta_description_en,d.keyword_hypothesis,d.news_status??'reported',d.questions_zh??[],d.source,d.figures??[],d.brief??null]));
-const observation = z.object({ version:z.number().int().positive(),substantive:z.boolean(),categories:z.array(z.enum(['fact','attribution','conclusion','title','format'])),
+export const reviewObservationCategorySchema = z.enum(['verify_source', 'rewrite_candidate', 'ui_operation', 'specialist_check']);
+export const observation = z.object({ version:z.number().int().positive(),substantive:z.boolean(),categories:z.array(z.enum(['fact','attribution','conclusion','title','format'])),
+  category: reviewObservationCategorySchema.nullable().optional(),
   minutes:z.number().finite().min(0).max(1440).nullable(),full_review:z.boolean(),missed_block:z.boolean(),major_fact_error:z.boolean(),note:z.string().trim().min(1).max(3000) });
 
-export async function studioReviewMetrics() {
-  const [drafts, records, policies] = await Promise.all([
-    sql`SELECT id,document FROM studio_drafts ORDER BY created_at DESC,id`,
-    sql`SELECT DISTINCT ON (subject) subject,after,created_at FROM audit_log WHERE action='studio.review.observation' ORDER BY subject,created_at DESC,id DESC`,
-    sql`SELECT after FROM audit_log WHERE action='studio.review.policy' ORDER BY created_at DESC,id DESC LIMIT 1`,
-  ]);
-  const reviews = drafts.map(d => records.find(r=>r.subject===`studio-draft:${d.id}` && r.after.document_hash===documentIdentity(d.document)))
-    .filter((r):r is NonNullable<typeof r>=>!!r).sort((a,b)=>+new Date(b.created_at)-+new Date(a.created_at));
-  const policy=policies[0]?.after??{tier:30,backtest_confirmed:false};
+type ReviewDraft = { id: string; status: DraftStatus; document: Record<string, unknown> };
+type ReviewRecord = { subject: string; after: z.infer<typeof observation> & { document_hash: string }; created_at: Date | string };
+type ReviewSubmission = { subject: string; after: { document_hash?: unknown } | null };
+type ReviewPolicy = { tier: number; backtest_confirmed: boolean; started_at?: string | null };
+
+export function evaluateStudioReviewMetrics(drafts: ReviewDraft[], records: ReviewRecord[], submissions: ReviewSubmission[],
+  policy: ReviewPolicy = { tier: 30, backtest_confirmed: false }) {
+  const latestObservations = new Map(records.map(r => [r.subject, r]));
+  const latestSubmissions = new Map(submissions.map(s => [s.subject, s]));
+  const reviews: ReviewRecord[] = [];
+  let totalDrafts = 0;
+  for (const draft of drafts) {
+    const subject = 'studio-draft:' + draft.id;
+    const submitted = latestSubmissions.get(subject);
+    const currentHash = documentIdentity(draft.document);
+    const lastSubmittedHash = submitted?.after?.document_hash;
+    const record = latestObservations.get(subject);
+    const observed = record && (record.after.document_hash === currentHash ||
+      (draft.status === 'draft' && typeof lastSubmittedHash === 'string' && record.after.document_hash === lastSubmittedHash));
+    if (observed) reviews.push(record);
+    if (draft.status !== 'draft' || submitted || observed) totalDrafts++;
+  }
+  reviews.sort((a, b) => +new Date(b.created_at) - +new Date(a.created_at));
   const stageReviews=reviews.filter(r=>!policy.started_at||+new Date(r.created_at)>=Date.parse(policy.started_at));
   const substantive=reviews.filter(r=>r.after.substantive).length;
-  const complete=drafts.length>0&&reviews.length===drafts.length;
+  const complete = totalDrafts > 0 && reviews.length === totalDrafts;
+  const minutesByCategory: Record<ReviewObservationCategory, number> = { verify_source: 0, rewrite_candidate: 0, ui_operation: 0, specialist_check: 0 };
+  for (const { after } of reviews) {
+    if (after.category && after.minutes != null) minutesByCategory[after.category] += after.minutes;
+  }
   const qualifies=(n:number,rate:number)=>policy.backtest_confirmed===true&&complete&&stageReviews.length>=n
     &&stageReviews.slice(0,n).every(r=>r.after.full_review&&!r.after.missed_block&&!r.after.major_fact_error)
     &&stageReviews.slice(0,n).filter(r=>r.after.substantive).length/n<=rate;
   let streak=0;for(const r of stageReviews){if(!r.after.full_review||r.after.missed_block||r.after.major_fact_error)break;streak++;}
-  return {tier:Number(policy.tier),tierStartedAt:policy.started_at??null,backtestConfirmed:policy.backtest_confirmed===true,totalDrafts:drafts.length,observedDrafts:reviews.length,unobservedDrafts:drafts.length-reviews.length,
-    substantiveDrafts:substantive,interventionRate:complete?substantive/drafts.length:null,observedInterventionRate:reviews.length?substantive/reviews.length:null,
+  return {tier:Number(policy.tier),tierStartedAt:policy.started_at??null,backtestConfirmed:policy.backtest_confirmed===true,
+    complete, totalDrafts, unadoptedDrafts: drafts.length - totalDrafts, observedDrafts: reviews.length, unobservedDrafts: totalDrafts - reviews.length,
+    minutesByCategory, substantiveDrafts:substantive,interventionRate:complete?substantive/totalDrafts:null,observedInterventionRate:reviews.length?substantive/reviews.length:null,
     zeroMissStreak:streak,eligible20:qualifies(10,.3),eligible10:qualifies(20,.2),
     mandatoryAlways:['认证资质','价格交期质保','客户案例','新领域首篇'],
-    trend:reviews.slice(0,20).map(r=>({at:r.created_at,substantive:r.after.substantive,minutes:r.after.minutes,fullReview:r.after.full_review,missedBlock:r.after.missed_block,majorFactError:r.after.major_fact_error})),
+    trend:reviews.slice(0,20).map(r=>({at:r.created_at,substantive:r.after.substantive,minutes:r.after.minutes,category:r.after.category??null,fullReview:r.after.full_review,missedBlock:r.after.missed_block,majorFactError:r.after.major_fact_error})),
     note:'30/20/10为审稿策略档位，不能作为已实现的人工工时占比。缺少人工记录时介入率保留未知。'};
+}
+
+export async function studioReviewMetrics() {
+  const [drafts, records, submissions, policies] = await Promise.all([
+    sql<ReviewDraft[]>`SELECT id, status, document FROM studio_drafts ORDER BY created_at DESC, id`,
+    sql<ReviewRecord[]>`SELECT DISTINCT ON (subject) subject, after, created_at FROM audit_log
+      WHERE action='studio.review.observation' ORDER BY subject, created_at DESC, id DESC`,
+    sql<ReviewSubmission[]>`SELECT DISTINCT ON (subject) subject, after FROM audit_log
+      WHERE action IN ('studio.draft.submit', 'studio.draft.approve') ORDER BY subject, created_at DESC, id DESC`,
+    sql<{ after: ReviewPolicy }[]>`SELECT after FROM audit_log WHERE action='studio.review.policy' ORDER BY created_at DESC, id DESC LIMIT 1`,
+  ]);
+  return evaluateStudioReviewMetrics(drafts, records, submissions, policies[0]?.after);
 }
 export async function recordStudioReview(id:string,input:unknown,actor:string) {
   const b=observation.parse(input);

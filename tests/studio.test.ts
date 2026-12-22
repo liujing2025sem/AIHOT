@@ -97,6 +97,87 @@ test('receive, edit, review and export persist; duplicate receives do not overwr
  assert.equal(d.status,'approved');assert.match((await exportStudioDraft(d.id,'html'))!.body,/LED driver sample plan/);assert.doesNotMatch((await exportStudioDraft(d.id,'html'))!.body,/人工改过/);assert.match((await exportStudioDraft(d.id,'review'))!.body,/人工改过/);
  await saveStudioDraft(d.id,{...edit,version:d.version,title_zh:'再次修改'},actor);assert.equal((await studioDraft(d.id))!.status,'draft');await assert.rejects(exportStudioDraft(d.id,'md'),/审稿/);
 });
+async function addUnreviewedSibling(draftId: string) {
+ const id = 'sibling-' + tag();
+ await sql`INSERT INTO articles(id,source_id,identity_key,url,title,discovered_at,timeline_at)
+   VALUES(${id},${source},${id},${'https://example.com/'+id},'Second material',now(),now())`;
+ await sql`INSERT INTO studio_drafts(id,task_id,article_id,document,updated_by)
+   SELECT ${id},task_id,${id},document,${actor} FROM studio_drafts WHERE id=${draftId}`;
+}
+test('private draft detail and ledger read the same article, task and pitch receipts without prefix collisions',async()=>{
+ const {task,response}=await input();await receiveStudioTask(task.id,response,actor);
+ const [draft]=await sql`SELECT id,version FROM studio_drafts WHERE task_id=${task.id}`;
+ const pitchId='pitch_'+task.id;
+ await sql`UPDATE studio_tasks SET request=jsonb_set(request,'{editorial_plan}',${sql.json({card_id:pitchId,question_id:null,action:'new_brief',question:'Evidence',existing_url:'',requires_first_party:false})}) WHERE id=${task.id}`;
+ const subjects=[`studio-task:${task.id}`,`studio-draft:${draft.id}:rev:2`,`studio-revision:${draft.id}:3`,
+   `studio-fragment:${task.id}:0`,`studio-pitch:${pitchId}:1`,`studio-recommendation:${pitchId}`,
+   `studio-draft:${draft.id}0:rev:2`,`studio-pitch:${pitchId.replace('_','X')}:1`];
+ for(const subject of subjects){
+   const [r]=await sql`INSERT INTO receipts(logical_key,service,purpose,subject,status) VALUES(${subject},'fixture','studio_editorial',${subject},'failed') RETURNING id`;
+   await sql`INSERT INTO receipt_attempts(receipt_id,attempt,service,status,cost,currency,cost_basis,finished_at)
+     VALUES(${r.id},1,'fixture','failed',0.1,'CNY','actual',now())`;
+ }
+ const url='/api/admin/studio/drafts/'+draft.id;
+ assert.equal((await app.inject({url:url+'/ledger'})).statusCode,401);
+ const {token}=await passwordLogin(config.adminPassword!,'/admin','ledger-test'), headers={cookie:`${SESSION_COOKIE}=${token}`};
+ assert.equal((await app.inject({url:'/api/admin/studio/drafts/missing-'+suffix+'/ledger',headers})).statusCode,404);
+ const [detail,report]=await Promise.all([app.inject({url,headers}),app.inject({url:url+'/ledger',headers})]);
+ assert.equal(detail.statusCode,200,detail.body);assert.equal(report.statusCode,200,report.body);
+ const {deliverables,ledger}=detail.json();
+ assert.deepEqual(report.json(),{deliverables,ledger});
+ assert.equal(deliverables.prose.version,draft.version);
+ assert.equal(ledger.units.articles.generated,1);
+ assert.equal(ledger.cases.billedFailedOrUnknownAttempts,6);
+ assert.equal(ledger.cost.status,'actual_only');
+ assert.equal(ledger.cost.exclusive.byCurrency.CNY.actual,'0.400000');
+ assert.deepEqual(ledger.cost.sharedTask,{siblingDraftCount:1,byCurrency:{},attemptCount:0,unverifiedAttempts:0,status:'none'});
+ assert.equal(ledger.cost.sharedPitch.byCurrency.CNY.actual,'0.200000');
+ assert.equal(ledger.timing.operatorReviewMinutes,null);
+ await sql`UPDATE studio_tasks SET request=request-'editorial_plan' WHERE id=${task.id}`;
+ await sql`INSERT INTO studio_recommendations(id,input_key,document,task_id,updated_by)
+   VALUES(${pitchId},${pitchId},'{}',${task.id},${actor})`;
+ await sql`UPDATE studio_drafts SET document=jsonb_set(document,'{figures}','null') WHERE id=${draft.id}`;
+ const linked=await app.inject({url:url+'/ledger',headers});
+ assert.equal(linked.statusCode,200,linked.body);
+ assert.equal(linked.json().deliverables.figures.configuredCount,0);
+ assert.deepEqual(linked.json().ledger.attempts,ledger.attempts);
+ assert.deepEqual(linked.json().ledger.cost,ledger.cost);
+ await addUnreviewedSibling(draft.id);
+ const withSibling=await app.inject({url,headers});
+ assert.equal(withSibling.statusCode,200,withSibling.body);
+ const {cost}=withSibling.json().ledger;
+ assert.equal(cost.exclusive.byCurrency.CNY.total,'0.200000');
+ assert.equal(cost.sharedTask.byCurrency.CNY.total,'0.200000');
+ assert.equal(cost.sharedTask.siblingDraftCount,2);
+ assert.deepEqual(cost.sharedPitch,ledger.cost.sharedPitch);
+ assert.equal('byCurrency' in cost,false);
+ await recordStudioReview(draft.id,{version:draft.version,substantive:false,categories:[],category:'verify_source',minutes:4,
+   full_review:true,missed_block:false,major_fact_error:false,note:'核查原文'},actor);
+ const observed=await app.inject({url:url+'/ledger',headers});
+ assert.deepEqual(observed.json().ledger.timing.reviewMinutesByCategory,{verify_source:4});
+});
+
+test('draft GET renders complete Markdown and HTML safely without changing source or review state',async()=>{
+ const {task,response}=await input();await receiveStudioTask(task.id,response,actor);
+ const [row]=await sql`SELECT id FROM studio_drafts WHERE task_id=${task.id}`;
+ const {token}=await passwordLogin(config.adminPassword!,'/admin','preview-test');
+ const headers={cookie:`${SESSION_COOKIE}=${token}`};
+ for(const sourceText of [
+  '## Layout\n\n**Check the drawing.**\n\n| Cabinet | Width |\n| --- | --- |\n| A | 960 mm |\n\n<script>window.previewAttack=true</script>',
+  '<h2>Layout</h2><p id="retained">Check <strong>all</strong> cabinets.</p><a href="javascript:alert(1)" onclick="alert(1)">Source</a><script>window.previewAttack=true</script>',
+ ]){
+  await sql`UPDATE studio_drafts SET document=jsonb_set(document,'{body_en}',${sql.json(sourceText)}) WHERE id=${row.id}`;
+  const before=await storedDraftState(row.id,task.id);
+  const result=await app.inject({url:`/api/admin/studio/drafts/${row.id}`,headers});
+  assert.equal(result.statusCode,200,result.body);
+  const preview=result.json();
+  assert.equal(preview.document.body_en,sourceText);
+  assert.match(preview.body_html,/<h2>Layout<\/h2>/);
+  assert.match(preview.body_html,/<strong>/);
+  assert.doesNotMatch(preview.body_html,/<script|onclick|javascript:|previewAttack/);
+  assert.deepEqual(await storedDraftState(row.id,task.id),before,'reading leaves source, version, history, task and receipts unchanged');
+ }
+});
 for(const previouslySaved of [false,true])test(`manual fragment PATCH can be reviewed and exported after refresh, previously saved: ${previouslySaved}`,async()=>{
  const {task,pack,response,keep}=await fragmentInput();
  const received=await receiveStudioTask(task.id,response,actor);
@@ -314,7 +395,7 @@ test('production browser recovers a legacy saved fragment through real API and P
    await checkbox.check();
   }
   await expect(page.getByRole('button',{name:'确认通过',exact:true})).toBeDisabled();
-  await page.getByRole('checkbox',{name:'已按当前英文主稿核对',exact:true}).check();
+  await page.getByRole('checkbox',{name:/我已核对当前英文稿（版本 \d+）/,exact:true}).check();
   await expect(page.getByRole('button',{name:'确认通过',exact:true})).toBeEnabled();
   await page.getByRole('button',{name:'确认通过',exact:true}).click();
   await expect(page.getByRole('button',{name:'继续配图',exact:true})).toBeVisible();
@@ -323,7 +404,7 @@ test('production browser recovers a legacy saved fragment through real API and P
   await page.getByRole('button',{name:'继续配图',exact:true}).click();
   const image=await sharp({create:{width:600,height:340,channels:3,background:'#224fbe'}}).png().toBuffer();
   await page.getByLabel('封面图片文件',{exact:true}).setInputFiles({name:'recovered-cover.png',mimeType:'image/png',buffer:image});
-  await page.getByLabel('封面英文替代文字',{exact:true}).fill('LED cabinet drawing for the recovered article');
+  await page.getByLabel('封面图片说明（英文 ALT）',{exact:true}).fill('LED cabinet drawing for the recovered article');
   await page.getByLabel('封面英文图注',{exact:true}).fill('A test illustration for manual delivery.');
   await page.getByRole('button',{name:'上传为候选',exact:true}).click();
   await expect(page.getByRole('button',{name:'采用这张',exact:true})).toBeEnabled();
@@ -331,7 +412,7 @@ test('production browser recovers a legacy saved fragment through real API and P
   assert.equal(covers.candidates.length,1);assert.equal(covers.selectedHash,null);assert.equal(covers.confirmed,false);
   await page.getByRole('button',{name:'采用这张',exact:true}).click();
   await expect(page.getByRole('button',{name:'当前采用',exact:true})).toBeVisible();
-  await page.getByRole('button',{name:'继续手工交付',exact:true}).click();
+  await page.getByRole('button',{name:'检查交付文件',exact:true}).click();
   await page.getByRole('button',{name:'确认当前成品',exact:true}).click();
   await expect(page.getByRole('link',{name:'下载交付包',exact:true})).toBeVisible();
   covers=(await studioCovers(row.id))!;
@@ -364,6 +445,9 @@ test('manual package binds approved content and adopted cover; candidate uploads
  assert.equal(media.revision,0);assert.equal(media.confirmed,false);
  await assert.rejects(confirmStudioDelivery(row.id,{version:draft.version,revision:0},actor),/审稿/);
  assert.equal((await app.inject(`/api/admin/studio/drafts/${row.id}/covers`)).statusCode,401);
+ for (const alt_en of ['詳細な写真', 'AIHOT display', 'Unishine cabinet']) {
+   await assert.rejects(uploadStudioCover(row.id,{version:draft.version,revision:0,fileName:'cover.png',dataUrl,alt_en},actor),{statusCode:400});
+ }
  media=(await uploadStudioCover(row.id,{version:draft.version,revision:0,fileName:'cover.png',dataUrl,alt_en:'LED cabinet drawing',caption_en:'Layout for source review.'},actor))!;
  assert.equal(media.selectedHash,null,'upload is only a candidate');assert.equal(media.confirmed,false);
  assert.equal((await studioDraft(row.id))!.version,draft.version);
@@ -684,6 +768,26 @@ test('editorial decisions allow zero drafts and only describe the assessed mater
  assert.equal(overview.rows.find(a=>a.id===article)!.editorial,null);
 });
 
+test('a later material page uses the last matching revision from a shared decision batch', async () => {
+  const group = 'history-' + suffix;
+  await sql`INSERT INTO sources(id,name,kind,enabled) VALUES (${group},'History','web_list',false)`;
+  await sql`INSERT INTO articles(id,source_id,identity_key,url,title,discovered_at,timeline_at,body_status,body_text)
+    SELECT ${group}||n,${group},${group}||n,'https://example.org/'||n,'News '||n,
+      now()-n*interval '1 minute', now(),'ok','Material' FROM generate_series(1,33) n`;
+  const ids = [1,31,32].map(n => group+n);
+  for (const [name, revision] of [['a',1],['b',1],['c',2]] as const) {
+    const request = { articles:ids.map(article_id => ({ binding:{article_id,revision} })) };
+    const response = { decisions:ids.toReversed().map(article_id => ({ article_id,decision:'SKIP',reason_zh:name+article_id })) };
+    await sql`INSERT INTO studio_tasks(id,request,state,response,received_at,created_by)
+      VALUES (${group+name},${sql.json(request)},'received',${sql.json(response)},'2026-01-01T00:00Z',${actor})`;
+  }
+  const page = await studioOverview({source:group,page:'2'});
+  assert.equal(page.total, 33);
+  assert.deepEqual(page.rows.map(row => [row.id, row.editorial?.task_id, row.editorial?.reason_zh]), [
+    [group+31,group+'b','b'+group+31], [group+32,group+'b','b'+group+32], [group+33,undefined,undefined],
+  ]);
+});
+
 test('material suggestions use only the latest analysis of the current revision without starting work',async()=>{
  const id=`studio-analysis-${suffix}`;
  await sql`INSERT INTO articles(id,source_id,identity_key,url,title,discovered_at,timeline_at,body_status,body_text)
@@ -811,10 +915,15 @@ test('BLOCK stops draft insertion, cannot be approved, and corrected reimport ca
 test('manual observations stay unknown when incomplete, reject premature reduction and retreat on major error',async()=>{
  const {task,response}=await input();await receiveStudioTask(task.id,response,actor);
  const [row]=await sql`SELECT id,version FROM studio_drafts WHERE task_id=${task.id}`;
+ const missing=await input();await receiveStudioTask(missing.task.id,missing.response,actor);
+ const [other]=await sql`SELECT id,version FROM studio_drafts WHERE task_id=${missing.task.id}`;
+ await reviewStudioDraft(other.id,{version:other.version,action:'submit'},actor);
  const before=await studioReviewMetrics();assert.equal(before.interventionRate,null);
  await assert.rejects(setStudioReviewPolicy({tier:20,backtest_confirmed:true,note:'not enough observed drafts'},actor),/条件/);
- await recordStudioReview(row.id,{version:row.version,substantive:false,categories:['format'],minutes:3,full_review:true,missed_block:false,major_fact_error:false,note:'只改格式，事实未改'},actor);
+ await recordStudioReview(row.id,{version:row.version,substantive:false,categories:['format'],category:'verify_source',minutes:3,full_review:true,missed_block:false,major_fact_error:false,note:'只改格式，事实未改'},actor);
  const metrics=await studioReviewMetrics();assert.equal(metrics.observedDrafts,before.observedDrafts+1);assert.equal(metrics.interventionRate,null);
+ assert.equal(metrics.minutesByCategory.verify_source,before.minutesByCategory.verify_source+3);
+ assert.equal(metrics.trend[0].category,'verify_source');
  await sql`INSERT INTO audit_log(actor,action,subject,after) VALUES (${actor},'studio.review.policy','studio-review-policy',${sql.json({tier:20,backtest_confirmed:true})})`;
  await recordStudioReview(row.id,{version:row.version,substantive:true,categories:['fact'],minutes:5,full_review:true,missed_block:true,major_fact_error:true,note:'发现重大事实错误'},actor);
  assert.equal((await studioReviewMetrics()).tier,30);
@@ -838,9 +947,13 @@ test('CAMOS connected tasks require per-draft supplied rule IDs and persist decl
 
 test('lower review tiers need a new complete sample in the current stage and major errors roll back',async()=>{
  for(let i=0;i<10;i++){const {task,response}=await input();await receiveStudioTask(task.id,response,actor);}
- for(const d of await sql`SELECT id,version FROM studio_drafts`){await recordStudioReview(d.id,{version:d.version,substantive:false,categories:['format'],minutes:1,full_review:true,missed_block:false,major_fact_error:false,note:'test full review reference'},actor);}
+ const reviewed=await sql`SELECT id,version FROM studio_drafts`;
+ for(const d of reviewed){await recordStudioReview(d.id,{version:d.version,substantive:false,categories:['format'],minutes:1,full_review:true,missed_block:false,major_fact_error:false,note:'test full review reference'},actor);}
+ await addUnreviewedSibling(reviewed[0].id);
  await setStudioReviewPolicy({tier:30,backtest_confirmed:true,note:'reference backtest reviewed'},actor);
  const initialMetrics=await studioReviewMetrics();assert.equal(initialMetrics.eligible20,true,JSON.stringify(initialMetrics));
+ assert.equal(initialMetrics.unadoptedDrafts,1);
+ assert.equal(initialMetrics.totalDrafts,reviewed.length);
  await setStudioReviewPolicy({tier:20,backtest_confirmed:true,note:'adopt stage twenty'},actor);
  assert.equal((await studioReviewMetrics()).eligible10,false,'prior-stage observations cannot qualify the next stage');
  let last:any;for(let i=0;i<20;i++){const {task,response}=await input();await receiveStudioTask(task.id,response,actor);[last]=await sql`SELECT id,version FROM studio_drafts WHERE task_id=${task.id}`;await recordStudioReview(last.id,{version:last.version,substantive:false,categories:[],minutes:1,full_review:true,missed_block:false,major_fact_error:false,note:'new stage full review'},actor);}
@@ -940,6 +1053,29 @@ test('export waits for an in-flight revocation and cannot return the previously 
  const result=await output;assert.ok(result.error);assert.match(result.error.message,/审稿/);
 });
 
+test('public copy review keeps URL offsets and gives an internal brand the same block as a public export', async () => {
+  const {task,response}=await input();
+  await receiveStudioTask(task.id,response,actor);
+  const [row]=await sql`SELECT id FROM studio_drafts WHERE task_id=${task.id}`;
+  const item=(await studioDraft(row.id))!;
+  const body_en='🧭 [Source](https://example.org/测试) Hemao draft. '+response.drafts[0].body_en;
+  await saveStudioDraft(item.id,{...response.drafts[0],version:item.version,body_en},actor);
+  const saved=(await studioDraft(row.id))!;
+  assert.equal(saved.document.body_en,body_en);
+  const hit=saved.gate.findings.find(f=>f.ruleId==='D1'&&f.field==='body_en'&&f.quote==='Hemao');
+  assert.ok(hit);
+  assert.equal(hit.start,body_en.indexOf('Hemao'));
+  assert.equal(body_en.slice(hit.start,hit.end),hit.quote);
+  assert.equal(hit.severity,'BLOCK');
+  await saveStudioDraft(item.id,{...response.drafts[0],version:saved.version,
+    body_en:'Check He**mao**. '+response.drafts[0].body_en},actor);
+  const rendered=(await studioDraft(row.id))!;
+  const mark = rendered.gate.findings.find(f=>f.field==='body_en' && f.ruleId==='D1' && f.severity==='BLOCK');
+  assert.ok(mark);
+  assert.match(mark.quote, /He\*\*mao\*\*/);
+  assert.equal(rendered.document.body_en.slice(mark.start,mark.end),mark.quote);
+});
+
 test('Chinese text is rejected at receive; private English edits persist but approval and export stay blocked',async()=>{
  const {task,response}=await input();response.drafts[0].body_en=`这是仅供内部审稿的中文正文。 ${response.drafts[0].source.url}`;
  await assert.rejects(receiveStudioTask(task.id,response,actor),/公开英文稿 body_en.*字符/);
@@ -1017,7 +1153,7 @@ test('bound source snapshot remains the review target when live material changes
 });
 
 
-test('pitch preparation uses redacted questions and exact source quotes, resumes duplicates, and permits only evidenced conservative drafting',async t=>{
+test('pitch preparation uses redacted questions and exact source quotes, resumes duplicates, and permits only evidenced conservative drafting',async()=>{
  const noResearch:typeof discoverPitchEvidence=async()=>({article_ids:[],report:{state:'unavailable',queries:[],imported:0,failures:[{url:'',reason:'Synthetic fixture has no external network'}]}});
  const dir=await mkdtemp(path.join(tmpdir(),'studio-pitch-'));
  const oldDir=config.credentialsDir, oldEnabled=config.modelCallsEnabled,oldReasoning=process.env.LLM_REASONING_TOKENS;

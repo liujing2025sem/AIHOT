@@ -11,7 +11,7 @@ export type PublishingSettings = {
 };
 const defaults: PublishingSettings = { mode: 'review', enabled: false, daily_limits: { brief: 1, article: 2, guide: 1, update: 0 } };
 const endpoint = '/api/admin/studio/publishing/settings';
-function usePublishingSettings(enabled = true) {
+export function usePublishingSettings(enabled = true) {
   const [value, setValue] = useState<PublishingSettings | null>(null);
   const [error, setError] = useState('');
   useEffect(() => {
@@ -50,12 +50,14 @@ export function PublishingSettingsCard() {
   </Card>;
 }
 
-export function DirectPublish({ draft, materialIds, disabled = false, onQueued }: {
+export function DirectPublish({ draft, materialIds, disabled = false, onQueued, settings }: {
+  settings?: Pick<ReturnType<typeof usePublishingSettings>, 'value' | 'error'>;
   draft?: { id: string; version: number; title: string };
   materialIds?: string[]; disabled?: boolean; onQueued?: () => void;
 }) {
   const delivery = useDelivery();
-  const { value, error } = usePublishingSettings(delivery.wordpressWritesAllowed);
+  const localSettings = usePublishingSettings(delivery.wordpressWritesAllowed && !settings);
+  const { value, error } = settings ?? localSettings;
   const { run, busy } = useAdminAction();
   const [kind, setKind] = useState(draft ? /^\[UPDATE\]/i.test(draft.title) ? 'update' : 'guide' : 'article');
   const [section, setSection] = useState('components-ics');

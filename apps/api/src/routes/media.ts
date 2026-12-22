@@ -1,9 +1,9 @@
 // Signed image proxy. Validate before reading prepared bytes or returning 304; calculate a fresh
 // remaining lifetime on every request so the CDN never inherits an aged HTTP response's max-age.
 import type { FastifyInstance } from "fastify";
-import { createHash } from "node:crypto";
+import { sha256 } from "@aihot/backend/lib/ids";
 import { enqueue, QUEUES } from "@aihot/backend/jobs/queue";
-import { ImageBudgetExceeded, produceImage } from "@aihot/backend/media/images";
+import { ImageBudgetExceeded, produceImage, renditionKey } from "@aihot/backend/media/images";
 import { LONGEST_CACHE_SECONDS, verifyProxyRequest } from "@aihot/backend/media/imgproxy";
 import { etagMatches, looseQuery } from "../http/respond.ts";
 
@@ -31,7 +31,7 @@ export function registerMedia(app: FastifyInstance) {
         try {
           // Readers can arrive before selection, so article preparation alone is insufficient.
           // A null id means a job with this singleton key is already queued.
-          const key = createHash("sha256").update(`${verdict.mode}|${verdict.url}`).digest("hex");
+          const key = renditionKey(verdict.url, verdict.mode);
           await enqueue(QUEUES.prepareMedia, { url: verdict.url, mode: verdict.mode }, { singletonKey: `rendition:${key}` });
           queued = true;
         } catch (error) {
@@ -40,7 +40,7 @@ export function registerMedia(app: FastifyInstance) {
       }
       // A validator describes the actual representation, including a GIF replaced by prepared WebP.
       // It is deliberately checked after signature verification and image preparation.
-      const etag = `"${createHash("sha256").update(type).update("\0").update(body).digest("hex")}"`;
+      const etag = `"${sha256([type, "\0", body])}"`;
       reply
         .header("Content-Type", type)
         .header("Cache-Control", pendingAnimation && !queued ? "no-store" : imageCacheControl(q.exp!, pendingAnimation ? 60 : LONGEST_CACHE_SECONDS))
@@ -53,7 +53,7 @@ export function registerMedia(app: FastifyInstance) {
       if (error instanceof ImageBudgetExceeded) {
         return reply.code(503).header("Retry-After", "60").header("Cache-Control", "no-store").type("text/plain; charset=utf-8").send("Image proxy is busy; try again later");
       }
-      req.log.warn({ err: error, host: new URL(verdict.url).hostname, imageKey: createHash("sha256").update(verdict.url).digest("hex"), mode: verdict.mode }, "img-proxy upstream failed");
+      req.log.warn({ err: error, host: new URL(verdict.url).hostname, imageKey: sha256(verdict.url), mode: verdict.mode }, "img-proxy upstream failed");
       return reply.code(502).header("Cache-Control", imageCacheControl(q.exp!, 60)).type("text/plain; charset=utf-8").send("Upstream image unavailable");
     }
   });

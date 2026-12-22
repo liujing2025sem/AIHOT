@@ -4,7 +4,9 @@ import { sql } from "../db.ts";
 import { collapseWhitespace, truncate } from "../lib/text.ts";
 import { produceImage, rasterImage, SVG_PASSTHROUGH_MAX_BYTES } from "../media/images.ts";
 import type { ContentPart } from "../providers/llm.ts";
-import { MAX_BODY_CHARS } from "./writing.ts";
+
+/** A body longer than this is cut (whole bodies are sent; a few run past the context). */
+export const MAX_BODY_CHARS = 60_000;
 
 export interface AnalyzeInputArticle {
   id: string;

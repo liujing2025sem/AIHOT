@@ -7,7 +7,7 @@ import { questionSchema, type StudioQuestionRow } from '../packages/backend/src/
 import { summarizeDemandSignals } from '../packages/backend/src/studio/studio-demand.ts';
 import { parseDemandCsv,demandCsvTemplate, type DemandRecord } from '../packages/backend/src/studio/studio-demand-csv.ts';
 import { parseSearchSignals, type SearchSignal } from '../packages/backend/src/admin/studio-search-signals.ts';
-import { evaluateNewsEligibility, classifyNewsKind, newsCardExpired } from '../industry/news-eligibility.ts';
+import { evaluateNewsEligibility, classifyNewsKind, newsCardExpired, newsVersions } from '../industry/news-eligibility.ts';
 
 const now='2026-11-03T12:00:00Z';
 const q=(extra:Record<string,unknown>={}):StudioQuestionRow=>({id:'question-1',version:1,created_at:new Date(now),updated_at:new Date(now),document:questionSchema.parse({question:'户外招牌电费怎么估算？',roles:['集成商/安装商/招牌制作商'],scenario:'户外招牌',dimension:'费用',keywords:['电费','power'],...extra})});
@@ -49,7 +49,7 @@ test('real undated LEDVISION titles remain reference without a proven baseline; 
     assert.equal(entry.publishedAt,null);
     const row=material({id:`ledvision-${i}`,source_id:'web-colorlight-ledvision',title:entry.title,url:entry.url,published_at:entry.publishedAt,discovered_at:'2026-11-02T08:30:00Z',body_text:null,body_status:'pending'});
     assert.deepEqual(plan([question],[row]),[],'a feed name and version number alone are not proof of news');
-    const proven={...row,source_initialized_at:'2026-11-01T00:00:00Z'}; // Synthetic observation, not a historical collection claim.
+    const proven={...row,source_baseline_at:'2026-11-01T00:00:00Z'}; // Synthetic observation, not a historical collection claim.
     const card=plan([question],[proven])[0];
     assert.equal(card.trigger,'E');assert.equal(card.action,'new_tutorial');assert.equal(card.needs_material,true);
     assert.equal(card.evidence[0].date,null);assert.equal(card.evidence[0].discovered_at,'2026-11-02T08:30:00.000Z');
@@ -67,7 +67,7 @@ test('R1-0 real first-import version history: 22 records create no cards; one sy
   assert.deepEqual(plan([],versionHistory),[],'first-import history cannot fall back to any material card');
   const original=versionHistory.find(row=>row.title==='LEDVISION V9.7')!;
   // Synthetic counterfactual, not a real release/download: retain the fixture URL and unknown publication date.
-  const next={...original,id:'synthetic-ledvision-v9-8',title:'LEDVISION V9.8',backfill_reason:null,source_initialized_at:'2026-11-01T00:00:00Z',discovered_at:'2026-11-02T00:00:00Z'};
+  const next={...original,id:'synthetic-ledvision-v9-8',title:'LEDVISION V9.8',backfill_reason:null,source_baseline_at:'2026-11-01T00:00:00Z',discovered_at:'2026-11-02T00:00:00Z'};
   const cards=plan([],[...versionHistory,next]);
   assert.equal(cards.length,1);assert.equal(cards[0].trigger,'E');assert.equal(cards[0].article_id,next.id);
   assert.equal(cards[0].evidence[0].date,null);assert.equal(cards[0].evidence[0].url,original.url);assert.equal(cards[0].evidence[0].after,next.title);
@@ -83,7 +83,7 @@ test('R1-0 first-import marker survives a synthetic same-item version change, wh
   assert.equal(changed.backfill_reason,'first-import');
   assert.equal(cards.length,1);assert.equal(cards[0].trigger,'E');assert.equal(cards[0].article_id,original.id);
   assert.equal(cards[0].evidence[0].date,null);
-  const filledNewVersion={...changed,revision:3,imported_title:original.title,previous_title:changed.title,body_status:'ok',body_text:changed.title};
+  const filledNewVersion={...changed,revision:3,baseline_title:original.title,previous_title:changed.title,body_status:'ok',body_text:changed.title};
   assert.equal(plan([],[filledNewVersion])[0].key,cards[0].key,'body edits of a post-import version retain that version card');
 });
 
@@ -378,6 +378,38 @@ test('G3 unknown, invalid and future dates do not become news from discovery tim
   assert.equal(evaluateNewsEligibility({...input,publishedAt:'2026-11-04T00:00:00Z'}).reason,'future_date');
   assert.equal(evaluateNewsEligibility({...input,publishedAt:'2026-11-02',referenceOnly:true}).reason,'reference_only');
   assert.equal(evaluateNewsEligibility({...input,publishedAt:'2026-11-02',alreadyPublished:true}).reason,'already_published');
+});
+
+test('news recommendations and briefs use the same release context and preserve known source dates', () => {
+  const body = 'LEDVISION firmware release V9.8. Download the installer.';
+  const title = 'LEDVISION release notes';
+  const publishedAt = '2026-10-14T00:00:00Z';
+  const current = evaluateNewsEligibility({title,bodyText:body,publishedAt,now});
+  assert.deepEqual([current.kind,current.eligible], ['upstream_update',true]);
+  const [card] = plan([], [material({title,body_text:body,published_at:publishedAt})]);
+  assert.equal(card.trigger,'E');
+  assert.equal(card.news?.kind,current.kind);
+  for (const heading of ['LEDVISION installation guide', 'LEDVISION quarterly earnings']) {
+    const [candidate] = plan([q({keywords:['LEDVISION']})], [material({title:heading,body_text:body})]);
+    assert.notEqual(candidate?.trigger, 'E');
+  }
+  const stale = evaluateNewsEligibility({title,bodyText:body,publishedAt:'2021-01-01',now,versionSource:true,
+    versionEvidence:{baselineTitle:'LEDVISION V9.7',observedAt:now}});
+  assert.deepEqual([stale.reason, stale.dateBasis], ['expired','published']);
+});
+
+test('the software release marker can be in the body without turning dates, sizes or operating systems into editions', () => {
+  const title = 'LEDVISION release notes';
+  const details = 'Updated 2026.10.23. Requires Windows 10.0 and 25.5 MB. Supports 2.5 mm at 59.9 Hz.';
+  assert.deepEqual(newsVersions(title, details), []);
+  assert.deepEqual(newsVersions(title, 'Version 9.8.1. ' + details), ['9.8.1']);
+  assert.deepEqual(newsVersions(title, 'LEDVISION V9.8, compatible with Windows v10.0.'), ['9.8']);
+  assert.deepEqual(newsVersions('HDPlayer.7.11.18.0', 'HDPlayer V7.0'), ['7.11.18.0']);
+  const input = { title, versionSource:true, publishedAt:null, now, discoveredAt:'2026-11-02T00:00:00Z',
+    sourceBaselineAt:'2026-11-01T00:00:00Z' };
+  assert.equal(evaluateNewsEligibility({ ...input, bodyText:details }).reason, 'missing_date');
+  const latest = evaluateNewsEligibility({ ...input, bodyText:'LEDVISION V9.8. ' + details });
+  assert.deepEqual([latest.kind,latest.windowDays,latest.dateBasis], ['upstream_update',30,'observed_version']);
 });
 
 test('G3 new undated software needs a real prior baseline and retains the observation window',()=>{

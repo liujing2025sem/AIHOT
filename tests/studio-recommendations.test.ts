@@ -6,6 +6,8 @@ import { config } from '@aihot/backend/config';
 import { saveStudioQuestion } from '@aihot/backend/admin/studio-questions';
 import { setRecommendationCapacity,refreshRecommendations,recommendationOverview,decideRecommendation,bindRecommendationEvidence,createManualRecommendation } from '@aihot/backend/admin/studio-recommendations';
 import { createStudioTask,bindStudioTaskMaterials,exportStudioTask,generateStudioTask,receiveStudioTask } from '@aihot/backend/studio/studio';
+import { inspectBriefSelection } from '@aihot/backend/studio/studio-brief';
+import { editorialMaterials } from '@aihot/backend/studio/studio-materials';
 import { importDemandCsv } from '@aihot/backend/studio/studio-demand';
 import { demandCsvFields } from '@aihot/backend/studio/studio-demand-csv';
 import { importSearchSignals } from '@aihot/backend/admin/studio-search-signals';
@@ -24,6 +26,188 @@ async function material(id:string,body='The manufacturer describes LED power con
   await sql`INSERT INTO articles(id,source_id,identity_key,url,title,discovered_at,timeline_at,published_at,body_status,body_text) VALUES(${id},${sourceId},${id},${`https://example.com/${id}`},'LED power supply update',now(),now(),${publishedAt},'ok',${body})`;
   return id;
 }
+
+test('fixed software titles use the first proven body version and never refresh an edition on a minor edit', async () => {
+  await setRecommendationCapacity({ weekly_limit: 10, lookback_days: 30 }, actor);
+  const id = await material('release-history', 'LEDVISION V9.8. Corrected download instructions.');
+  const observed = new Date(Date.now() - 20 * 86400000);
+  const title = 'LEDVISION release notes', software = 'web-colorlight-ledvision';
+  await sql`INSERT INTO sources(id,name,kind,enabled) VALUES(${software},'Software feed','web_list',false)`;
+  await sql`UPDATE articles SET source_id=${software},title=${title},revision=4,backfill_reason='first-import',
+    published_at=NULL,discovered_at=now()-interval '70 days',updated_at=now()-interval '1 hour' WHERE id=${id}`;
+  await sql`INSERT INTO article_revisions(article_id,revision,title,body_text,created_at) VALUES
+    (${id},1,${title},NULL,now()-interval '70 days'),
+    (${id},2,${title},'LEDVISION V9.7.',now()-interval '65 days'),
+    (${id},3,${title},'LEDVISION V9.8.',${observed})`;
+  assert.equal((await inspectBriefSelection([id])).materials[0].code, 'eligible');
+  assert.equal((await refreshRecommendations(actor)).created, 1);
+  const [card] = (await recommendationOverview()).rows;
+  assert.equal(card.document.news?.observed_version_at, observed.toISOString());
+  assert.equal(card.document.evidence[0].date, null);
+  await sql`UPDATE studio_recommendations
+    SET document=jsonb_set(document, '{news,observed_version_at}', 'null'::jsonb) WHERE article_id=${id}`;
+  await sql`UPDATE articles SET revision=5,updated_at=now() WHERE id=${id}`;
+  await refreshRecommendations(actor);
+  assert.equal((await recommendationOverview()).rows[0].document.news?.observed_version_at, observed.toISOString());
+  await sql`UPDATE articles SET body_text='LEDVISION V9.8. Upgrade from V9.7.' WHERE id=${id}`;
+  assert.equal(new Date((await editorialMaterials({ids:[id]}))[0].version_observed_at!).toISOString(), observed.toISOString());
+  await sql`UPDATE article_revisions SET created_at=now()-interval '40 days' WHERE article_id=${id} AND revision=3`;
+  assert.equal((await inspectBriefSelection([id])).materials[0].code, 'expired');
+  await sql`INSERT INTO article_revisions(article_id,revision,title,body_text,created_at)
+    VALUES (${id},4,${title},'LEDVISION V9.9.',now()-interval '36 days')`;
+  await sql`UPDATE articles SET body_text='LEDVISION V9.9. Upgrade from V9.8.' WHERE id=${id}`;
+  assert.equal((await inspectBriefSelection([id])).materials[0].code, 'expired', 'old editions cannot become news when listed together');
+  await sql`UPDATE articles SET body_text='LEDVISION V10.0. Upgrade from V9.9.' WHERE id=${id}`;
+  assert.equal((await inspectBriefSelection([id])).materials[0].code, 'eligible', 'a genuinely new edition uses the current observation');
+  await sql`UPDATE articles SET body_text='LEDVISION V9.7. Updated 2026.10.20. Download size 18.5 MB.' WHERE id=${id}`;
+  assert.equal((await inspectBriefSelection([id])).materials[0].code, 'first_import_baseline');
+});
+
+test('coverage follows actually released sources and live reporting memberships without promoting a mention', async () => {
+  const ids = ['lead', 'sibling', 'supporting', 'unpublished', 'other', 'legacy'];
+  for (const id of ids) await material(id);
+  const [reported, previous, wrong] = await sql`INSERT INTO facts(public_id,title)
+    VALUES (${'reported-' + suffix},'Release'),(${'previous-' + suffix},'Previous'),(${'wrong-' + suffix},'Old story')
+    RETURNING id`;
+  const [nextStory] = await sql`INSERT INTO stories(public_id,title) VALUES(gen_random_uuid(),'Merged story') RETURNING id`;
+  const [oldStory] = await sql`INSERT INTO stories(public_id,title,merged_into)
+    VALUES(gen_random_uuid(),'Former story',${nextStory.id}) RETURNING id`;
+  await sql`UPDATE facts SET story_id=${oldStory.id} WHERE id=${wrong.id}`;
+  await sql`INSERT INTO fact_articles(fact_id,article_id,role) VALUES
+    (${reported.id},'lead','primary'),(${reported.id},'sibling','report'),
+    (${wrong.id},'sibling','primary'),(${previous.id},'other','report'),
+    (${reported.id},'other','primary'),(${reported.id},'unpublished','mention')`;
+  const articles = ids.map(article_id => ({ binding:{ article_id, revision:1 }, title:article_id, body_text:'Source' }));
+  const request = { articles };
+  const response = { producer:{agent_id:'studio-one-click'}, decisions:[
+    {article_id:'lead',decision:'KEEP'}, {article_id:'supporting',decision:'KEEP'}, {article_id:'unpublished',decision:'SKIP'},
+  ] };
+  await sql`INSERT INTO studio_tasks(id,request,state,response,created_by) VALUES
+    ('lead',${sql.json(request)},'received',${sql.json(response)},${actor}),
+    ('legacy',${sql.json(request)},'received',${sql.json({ ...response, producer:{agent_id:'ordinary'} })},${actor})`;
+  for (const id of ['lead','legacy']) {
+    await sql`INSERT INTO studio_drafts(id,task_id,article_id,document,updated_by) VALUES(${id},${id},${id},'{}',${actor})`;
+    const after = { draft_id:id, visibility:'public', status:'published', url:'https://www.chipshow.com/' + id,
+      ...(id === 'lead' && { wp_status:'publish' }) };
+    await sql`INSERT INTO audit_log(actor,action,subject,after)
+      VALUES(${actor},'studio.publishing.receipt',${'studio-publication:'+id},${sql.json(after)})`;
+  }
+  const rows = await editorialMaterials({ ids });
+  assert.equal(rows[1].event_id, 'fact-' + reported.id, 'ignore the old merged story');
+  assert.equal(rows[4].event_id, rows[0].event_id, 'a primary takes priority over a report');
+  assert.deepEqual(rows.map(r => r.already_published), [true,true,true,false,true,true]);
+  await sql`UPDATE fact_articles SET role='mention' WHERE article_id='sibling'`;
+  await sql`INSERT INTO analyses(article_id,input_revision,origin,relevance,category,tags,title_zh,summary_zh,score,selected,output)
+    VALUES ('other',1,'rule','pass','components-ics','{}','合集','多主题',75,true,'{"scope":"composite"}')`;
+  const corrected = await editorialMaterials({ ids:['sibling','other'] });
+  assert.deepEqual(corrected.map(r => r.already_published), [false,false]);
+  assert.ok(corrected.every(r => r.event_id === null));
+});
+
+test('historical coverage credits cited articles, retains old story links and excludes unused candidates', async () => {
+  const ids = ['primary', 'quoted', 'linked', 'unrelated', 'link', 'same', 'frag-a', 'frag-b', 'frag-main', 'encoded', 'query'];
+  for (const id of ids) await material(id);
+  const [fact] = await sql`INSERT INTO facts(public_id,title) VALUES(${'attached-' + suffix},'Current event') RETURNING id`;
+  await sql`INSERT INTO fact_articles(fact_id,article_id,role)
+    VALUES (${fact.id},'primary','primary'),(${fact.id},'same','report')`;
+  const articles = ids.map(article_id => ({
+    binding: { article_id, url: article_id==='encoded' ? 'https://example.com/spec(v2)/资料/' : 'https://example.com/' + article_id }, title: 'Shared title',
+    body_text: article_id === 'quoted' ? 'The quoted detail' : 'Shared phrase',
+  }));
+  for (const id of ['primary', 'frag-main']) {
+    const fragments = id === 'frag-main';
+    const request = { articles, ...(fragments
+      ? { pitch: { fragments_plan: { facts: [{ id: 'a', article_id: 'frag-a' }, { id: 'b', article_id: 'frag-b' }],
+          fragments: [{ used_facts: ['b'] }] } } }
+      : { brief: { events: [{ article_id: id, event_id: 'story-old' }] } }) };
+    const document = { source: { article_id: id }, body_en: fragments ? 'Update' : '[Link](https://example.com/linked) [Notes](https://example.com/spec(v2)/%e8%b5%84%e6%96%99) https://example.com/query?model=2',
+      evidence: [{ quote: fragments ? 'Shared phrase' : 'The quoted detail' }] };
+    const response = { producer: { agent_id: fragments ? 'studio-fragment-worker' : 'studio-one-click' },
+      decisions: ids.map(article_id => ({ article_id, decision:'KEEP' })) };
+    await sql`INSERT INTO studio_tasks(id,request,state,response,created_by)
+      VALUES (${id},${sql.json(request)},'received',${sql.json(response)},${actor})`;
+    await sql`INSERT INTO studio_drafts(id,task_id,article_id,document,updated_by)
+      VALUES(${id},${id},${id},${sql.json(document)},${actor})`;
+    const after = { draft_id:id, status:'published', visibility:'public', wp_status:'publish' };
+    await sql`INSERT INTO audit_log(actor,action,subject,after)
+      VALUES(${actor},'studio.publishing.receipt',${'studio-publication:' + id},${sql.json(after)})`;
+  }
+  const result = await editorialMaterials({ ids });
+  assert.deepEqual(result.filter(r => r.already_published).map(r => r.id),
+    ['primary', 'quoted', 'linked', 'same', 'frag-b', 'frag-main', 'encoded']);
+  const snapshot = { version:1, content:'<p><a href="https://example.com/linked">Source</a></p>' };
+  await sql`UPDATE audit_log SET after=after||${sql.json(snapshot)}
+    WHERE subject='studio-publication:primary' AND action='studio.publishing.receipt'`;
+  await sql`UPDATE studio_drafts SET version=2,document=document||${sql.json({
+    body_en:'https://example.com/unrelated', evidence:[{quote:'Shared phrase'}],
+  })} WHERE id='primary'`;
+  const covered = async () => (await editorialMaterials({ids:['linked','unrelated','same']})).map(x=>x.already_published);
+  assert.deepEqual(await covered(), [true,false,true], 'use original publication, never a later unsent edit');
+  await sql`UPDATE studio_drafts SET document=jsonb_set(document,'{evidence}','null') WHERE id='primary'`;
+  assert.deepEqual(await covered(), [true,false,true], 'old null evidence cannot break selection');
+  await sql`UPDATE studio_tasks SET response=response||${sql.json({ drafts:[{
+    source:{article_id:'primary'},body_en:'First handoff', evidence:[{quote:'The quoted detail'}],
+  }] })} WHERE id='primary'`;
+  await sql`UPDATE studio_drafts SET version=3 WHERE id='primary'`;
+  await sql`UPDATE audit_log SET after=after||'{"version":2}'::jsonb
+    WHERE subject='studio-publication:primary' AND action='studio.publishing.receipt'`;
+  assert.equal((await editorialMaterials({ids:['quoted']}))[0].already_published,false,
+    'first handoff quotes cannot stand in for a later published snapshot');
+  await sql`UPDATE studio_tasks SET request=jsonb_set(request,'{pitch,fragments_plan,facts,0,article_id}', 'null')
+    WHERE id='frag-main'`;
+  assert.deepEqual((await editorialMaterials({ids:['frag-main','frag-b']})).map(x=>x.already_published),[true,true]);
+  await sql`UPDATE studio_tasks SET request=jsonb_set(request, '{articles,1,binding,url}', '"corrupt"')
+    WHERE id='frag-main'`;
+  assert.deepEqual((await editorialMaterials({ids:['frag-main','linked','unrelated']})).map(x=>x.already_published),
+    [true,true,false], 'damaged evidence must not break unrelated choices or drop the primary source');
+  await sql`INSERT INTO audit_log(actor,action,subject,after) VALUES
+    (${actor},'studio.publishing.receipt','studio-publication:primary',${sql.json({
+      draft_id:'primary',source_ids:['primary','query'],status:'published',visibility:'public',wp_status:'publish',version:2
+    })})`;
+  assert.deepEqual((await editorialMaterials({ids:['linked','query','unrelated']})).map(x=>x.already_published),
+    [true,true,false], 'old and new public versions contribute their own credits');
+});
+
+test('recommendations and brief inspection agree on public coverage, body versions and non-mention facts', async () => {
+  await setRecommendationCapacity({ weekly_limit: 10, lookback_days: 30 }, actor);
+  const version = await material('software-version', 'LEDVISION release version V9.8');
+  const news = await material('ordinary-firmware');
+  const privateDraft = await material('test-only');
+  const linked = await material('same-event');
+  const original = await material('reported-event');
+  const versionSource = 'web-colorlight-ledvision';
+  await sql`INSERT INTO sources(id,name,kind,enabled) VALUES(${versionSource},'Test software','web_list',false)`;
+  await sql`UPDATE articles SET source_id=${versionSource},title='LEDVISION release notes',revision=2 WHERE id=${version}`;
+  await sql`UPDATE articles SET title='LED power firmware V2.0',revision=2 WHERE id=${news}`;
+  const [fact, mention] = await sql`INSERT INTO facts(public_id,title)
+    VALUES(${'event-' + suffix},'Shared coverage'),(${'mention-' + suffix},'Incidental') RETURNING id`;
+  await sql`INSERT INTO fact_articles(fact_id,article_id,role)
+    VALUES(${fact.id},${linked},'report'),(${mention.id},${linked},'mention')`;
+  for (const id of [version, news, privateDraft, original]) {
+    const article = { binding: { article_id:id, revision:1 }, title: id === version ? 'LEDVISION release notes' : 'LED power firmware V1.0',
+      body_text: id === version ? 'LEDVISION release version V9.7' : 'Previous edition' };
+    const request = { articles:[article], ...(id === original && { brief:{ events:[{ article_id:id, event_id:'fact-' + fact.id }] } }) };
+    await sql`INSERT INTO studio_tasks(id,request,state,created_by) VALUES(${id},${sql.json(request)},'received',${actor})`;
+    await sql`INSERT INTO studio_drafts(id,task_id,article_id,document,updated_by)
+      VALUES(${id},${id},${id},${sql.json({source:article.binding})},${actor})`;
+    const after = {draft_id:id,version:1,status:'published',visibility:id === privateDraft ? 'private_test' : 'public',wp_status:'publish'};
+    await sql`INSERT INTO audit_log(actor,action,subject,after)
+      VALUES(${actor},'studio.publishing.receipt',${'studio-publication:' + id},${sql.json(after)})`;
+  }
+  const rows = await editorialMaterials({ ids:[version, news, privateDraft, linked, original] });
+  const used = new Map(rows.map(row => [row.id, row.already_published]));
+  assert.equal(used.get(version), false);
+  assert.equal(used.get(news), true);
+  assert.equal(used.get(privateDraft), false);
+  await refreshRecommendations(actor);
+  const suggested = (await recommendationOverview()).rows.filter(r => !r.expired).map(r => r.article_id).sort();
+  assert.deepEqual(suggested, [version, privateDraft].sort());
+  assert.equal(used.get(linked), true);
+  assert.equal(used.get(original), true);
+  await sql`UPDATE articles SET body_text='LEDVISION release version V9.7, editorial correction' WHERE id=${version}`;
+  assert.equal((await editorialMaterials({ ids:[version] }))[0].already_published, true);
+  assert.equal((await recommendationOverview()).rows.find(r => r.article_id === version)?.expired, true);
+});
 
 test('pitch evidence finds historical body-only matches and ranks distinct hits, first-party status, then date', async () => {
   const body = 'Background sentence. For 户外LED显示, use the P2.5 cabinet and check power. Power is listed twice.';

@@ -257,7 +257,8 @@ test("image validators save unchanged bytes only after signature verification", 
   try {
     const first = await app.inject({ url: `/api/img-proxy?${params}` });
     const etag = String(first.headers.etag);
-    assert.match(etag, /^"[a-f0-9]+"$/, "image validators describe the actual representation with a strong tag");
+    const expected = createHash("sha256").update(String(first.headers["content-type"])).update("\0").update(first.rawPayload).digest("hex");
+    assert.equal(etag, `"${expected}"`, "the cached representation keeps its strong validator");
     assert.equal(first.headers["x-img-proxy-sig"], "valid");
     const before = imageHits;
     for (const validator of [etag, `"different", W/${etag}`, "*"]) {

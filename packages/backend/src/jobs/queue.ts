@@ -7,7 +7,7 @@ import { config } from "../config.ts";
 import { sql, type Db } from "../db.ts";
 import { shutdownSignal } from "../lib/shutdown.ts";
 import { logError } from "../lib/log-error.ts";
-import { serverModules, type ModuleQueue } from "../modules.ts";
+import { serverModules, type ModuleQueue, type QueueOptions } from "../modules.ts";
 export { shutdownSignal } from "../lib/shutdown.ts";
 
 let boss: PgBoss | null = null;
@@ -49,7 +49,7 @@ export const QUEUES = {
   prepareMedia: "media.prepare",
 } as const satisfies Record<string, QueueName>;
 
-export type QueueOptions = NonNullable<Parameters<PgBoss["createQueue"]>[1]>;
+export type { QueueOptions } from "../modules.ts";
 
 /** Queue definitions in one place; created on first use by any process. */
 const QUEUE_OPTIONS: Record<QueueName, QueueOptions> = {

@@ -4,14 +4,14 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "../../../lib/cn";
 
 export const buttonVariants = cva(
-  "inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-control text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-bg disabled:cursor-not-allowed disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
+  "inline-flex shrink-0 touch-manipulation items-center justify-center gap-2 whitespace-nowrap rounded-control text-sm font-medium transition-[color,background-color,border-color,opacity,transform] duration-[var(--dur-micro)] ease-[var(--ease-press)] active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-bg disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100 motion-reduce:active:scale-100 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
   {
     variants: {
       variant: {
         default: "bg-accent text-accent-contrast hover:bg-accent-ink",
         secondary: "border border-line-strong bg-surface text-ink hover:bg-bg-sunk",
         outline: "border border-line-strong bg-transparent text-ink hover:bg-bg-sunk",
-        destructive: "bg-hot text-white hover:opacity-90",
+        destructive: "bg-hot text-hot-contrast hover:opacity-90",
         ghost: "text-ink-2 hover:bg-bg-sunk hover:text-ink",
       },
       size: {

@@ -20,8 +20,15 @@ const fixtureMaterials = [
 ].map(item => ({ url: 'https://maker.example.test/' + item.id, source_name: 'Synthetic manufacturer', published_at: '2026-11-08T08:00:00Z', publication_time: '2026-11-08', discovered_at: '2026-11-08T08:00:00Z', body_status: item.id === 'source-missing' ? 'missing' : 'ok', body_length: item.id === 'source-missing' ? 0 : 500, last_extraction: null, ...item }));
 const api = fakeApi((url, _res, req) => {
   if (req.method !== 'GET' && url.pathname !== '/api/site/track') writes.push(url.pathname);
+  if (url.pathname === '/api/site/timeline') return { filters: { channel: 'all', category: null, tag: null }, cards: [], nextCursor: null, hot: null, dayCounts: {} };
   if (url.pathname === '/api/admin/me') return { name: 'Synthetic editor', csrf: 'fixture', dev: false };
   if (url.pathname === '/api/admin/nav-counts') return {};
+  if (url.pathname === '/api/admin/studio/briefs/inspection') {
+    const ids = url.searchParams.getAll('article_ids'), valid = ids.filter(id => fixtureMaterials.find(a => a.id === id)?.body_status === 'ok').length;
+    return { article_ids: ids, counts: { selected: ids.length, independent_events: ids.length, eligible_independent_events: valid, additional_events_needed: Math.max(0, 5 - valid) }, can_compose: valid === ids.length && ids.length >= 5, duplicates: [],
+      materials: ids.map(id => { const material = fixtureMaterials.find(a => a.id === id)!; return { article_id: id, title: material.title, source_name: material.source_name, code: material.body_status === 'ok' ? 'eligible' : 'missing_body', duplicate_of: null, window_days: 14, date_basis: 'published',
+        issues: material.body_status === 'ok' ? [] : [{ code: 'missing_body', message_zh: '尚无完整正文。', action_zh: '请先补齐正文或移除。' }] }; }) };
+  }
   if (url.pathname === '/api/admin/studio/review-metrics') return {};
   if (url.pathname === '/api/admin/studio/pitches') return { rows: [{ id: 'pitch-fixture', title: '买家如何核对箱体尺寸？', version: 2, status: 'ready', task_id: null }] };
   if (url.pathname === '/api/admin/studio') return {
@@ -39,11 +46,40 @@ test('original workbench home resumes API drafts and exposes original tools with
   for (const text of ['尺寸指南测试稿', '买家如何核对箱体尺寸？', '新闻材料', '选题与旧页升级', '处理进度', '改写社媒稿', '内容诊断', '模型连接']) assert.ok(html.includes(text), text);
   assert.match(html, /href="\/admin\/studio\/drafts\/draft-fixture"/);
   assert.match(html, /href="\/admin\/studio\/pitch\?id=pitch-fixture"/);
+  assert.match(html, /href="\/admin\/studio\/seo-geo"[^>]*>SEO 与 GEO 增长作战台<\/a>/);
+  const links = html.match(/<a\b[^>]*>[\s\S]*?<\/a>/g) ?? [];
+  const boardTool = links.find(link => link.includes('<strong>SEO 与 GEO 增长作战台</strong>'));
+  assert.match(boardTool ?? '', /href="\/admin\/studio\/seo-geo"/);
   assert.deepEqual(writes, []);
+});
+
+test('site sidebar and both Studio rails link to the SEO and GEO board in SSR', async () => {
+  const response = await fetch(web.origin + '/');
+  assert.equal(response.status, 200);
+  const navs = (await response.text()).match(/<nav\b[^>]*>[\s\S]*?<\/nav>/g) ?? [];
+  for (const label of ['主导航', '采编与管理', '采编设置']) {
+    const nav = navs.find(markup => markup.includes(`aria-label="${label}"`));
+    assert.ok(nav, label);
+    assert.match(nav, /href="\/admin\/studio\/seo-geo"/, label);
+  }
 });
 
 before(async () => { web = await startWebServer(api); });
 after(() => web.stop());
+
+test('server-rendered navigation shows the current page on desktop and stays folded on mobile', async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ javaScriptEnabled: false, viewport: { width: 1280, height: 800 } });
+  await page.goto(web.origin + '/admin/studio');
+  const sidebar = page.getByRole('complementary', { name: '工作台导航', includeHidden: true });
+  const current = sidebar.getByRole('link', { name: '新闻材料', exact: true });
+  await expect(current).toBeVisible();
+  await expect(current).toHaveAttribute('aria-current', 'page');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(sidebar).toBeHidden();
+  await expect(page.getByRole('button', { name: '打开工作台导航' })).toBeVisible();
+});
 
 test('home resumes an English-only draft, a saved pitch and waiting database tasks', async t => {
   const original = homeDrafts;
@@ -55,7 +91,7 @@ test('home resumes an English-only draft, a saved pitch and waiting database tas
   homeTasks = [{ id: 'task-existing', state: 'waiting' }];
   html = await (await fetch(web.origin + '/admin/workbench')).text();
   assert.match(html, /<h2[^>]*id="resume-title"[^>]*>买家如何核对箱体尺寸？<\/h2>/);
-  assert.match(html, /href="\/admin\/studio\/pitch\?id=pitch-fixture"[^>]*>继续选题</);
+  assert.match(html, /href="\/admin\/studio\/pitch\?id=pitch-fixture"[^>]*>继续买家问题</);
   assert.match(html, /项未完成任务/);
   assert.deepEqual(writes, []);
 });
@@ -65,7 +101,7 @@ test('editor desk SSR contains real material selection and existing-draft entry 
   assert.equal(response.status, 200);
   assert.match(response.headers.get('Cache-Control') ?? '', /\bno-store\b/);
   const html = await response.text();
-  for (const text of ['选题', '写下买家问题', '稿件', '继续审稿', 'LED cabinet reference']) assert.ok(html.includes(text), text);
+  for (const text of ['新闻材料', '写下买家问题', '稿件', '继续审稿', 'LED cabinet reference']) assert.ok(html.includes(text), text);
   assert.match(html, /href="\/admin\/studio\/drafts\/draft-fixture"/);
   assert.match(html, /role="checkbox"[^>]*aria-label="选择 LED cabinet reference"|aria-label="选择 LED cabinet reference"[^>]*role="checkbox"/);
   assert.equal((html.match(/aria-current="page"/g) ?? []).length, 1);
@@ -121,28 +157,39 @@ for (const width of [1440, 390, 320]) test(`candidate choices expose stored cont
     for (const item of fixtureMaterials.slice(1, 4)) await page.getByRole('checkbox', { name: '选择 ' + item.title, exact: true }).check();
     await expect(page.getByRole('button', { name: '一键评估并成稿', exact: true })).toBeDisabled();
     await expect(page.getByRole('region', { name: '已选素材操作' })).toContainText('再选 1 条');
+    await page.getByRole('button', { name: '选稿设置', exact: true }).click();
+    await page.getByLabel('目标页面（选填）', { exact: true }).fill('https://www.chipshow.com/led-guide/');
+    await page.getByLabel('内容类型', { exact: true }).fill('采购指南');
+    await page.keyboard.press('Escape');
     await page.getByRole('checkbox', { name: '选择 ' + fixtureMaterials[4].title, exact: true }).check();
     await expect(page.getByRole('button', { name: '合成一期短讯', exact: true })).toBeDisabled();
-    await expect(page.getByRole('region', { name: '已选素材操作' })).toContainText('去重后满 5 个独立事件');
+    await expect(page.getByRole('region', { name: '已选素材操作' })).toContainText('初步识别 5 个事件，其中 5 个可用于短讯');
     await screenshot('selected');
 
     const options = page.getByRole('button', { name: '选稿设置', exact: true });
     await options.click();
     const dialog = page.getByRole('dialog');
     await expect(dialog.getByRole('heading', { name: '所选材料与写作设置', exact: true })).toBeVisible();
-    await expect(dialog).toContainText('这里设置本次选材与写作要求，成稿后继续审稿。');
+    await expect(dialog).toContainText('本次合成一期短讯');
+    await expect(dialog.getByLabel('目标页面（选填）', { exact: true })).toHaveCount(0);
+    await expect(dialog.getByLabel('内容类型', { exact: true })).toHaveCount(0);
+    await expect(dialog.getByRole('button', { name: '另存为 Agent 文件任务', exact: true })).toBeEnabled();
     await expect(dialog.getByText(/直接上线|一键成文并上线/)).toHaveCount(0);
     await screenshot('manual-options');
+    await dialog.getByRole('button', { name: '移除 ' + fixtureMaterials[4].title, exact: true }).click();
+    await expect(dialog.getByLabel('目标页面（选填）', { exact: true })).toHaveValue('https://www.chipshow.com/led-guide/');
+    await expect(dialog.getByLabel('内容类型', { exact: true })).toHaveValue('采购指南');
     await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);
     await expect(options).toBeFocused();
     await expect(first).toBeChecked();
+    await page.getByRole('checkbox', { name: '选择 ' + fixtureMaterials[4].title, exact: true }).check();
     await page.getByRole('checkbox', { name: '选择 ' + fixtureMaterials[5].title, exact: true }).check();
     await expect(page.getByRole('region', { name: '已选素材操作' })).toContainText('还缺 1 条完整正文');
     await expect(page.getByRole('button', { name: '补齐所选正文 / 日期', exact: true })).toBeEnabled();
     await screenshot('needs-body');
     if (width === 320) {
-      // The final source action must clear the fixed selection bar at the end of the page.
+      // The final source action must clear the selection bar at the end of the page.
       const lastSource = material('source-missing').getByRole('link', { name: '查看原文', exact: true });
       await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
       await expect.poll(async () => {

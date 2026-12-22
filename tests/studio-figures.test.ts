@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import sharp from 'sharp';
 import { buildFigure, validFigureAlt } from '../packages/backend/src/studio/studio-figures.ts';
-import type { FigureSpec } from '../packages/backend/src/studio/studio-figures.ts';
-import { inspectFigure, openFigureBrowser } from '../packages/backend/src/studio/studio-figures-render.ts';
+import type { FigureSpec } from '@aihot/contracts/studio-pitch';
+import { inspectFigure } from '../packages/backend/src/studio/studio-figures-render.ts';
 import { prepareStudioFigures, previewStudioDraftMedia } from '../packages/backend/src/studio/studio-draft-media.ts';
 import { wpFigures } from '../packages/backend/src/studio/studio-publishing-wordpress.ts';
 import { unlink } from 'node:fs/promises';
@@ -60,7 +60,7 @@ test('density is calculated from the exact pitch inputs and the chart rejects th
   assert.match(result.svg, /data-decoration="scale">0<\/text>/);
   assert.match(result.caption_en, /Calculated by Chipshow/);
   const png = await sharp(result.png).metadata();
-  assert.deepEqual([png.format, png.width, png.height], ['png', 1200, 675]);
+  assert.deepEqual([png.format, png.width, png.height], ['png', 1600, 900]);
   assert.ok(result.png.length <= 300_000);
 
   const wrong = await buildFigure({ ...chart, params: {
@@ -104,20 +104,16 @@ test('bars bind evidence to the item, value and unit; labels reflow and ALT is r
   assert.equal(validFigureAlt('LED LED LED horizontal bars comparing display power across several models'), false);
 });
 
-test('real Chromium rejects overlapping and clipped text, including a failed layout repair', async () => {
-  const browser = await openFigureBrowser();
-  try {
-    const page = await browser.newPage({ viewport: { width: 1200, height: 675 } });
-    const result = await inspectFigure(page, '<svg width="1200" height="675" xmlns="http://www.w3.org/2000/svg">'
-      + '<rect width="1200" height="675" fill="#fbfaf7"/>'
-      + '<text x="10" y="50" font-size="24">Overlapping label</text><text x="11" y="51" font-size="24">Second label</text>'
-      + '<text x="1199" y="100" font-size="24">Outside label</text><text x="20" y="170" font-size="10">Small</text>'
-      + '<text x="20" y="210" font-size="20" fill="#2ce2e8">Low contrast</text></svg>', []);
-    assert.equal(result.render, 0);
-    for (const expected of [/available area/, /Text overlaps/, /smaller than 14 px/, /below 4.5:1/]) {
-      assert.match(result.notes.join('\n'), expected);
-    }
-  } finally { await browser.close(); }
+test('local rendering rejects overlapping and clipped text, including a failed layout repair', async () => {
+  const inspection = await inspectFigure( '<svg width="1200" height="675" xmlns="http://www.w3.org/2000/svg">'
+    + '<rect width="1200" height="675" fill="#fbfaf7"/>'
+    + '<text x="10" y="50" font-size="24">Overlapping label</text><text x="11" y="51" font-size="24">Second label</text>'
+    + '<text x="1199" y="100" font-size="24">Outside label</text><text x="20" y="170" font-size="10">Small</text>'
+    + '<text x="20" y="210" font-size="20" fill="#2ce2e8">Low contrast</text></svg>', []);
+  assert.equal(inspection.render, 0);
+  for (const expected of [/available area/, /Text overlaps/, /smaller than 14 px/, /below 4.5:1/]) {
+    assert.match(inspection.notes.join('\n'), expected);
+  }
 
   const colliding = ['MMMMMMMMM longer cabinet suffix MMMM', 'MMMMMMMMM different cabinet suffix MMMM'];
   const result = await buildFigure(spec('bar-compare', { unit: 'W', items: colliding.map((label, i) => ({ label, value: i + 10 })) }),

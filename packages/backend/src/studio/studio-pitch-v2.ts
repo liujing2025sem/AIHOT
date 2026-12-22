@@ -1,18 +1,18 @@
+import { publicationAttribution } from './studio-receipts.ts';
 import {readFileSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';
 import {z} from 'zod';
 import {sql} from '../db.ts';
 import {audit,Conflict} from '../audit.ts';
-import {enqueue,QUEUES} from '../jobs/queue.ts';
+import { enqueue, ensureQueue, QUEUES } from '../jobs/queue.ts';
 import {sha256} from '../lib/ids.ts';
 import {normalizeUrl} from '../lib/url.ts';
 import {chatJson,type ChatJsonOptions} from '../providers/llm.ts';
 import {failureKind,failedReceiptId,ReceiptUnknownError} from '../providers/receipts.ts';
 import {searchPitchMaterials} from './studio-pitch-evidence.ts';
-import {importLink,type Prep} from './studio-pitch.ts';
 import {studioMaterial,studioGenerationStatus,studioTask,receiveStudioTask} from './studio.ts';
 import {companyFactRules} from './studio-company-facts.ts';
-import {discoverPitchEvidence} from './studio-pitch-research.ts';
+import { discoverPitchEvidence, importLink, type Prep } from './studio-pitch-research.ts';
 import {buyerQuestionsSchema,editPlanSchema,pageUpdatePlanSchema,fragmentPlanSchema,fragmentSchema,operatorFactInputSchema,type OperatorFact,type Pitch} from '@aihot/contracts/studio-pitch';
 import {packetSchema} from './studio-handoff.ts';
 import {writingPolicyBundle} from './writing-policy-bundle.ts';
@@ -143,7 +143,7 @@ export async function preparePitchV2(id:string,version:number,actor:string,mode:
       htmls.find(h=>h.id===m.id&&h.revision===m.revision)?.body_html})));
     const missing=questions.filter(q=>prep.research_question_id?q.id===prep.research_question_id:!(evidence.by_question[q.id]?.length));
     if(!reuseInputs&&missing.length){
-      const acquired=await research(missing,url=>importLink(url,actor,true,true));prep.research=acquired.report;
+      const acquired=await research(missing,url=>importLink(url, actor, 'discovery'));prep.research=acquired.report;
       for(const mid of acquired.article_ids){
         if(materials.some(m=>m.id===mid))continue;
         const m=await studioMaterial(mid) as NonNullable<Prep['materials']>[number];
@@ -295,7 +295,7 @@ export async function choosePitchScope(id:string,input:unknown,actor:string){
 }
 
 async function continuePreparation(id:string,version:number,actor:string,change:(old:V2)=>V2,action:string){
-  const {ensureQueue}=await import('../jobs/queue.ts');await ensureQueue(QUEUES.studioPrep);
+  await ensureQueue(QUEUES.studioPrep);
   return sql.begin(async tx=>{
     const [card]=await tx`SELECT * FROM studio_recommendations WHERE id=${id} FOR UPDATE`;
     if(!card)return null;
@@ -380,7 +380,13 @@ export async function generatePitchFragments(id:string,actor:string,options:{fra
   const cited=plan.facts.filter(f=>done.some(d=>d.used_facts.includes(f.id))&&f.article_id&&f.quote);
   if(!cited.length){const quote=shortQuote(primary.body_text??'',primary.body_text??'');if(quote)cited.push({id:'page-context',kind:'page',statement:'Existing page retained.',quote,attribution:'Chipshow page',article_id:primary.binding.article_id});}
   const body=assembled.html_en;
-  const response={task_id:task!.id,run_id:`fragments-${task!.id}`,producer:{agent_id:'studio-fragment-worker',model:'default',input_files:['confirmed fragment plan','bounded fact table','studio-pitch-fragment.md']},decisions:packet.articles.map(a=>({article_id:a.binding.article_id,decision:'KEEP',reason_zh:a.binding.article_id===primary.binding.article_id?'按已确认的编辑计划保留旧页并补足买家问题':'为改动片段提供已核对的逐字证据'})),drafts:[{news_status:'reported',source:primary.binding,title_zh:`[UPDATE] ${packet.pitch!.question}`,title_en:`[UPDATE] ${packet.pitch!.selected_title}`,body_en:body,review_zh:done.map(d=>d.zh_review).join('\n\n'),evidence:cited.map(f=>({claim:f.statement,quote:f.quote})),questions_zh:prep.engineer_questions?.map(q=>q.question)??[],keyword_hypothesis:prep.question_en??prep.question,meta_description_en:packet.pitch!.selected_title,camos_rule_ids:plan.method_rule_ids,figures:done.flatMap(f=>f.figure?[{...f.figure,fact_ids:f.figure.fact_ids??f.used_facts}]:[]).slice(0,3)}]};
+  const composed = {news_status:'reported',source:primary.binding,title_zh:`[UPDATE] ${packet.pitch!.question}`,title_en:`[UPDATE] ${packet.pitch!.selected_title}`,body_en:body,review_zh:done.map(d=>d.zh_review).join('\n\n'),evidence:cited.map(f=>({claim:f.statement,quote:f.quote})),questions_zh:prep.engineer_questions?.map(q=>q.question)??[],keyword_hypothesis:prep.question_en??prep.question,meta_description_en:packet.pitch!.selected_title,camos_rule_ids:plan.method_rule_ids,figures:done.flatMap(f=>f.figure?[{...f.figure,fact_ids:f.figure.fact_ids??f.used_facts}]:[]).slice(0,3)};
+  const { decisions } = publicationAttribution(packet, composed);
+  const response = {
+    task_id:task!.id, run_id:`fragments-${task!.id}`,
+    producer:{agent_id:'studio-fragment-worker',model:'default',input_files:['confirmed fragment plan','bounded fact table','studio-pitch-fragment.md']},
+    decisions, drafts:[composed],
+  };
   const received=await receiveStudioTask(task!.id,response,actor);
   const [draft]=await sql`SELECT id FROM studio_drafts WHERE task_id=${task!.id} ORDER BY created_at DESC LIMIT 1`;
   prep.assembled={html_en:assembled.html_en,diff:assembled.diff,zh_review:response.drafts[0].review_zh,draft_id:draft?.id??null,gate:received?.gate??{blocked:false},elapsed_ms:Math.round(performance.now()-start)};

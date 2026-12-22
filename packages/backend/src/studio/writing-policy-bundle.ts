@@ -1,4 +1,5 @@
-import { createHash } from 'node:crypto';
+import { writingProfile } from '@aihot/site/editorial-ownership';
+import { sha256 } from '../lib/ids.ts';
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,13 +13,6 @@ type PrivateEntry = { path: string; bytes: number; sha256: string; role: string;
 
 const repoRoot = fileURLToPath(new URL('../../../../', import.meta.url));
 const publicSkills = ['affirmative-first-writing', 'seo-audit', 'humanizer'] as const;
-const profiles: Record<string, string> = {
-  'chipshow.com': 'chipshow-three-site-writing',
-  'chipshowledusa.com': 'chipshow-three-site-writing',
-  'chipshow.eu': 'chipshow-three-site-writing',
-  'unishineled.com': 'unishine-independent-writing',
-};
-const digest = (value: string | Buffer) => createHash('sha256').update(value).digest('hex');
 
 export class WritingPolicyError extends Error {
   statusCode = 409;
@@ -42,7 +36,7 @@ function read(root: string, relative: string, role: Source['role'], limit = 512_
   if (bytes.length > limit) return reject('WRITING_POLICY_FILE_INVALID', `写作规则文件超出长度上限：${relative}`);
   const text = bytes.toString('utf8');
   if (!text.trim()) return reject('WRITING_POLICY_FILE_EMPTY', `写作规则文件为空：${relative}`);
-  return { path: relative, bytes: bytes.length, sha256: digest(bytes), role, text };
+  return { path: relative, bytes: bytes.length, sha256: sha256(bytes), role, text };
 }
 const metadata = ({ text: _, ...source }: SourceFile): Source => source;
 
@@ -61,10 +55,10 @@ function privateManifest(root: string) {
 /** Local method text only. This function cannot edit a draft, source, approval, or publication. */
 export function writingPolicyBundle(input: WritingInput, phase: WritingPolicyPhase = 'draft', roots: Roots = {}) {
   const site = input.writing?.site ?? input.editorial_policy?.publication_site;
-  if (site !== undefined && (typeof site !== 'string' || !Object.hasOwn(profiles, site))) {
+  const profile = site === undefined ? undefined : writingProfile(site);
+  if (site !== undefined && !profile) {
     return reject('WRITING_POLICY_SITE_INVALID', '写作任务须使用明确支持的目标站点。');
   }
-  const profile = site === undefined ? undefined : profiles[site];
   const publicRoot = roots.publicRoot ?? path.join(repoRoot, 'industry/writing/skills');
   const sources: Source[] = [], projection: string[] = [];
   const referenceFiles: Record<string, string> = {};
@@ -113,7 +107,7 @@ export function writingPolicyBundle(input: WritingInput, phase: WritingPolicyPha
     return reject('WRITING_POLICY_PROJECTION_TOO_LARGE', '写作规则投影过长，请缩小本次方法范围后继续。');
   }
   const identity = { schema: 'aihot-writing-policy/1', site: site ?? null, public_sources: sources, private: privatePolicy };
-  const bundleDigest = digest(JSON.stringify(identity));
+  const bundleDigest = sha256(JSON.stringify(identity));
   const manifest = { ...identity, digest: bundleDigest, phase, prompt_projection: 'reviewed_runtime_excerpt' as const,
     full_sources_in_model_prompt: false, projection_bytes: Buffer.byteLength(projectedText, 'utf8'),
     seo_source: 'user_supplied_excerpt', readability_scan_executed: false };

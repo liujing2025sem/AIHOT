@@ -1,12 +1,93 @@
-// Moving the page for the reader: their reduced-motion preference, jumps to anchors, and which section of
-// the page they are reading.
-import { useEffect, useRef, useState } from "react";
+// Moving the page for the reader: shared Apple motion tokens, the single reduced-motion preference
+// reader, jumps to anchors, and which section of the page they are reading.
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+
+const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
+
+/** Shared Apple-grade easing curves mirrored from --ease-* CSS tokens in app.css. */
+export const MOTION_EASE = {
+  press: [0.2, 0, 0, 1] as const,
+  control: [0.32, 0.72, 0, 1] as const,
+  exit: [0.4, 0, 1, 1] as const,
+  outQuart: [0.25, 1, 0.5, 1] as const,
+} as const;
+
+/** Shared motion durations in ms mirrored from --dur-* CSS tokens in app.css. */
+export const MOTION_DURATION_MS = {
+  micro: 120,
+  control: 200,
+  surface: 260,
+  route: 180,
+} as const;
+
+function reducedMotionMediaQuery(): MediaQueryList | null {
+  if (typeof window === "undefined") return null;
+  const matcher = typeof window.matchMedia === "function"
+    ? window.matchMedia.bind(window)
+    : typeof matchMedia === "function"
+      ? matchMedia
+      : null;
+  if (!matcher) return null;
+  try {
+    return matcher(REDUCED_MOTION_QUERY);
+  } catch {
+    return null;
+  }
+}
 
 /** Whether the reader asked for reduced motion: still drawings, no animations, instant jumps. */
-export const reducedMotion = (): boolean => matchMedia("(prefers-reduced-motion: reduce)").matches;
+export function prefersReducedMotion(): boolean {
+  return reducedMotionMediaQuery()?.matches ?? false;
+}
+
+/** Alias kept for existing callers across the web app. */
+export const reducedMotion = prefersReducedMotion;
+
+/** Subscribes to live reduced-motion media changes; safe during SSR and restricted runtimes. */
+export function subscribeReducedMotion(cb: () => void): () => void {
+  const query = reducedMotionMediaQuery();
+  if (!query) return () => {};
+  if (typeof query.addEventListener === "function") {
+    query.addEventListener("change", cb);
+    return () => query.removeEventListener("change", cb);
+  }
+  if (typeof query.addListener === "function") {
+    query.addListener(cb);
+    return () => query.removeListener(cb);
+  }
+  return () => {};
+}
+
+/** Reactive reduced-motion flag with an SSR-safe false snapshot to avoid hydration mismatches. */
+export function useReducedMotionFlag(): boolean {
+  return useSyncExternalStore(subscribeReducedMotion, prefersReducedMotion, () => false);
+}
+
+/** Resolves a transition duration in ms to 0 under reduced motion. */
+export function motionDurationMs(ms: number): number {
+  return prefersReducedMotion() ? 0 : Math.max(0, ms);
+}
+
+/** Read the initial position and at most one subsequent position per animation frame. */
+export function subscribeScrollFrame(read: (y: number) => void) {
+  let frame = 0;
+  const update = () => {
+    frame = 0;
+    read(window.scrollY);
+  };
+  const schedule = () => {
+    if (!frame) frame = requestAnimationFrame(update);
+  };
+  update();
+  window.addEventListener("scroll", schedule, { passive: true });
+  return () => {
+    cancelAnimationFrame(frame);
+    window.removeEventListener("scroll", schedule);
+  };
+}
 
 /** How the page scrolls for the reader: smoothly, or at once under reduced motion. */
-export const scrollBehavior = (): ScrollBehavior => (reducedMotion() ? "auto" : "smooth");
+export const scrollBehavior = (): ScrollBehavior => (prefersReducedMotion() ? "auto" : "smooth");
 
 /** Where an anchor stops after a jump: its scroll margin below the window's top. */
 const landing = (el: Element) => parseFloat(getComputedStyle(el).scrollMarginTop) || 0;

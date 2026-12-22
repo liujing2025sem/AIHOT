@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { sha256 } from '../lib/ids.ts';
 import type { Packet } from '@aihot/contracts/studio-handoff';
 import { Conflict } from '../audit.ts';
 import { assembleFragments, splitPage } from './studio-pitch-fragments.ts';
@@ -6,15 +6,13 @@ import { sameWordPressHtml } from './studio-publishing-content.ts';
 
 export const publicStudioTitle = (title: string) => title.replace(/\[UPDATE\]\s*/gi, '').trim();
 export function samePage(first: string, second: string) {
-  try {
-    const a = new URL(first), b = new URL(second);
-    if ([a, b].some(u => u.protocol !== 'https:' || u.username || u.password || u.hash)) return false;
-    return a.hostname.replace(/^www\./, '') === b.hostname.replace(/^www\./, '') && a.port === b.port &&
-      a.pathname.replace(/\/+$/, '') === b.pathname.replace(/\/+$/, '') && a.search === b.search;
-  } catch { return false; }
+  const a = URL.parse(first), b = URL.parse(second);
+  if (!a || !b || [a, b].some(u => u.protocol !== 'https:' || u.username || u.password || u.hash)) return false;
+  return a.hostname.replace(/^www\./, '') === b.hostname.replace(/^www\./, '') && a.port === b.port &&
+    a.pathname.replace(/\/+$/, '') === b.pathname.replace(/\/+$/, '') && a.search === b.search;
 }
-export const updateBaselineHash = (title: string, html: string) => createHash('sha256')
-  .update(JSON.stringify([title.replace(/\r\n?/g, '\n'), html.replace(/\r\n?/g, '\n')])).digest('hex');
+export const updateBaselineHash = (title: string, html: string) => sha256(
+  JSON.stringify([title.replace(/\r\n?/g, '\n'), html.replace(/\r\n?/g, '\n')]));
 
 /** The task owns update identity. A changed title or frontend kind cannot turn it into a new page. */
 export function studioUpgradeContext(packet: Packet) {

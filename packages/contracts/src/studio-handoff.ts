@@ -1,7 +1,12 @@
 // Versioned JSON passed between Studio and the handoff CLI.
+import { editorialOwnedDomains } from '@aihot/site/editorial-ownership';
 import { z } from 'zod';
 import { CATEGORIES } from '@aihot/industry/taxonomy';
-import { pitchSchema, figureSpecSchema } from './studio-pitch.ts';
+import type { NewsEligibility } from '@aihot/industry/news-eligibility';
+import { pitchSchema, figureSpecSchema, MAX_DRAFT_FIGURES } from './studio-pitch.ts';
+import { catalogRefSchema } from './source-catalog.ts';
+import { studioInterlockReview } from './studio-interlock.ts';
+import { boundProjectMaterialSchema, projectContextInputSchema } from './studio-geo-revenue.ts';
 
 export const safeId = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$/);
 const sourceBinding = z.object({
@@ -28,6 +33,21 @@ export const briefMetadataSchema = z.object({
   }).strict()).min(5).max(12),
 }).strict();
 export type BriefSelection = z.infer<typeof briefSelectionSchema>;
+export type BriefIssueCode = 'missing_article' | 'missing_body' | 'invalid_url' | 'duplicate' | Exclude<NewsEligibility['reason'], 'eligible'>;
+export type BriefDuplicateBasis = 'event_id' | 'canonical_url' | 'title' | 'body';
+export type BriefSelectionInspection = {
+  checked_at: string;
+  article_ids: string[];
+  counts: { selected: number; independent_events: number; eligible_independent_events: number; additional_events_needed: number };
+  can_compose: boolean;
+  materials: Array<{
+    article_id: string; revision: number | null; title: string; source_name: string | null;
+    code: 'eligible' | BriefIssueCode; issues: { code: BriefIssueCode; message_zh: string; action_zh: string }[]; duplicate_of: string | null;
+    kind: NewsEligibility['kind'] | null; window_days: 14 | 30 | null; age_days: number | null;
+    date_basis: NewsEligibility['dateBasis']; effective_at: string | null;
+  }>;
+  duplicates: Array<{ article_ids: string[]; matched_by: BriefDuplicateBasis[] }>;
+};
 export type BriefMetadata = z.infer<typeof briefMetadataSchema>;
 
 const plain = z.string().trim().min(1);
@@ -45,7 +65,7 @@ export const briefGenerationSchema = z.discriminatedUnion('decision', [
     in_5_seconds: z.array(z.object({ event_key: safeId, text_en: plain.max(250) }).strict()).length(3),
     items: z.array(generatedItem).min(5).max(12),
     questions_zh: z.array(z.string().max(1000)).max(30), keyword_hypothesis: plain.max(2000), meta_description_en: plain.max(2000),
-    camos_rule_ids: z.array(z.string()).optional(), figures: z.array(figureSpecSchema).max(3).optional(),
+    camos_rule_ids: z.array(z.string()).optional(), figures: z.array(figureSpecSchema).max(MAX_DRAFT_FIGURES).optional(),
   }).strict(),
 ]);
 export type GeneratedBrief = Extract<z.infer<typeof briefGenerationSchema>, { decision: 'draft' }>;
@@ -60,13 +80,15 @@ export const packetShapeSchema = z.object({
   draft_article_ids: z.array(safeId),
   pitch: pitchSchema.optional(),
   brief: briefSelectionSchema.optional(),
-  editorial_plan:z.object({card_id:safeId,question_id:z.string().nullable(),selection_origin:z.enum(['operator','automatic']).optional(),action:z.enum(['new_brief','new_explainer','new_tutorial','update_page']),question:z.string().min(1),existing_url:z.string(),requires_first_party:z.boolean()}).strict().optional(),
+  editorial_plan:z.object({card_id:safeId,question_id:z.string().nullable(),selection_origin:z.enum(['operator','automatic']).optional(),origin:z.enum(['catalog']).optional(),catalog_refs:z.array(catalogRefSchema).max(12).optional(),action:z.enum(['new_brief','new_explainer','new_tutorial','update_page']),question:z.string().min(1),existing_url:z.string(),requires_first_party:z.boolean()}).strict().optional(),
+  project_context: projectContextInputSchema.optional(),
+  project_materials: z.array(boundProjectMaterialSchema).max(32).optional(),
   reader_profile: z.object({countingBasis:z.string(),lastImportedAt:z.string().nullable(),totals:z.object({recordCount:z.number().int().nonnegative(),groupCount:z.number().int().nonnegative()}).strict(),descriptions:z.array(z.string()).max(20)}).strict().optional(),
   editorial_policy: z.object({ version: z.string(), publication_site: z.literal('chipshow.com'), placement: z.literal('blog'), public_language: z.literal('en'), review_language: z.literal('zh'), directions: z.array(z.string()), daily_digest: z.literal(true), allow_unconfirmed: z.literal(true), canonical_path: z.null() }).strict().optional(),
   methods: z.object({ status: z.enum(['connected','not_configured','unavailable']), ruleIds: z.array(z.string()), text: z.string(), provenance: z.record(z.string(),z.unknown()), reason: z.string().optional() }).optional(),
   // Older packets and neutral manufacturer news omit this; cwd never selects a brand.
   writing: z.object({
-    site: z.enum(['chipshow.com', 'chipshowledusa.com', 'chipshow.eu', 'unishineled.com']),
+    site: z.enum(editorialOwnedDomains),
     target_url: z.url(), page_type: z.string().min(1), reader_task: z.string().min(1).optional(),
   }).strict().optional(),
 }).strict();
@@ -78,9 +100,10 @@ export const responseSchema = z.object({
   producer: z.object({ agent_id: z.string().min(1), model: z.string().nullable(), input_files: z.array(z.string()).min(1) }).strict(),
   decisions: z.array(z.object({ article_id: safeId, decision: z.enum(['KEEP', 'SKIP', 'HOLD']), reason_zh: z.string().min(1) }).strict()),
   drafts: z.array(z.object({
+    interlock: studioInterlockReview.optional(),
     news_status: z.enum(['reported','unconfirmed','confirmed','denied','corrected']).optional(),
     camos_rule_ids: z.array(z.string().min(1)).optional(),
-    figures: z.array(figureSpecSchema).max(3).optional().catch(undefined),
+    figures: z.array(figureSpecSchema).max(MAX_DRAFT_FIGURES).optional().catch(undefined),
     brief: briefMetadataSchema.optional(),
     source: sourceBinding, title_zh: z.string().min(1), review_zh: z.string().min(1), title_en: z.string().min(1), body_en: z.string().min(1),
     evidence: z.array(z.object({ claim: z.string().min(1), quote: z.string().min(1).max(350) }).strict()).min(1),
@@ -88,3 +111,31 @@ export const responseSchema = z.object({
   }).strict()),
 }).strict();
 export type Response = z.infer<typeof responseSchema>;
+
+// Review results travel from the server to both the article and social editors.
+export type Finding = {
+  ruleId: string; severity: 'BLOCK' | 'WARN'; field: string;
+  start: number; end: number; quote: string; reason: string;
+};
+export type GateReport = { version: string; blocked: boolean; findings: Finding[]; mandatoryReview: string[] };
+export type EditorialDraft = Response['drafts'][number];
+export type EditorialConfirmation = { issueId: string; fingerprint: string };
+export type EditorialIssue = {
+  id: string; fingerprint: string; ruleId: string; severity: Finding['severity'];
+  kind: 'finding' | 'mandatory-review'; title: string;
+  wordByWord?: boolean;
+  group: 'required' | 'recommended'; requiredForApproval: true; confirmable: boolean;
+  object: { kind: 'source' | 'draft' | 'quote' | 'occurrence'; key: string; label: string };
+  source: EditorialDraft['source'];
+  /** Every input finding survives, including repeated identical records. UTF-16 [start,end). */
+  occurrences: (Finding & { context: { field: string; text: string } })[];
+  count: number;
+};
+export type EditorialIssues = {
+  version: string; items: EditorialIssue[];
+  summary: {
+    blocked: boolean; issueCount: number; findingCount: number; blockCount: number; warningCount: number;
+    blockIssueCount: number; warningIssueCount: number; mandatoryReviewCount: number;
+    requiredCount: number; recommendedCount: number; requiredConfirmationCount: number;
+  };
+};

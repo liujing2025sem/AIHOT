@@ -3,7 +3,8 @@
 // control uses an unreadable source identifier (HMAC of client IP + UA family), persistent rate
 // limits, temporary bans and exact-submission retry deduplication. Confirmed email abuse can be
 // paused by a moderator; unverified contact details never link automatic bans across sources.
-import { createHash, createHmac, randomUUID } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
+import { sha256 } from "../lib/ids.ts";
 import { mkdir, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import sharp from "sharp";
@@ -11,7 +12,7 @@ import { config, credential } from "../config.ts";
 import { sql, type Db } from "../db.ts";
 import { audit } from "../audit.ts";
 import { serverModules } from "../modules.ts";
-import { feishuInternalEnabled, forwardFeedbackToFeishu } from "../notify/feishu.ts";
+import { forwardFeedbackToFeishu } from "../notify/feishu.ts";
 
 export class FeedbackRejected extends Error {
   readonly status: number;
@@ -114,8 +115,8 @@ export async function submitFeedback(input: FeedbackInput): Promise<{ id: number
     if (!decodes) throw new FeedbackRejected(400, "invalid_request", "截图无法识别，请换一张图片。");
   }
   // Preserve code and whitespace inside reports. Changed contact, page or screenshot is a new report.
-  const fingerprint = createHash("sha256").update(JSON.stringify([content, email, pageUrl,
-    input.screenshot ? createHash("sha256").update(input.screenshot.data).digest("hex") : null])).digest("hex");
+  const fingerprint = sha256(JSON.stringify([content, email, pageUrl,
+    input.screenshot ? sha256(input.screenshot.data) : null]));
   let file: string | null = null;
   try {
     const result = await sql.begin(async (tx): Promise<{ id: number; fresh: boolean } | FeedbackRejected> => {
@@ -177,7 +178,7 @@ export async function submitFeedback(input: FeedbackInput): Promise<{ id: number
  * itself: the backups keep it and nothing expires it.
  */
 export function screenshotsForwarded(): boolean {
-  return feishuInternalEnabled() && credential("integrations", "FEISHU_INTERNAL_CHAT_ID") !== null;
+  return config.feishuInternalEnabled && credential("integrations", "FEISHU_INTERNAL_CHAT_ID") !== null;
 }
 
 /**
@@ -185,7 +186,7 @@ export function screenshotsForwarded(): boolean {
  * failing) is tried again for a week. Newer than a few minutes is still being sent by its submission.
  */
 export async function forwardPendingFeedback(): Promise<{ sent: number; failed: number }> {
-  if (!feishuInternalEnabled()) return { sent: 0, failed: 0 };
+  if (!config.feishuInternalEnabled) return { sent: 0, failed: 0 };
   const rows = await sql<{ id: number }[]>`
     SELECT id FROM feedback WHERE forwarded_at IS NULL AND forward_error IS NOT NULL
       AND created_at < now() - interval '5 minutes' AND created_at > now() - interval '7 days'

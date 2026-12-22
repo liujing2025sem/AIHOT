@@ -39,6 +39,9 @@ export const isProduction = env.NODE_ENV === "production";
 /** AIHOT_CREDENTIALS_DIR, else the site's own default (relative to the repository). */
 const credentialsDir = env.AIHOT_CREDENTIALS_DIR || DEPLOYMENT.credentialsDir;
 
+const dataDir = str("AIHOT_DATA_DIR", path.join(REPO_ROOT, ".data"));
+const analyticsRoot = process.platform === "win32" ? "D:/CHIPSHOW_ANALYTICS" : path.resolve(REPO_ROOT, dataDir);
+
 export const config = {
   databaseUrl: str("DATABASE_URL", "postgres://127.0.0.1:5432/aihot"),
   apiPort: int("API_PORT", 3001),
@@ -49,12 +52,13 @@ export const config = {
   /** Whole host names of self-hosted feed services on private addresses; only listing fetches use them. */
   privateFeedHosts: (env.PRIVATE_FEED_HOSTS || "").split(",").map((v) => v.trim().toLowerCase()).filter(Boolean),
   feishuContentPushEnabled: bool("FEISHU_CONTENT_PUSH_ENABLED", false),
+  get feishuInternalEnabled(): boolean { return bool("FEISHU_INTERNAL_ENABLED", false); },
   get wpDraftPushEnabled(): boolean { return bool("WP_DRAFT_PUSH_ENABLED", false); },
-  /** Deployment capability. Existing installations retain their original WordPress switches. */
+  /** Deployment capability. WordPress writes require explicit deployment configuration. */
   get studioDeliveryMode(): 'manual' | 'wordpress' {
     const value = env.STUDIO_DELIVERY_MODE?.trim();
-    if (!value || value === 'wordpress') return 'wordpress';
-    if (value === 'manual') return 'manual';
+    if (!value || value === 'manual') return 'manual';
+    if (value === 'wordpress') return 'wordpress';
     throw new Error('STUDIO_DELIVERY_MODE must be manual or wordpress');
   },
   indexNowSubmitEnabled: bool("INDEXNOW_SUBMIT_ENABLED", false),
@@ -62,11 +66,19 @@ export const config = {
   indexNowKey: /^[0-9a-f]{32}$/.test(env.INDEXNOW_KEY ?? "") ? env.INDEXNOW_KEY! : null,
   /** Optional directory of per-group dotenv files (models.env, collectors.env, …); normally everything is in .env. */
   credentialsDir: credentialsDir ? path.resolve(REPO_ROOT, credentialsDir) : null,
-  dataDir: str("AIHOT_DATA_DIR", path.join(REPO_ROOT, ".data")),
+  dataDir,
+  get camosRoot() { return str("AIHOT_CAMOS_ROOT", "").trim(); },
+  // Retain the installed Windows collector's output directory, also used by the daily scripts.
+  supervisionRoot: path.resolve(REPO_ROOT, str("STUDIO_SUPERVISION_ROOT", path.join(analyticsRoot, "supervision_v1"))),
+  analyticsRoot,
   // Name of this deployment in alerts ("production" sends them without a prefix).
   environmentName: str("AIHOT_ENVIRONMENT", isProduction ? "production" : "development"),
-  // External-action valve: off unless the environment turns it on, like COLLECT_ENABLED (read by the
-  // worker).
+  // External-action valves: off unless the environment turns them on.
+  get collectEnabled(): boolean {
+    const raw = env.COLLECT_ENABLED;
+    if (raw !== undefined && raw !== "") return raw === "true";
+    return credential("collectors", "COLLECT_ENABLED") === "true";
+  },
   get modelCallsEnabled(): boolean { return modelCallsOverride ?? (channelCredential("MODEL_CALLS_ENABLED") === "true"); },
   set modelCallsEnabled(value: boolean) { modelCallsOverride = value; },
   devAdmin: env.DEV_AUTH_ROLE === "admin" ? { displayName: env.DEV_AUTH_DISPLAY_NAME || "Dev Admin" } : null,

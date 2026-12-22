@@ -93,6 +93,7 @@ function emit(key?: string) {
 function onStorage(event: StorageEvent) {
   if (event.storageArea && event.storageArea !== storage("local")) return;
   if (event.key === null || event.key === KEYS.font) unsavedFont = undefined;
+  if (event.key === null || event.key === KEYS.theme) unsavedTheme = undefined;
   if (event.key === null) cache.clear();
   else cache.delete(event.key);
   // Clear the snapshot once, before notifying all cards. Each key is parsed at most once.
@@ -248,14 +249,17 @@ export function setFontPreference(pref: FontPreference) {
 }
 
 export type ThemePreference = "light" | "dark" | null;
+let unsavedTheme: ThemePreference | undefined;
 
 export function getThemePreference(): ThemePreference {
+  if (unsavedTheme !== undefined) return unsavedTheme;
   const v = readRaw(KEYS.theme);
   return v === "light" || v === "dark" ? v : null;
 }
 
 export function setThemePreference(pref: ThemePreference) {
-  writeRaw(KEYS.theme, pref);
+  // A denied write still leaves the choice usable in this tab, like an unsaved preference.
+  unsavedTheme = writeRaw(KEYS.theme, pref) ? undefined : pref;
   invalidate(KEYS.theme);
 }
 
@@ -321,7 +325,7 @@ export function watchAppearance(onChange: (change: "theme" | "font") => void): (
 }
 
 /** Inline script run before paint so the first frame already has the reader's appearance. */
-export const APPEARANCE_BOOT_SCRIPT = `(function(){var f='system';try{f=localStorage.getItem('${KEYS.font}')==='browser'?'browser':'system'}catch(e){}document.documentElement.setAttribute('data-font',f);try{var t=localStorage.getItem('${KEYS.theme}');if(t==='light'||t==='dark'){var c=t==='dark'?'${THEME_COLOR.dark}':'${THEME_COLOR.light}';document.querySelectorAll('meta[name="theme-color"]').forEach(function(m){m.content=c})}else{t=window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'}document.documentElement.setAttribute('data-theme',t)}catch(e){document.documentElement.setAttribute('data-theme','light')}})();`;
+export const APPEARANCE_BOOT_SCRIPT = `(function(){var f='system';try{f=localStorage.getItem('${KEYS.font}')==='browser'?'browser':'system'}catch(e){}document.documentElement.setAttribute('data-font',f);var t=null;try{t=localStorage.getItem('${KEYS.theme}')}catch(e){}try{if(t==='light'||t==='dark'){var c=t==='dark'?'${THEME_COLOR.dark}':'${THEME_COLOR.light}';document.querySelectorAll('meta[name="theme-color"]').forEach(function(m){m.content=c})}else{t=window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'}document.documentElement.setAttribute('data-theme',t)}catch(e){document.documentElement.setAttribute('data-theme','light')}})();`;
 
 // changelog red dot
 function getChangelogSeen(): string | null {
@@ -463,6 +467,7 @@ function mergeLocalData(incoming: { starred: unknown[]; read: unknown[]; theme: 
     let themeApplied = false;
     if (!getThemePreference() && (incoming.theme === "light" || incoming.theme === "dark")) {
       themeApplied = writeRaw(KEYS.theme, incoming.theme);
+      if (themeApplied) unsavedTheme = undefined;
     }
     const fontApplied = !getFontPreference() && incoming.font === "browser" && writeRaw(KEYS.font, "browser");
     cache.clear();

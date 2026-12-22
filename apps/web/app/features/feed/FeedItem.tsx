@@ -7,7 +7,7 @@ import { IntentLink } from "../../components/ui/IntentLink";
 import type { GroupInfo, FeedItemSummary, TimelineFilters } from "@aihot/contracts/site";
 import { CATEGORY_LABELS } from "@aihot/contracts/taxonomy";
 import { ITEM_COPY } from "@aihot/site";
-import { SameEventBadge, SelectedBadge } from "../../components/ui/Badge";
+import { SameEventBadge, SelectedBadge, TagLinks } from "../../components/ui/Badge";
 import { ScoreLabel } from "../../components/ui/Score";
 import { beijingTime } from "@aihot/contracts/time";
 import { MediaThumbs, SourceLine, StarButton, readTone } from "./parts";
@@ -90,11 +90,7 @@ export const FeedItem = memo(function FeedItem({ item, group, filters, read = fa
               {CATEGORY_LABELS[item.category]}
             </Link>
           )}
-          {tags.map((t) => (
-            <Link key={t} to={`/all?tag=${encodeURIComponent(t)}`} className="hover:text-accent">
-              #{t}
-            </Link>
-          ))}
+          <TagLinks tags={tags} className="hover:text-accent" />
         </div>
       )}
 

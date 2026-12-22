@@ -8,7 +8,7 @@ import { adminGet } from "../../lib/admin.server";
 import { useAdminAction } from "../../features/admin/action";
 import { bj, money } from "../../features/admin/format";
 import { KIND_LABEL, MODE_LABEL, VISIBILITY_LABEL } from "../../features/admin/labels";
-import { AdminPage, Badge, Button, Card, Empty, Field, Input, Json, KV, ReasonDialog, Select, Textarea } from "../../features/admin/ui";
+import { AdminPage, Badge, Button, Card, ChangeHistory, Field, Input, Json, KV, ReasonDialog, Select, Textarea } from "../../features/admin/ui";
 
 
 export async function loader({ request, params }: Route.LoaderArgs) {
@@ -275,20 +275,7 @@ export default function ContentItem({ loaderData }: Route.ComponentProps) {
               ]}
             />
           </Card>
-          <Card title="修改记录">
-            {c.history.length ? (
-              <ul className="space-y-3 text-[12.5px]">
-                {c.history.map((h, i) => (
-                  <li key={i}>
-                    <div className="text-ink-2"><span className="font-medium">{h.action}</span> · {h.actor} · {bj(h.created_at)}</div>
-                    {h.reason && <div className="text-ink-3">{h.reason}</div>}
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <Empty>没有人工操作</Empty>
-            )}
-          </Card>
+          <ChangeHistory entries={c.history} empty="没有人工操作" />
         </div>
       </div>
 

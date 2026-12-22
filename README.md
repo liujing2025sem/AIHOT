@@ -6,6 +6,7 @@
 
 | 想做什么 | 工作台入口与动作 | 谁保存什么 | 实现与验证 |
 |---|---|---|---|
+| 从采购问题检查品牌提及、引用与页面缺口 | `/admin/studio/seo-geo?pane=visibility&site=global`，切换站点、选择计划、预检或比较两期 | 本地保留计划与原答。厂商汇总只读，站外登记与已核验官网发布分开 | [运营步骤](docs/geo-operator-loop.md) · [集成用例](tests/geo-v4-integration.test.ts) |
 | 继续旧稿或旧选题 | `/admin/workbench`，按已有 ID 打开 | 首页只读取稿件、选题与任务 | [工作台](apps/web/app/routes/admin/workbench.tsx) · [入口用例](apps/web/tests/studio-shell.test.ts) |
 | 选新闻、做一期短讯 | `/admin/studio?tab=materials`，选材后创建短讯 | 选择保留在界面。创建后由服务端记录材料、任务与回执 | [选材](apps/web/app/routes/admin/studio.tsx) · [短讯接口](apps/api/src/routes/admin-studio-brief.ts) · [短讯用例](tests/studio-brief.test.ts) |
 | 用买家问题定方向、升级原页 | `/admin/studio/pitch`，检查客户信息、选证据和范围，再确认 | 选题 ID、备料版本、原页来源和原任务关联由服务端保存 | [选题](packages/backend/src/studio/studio-pitch.ts) · [旧页对照](packages/backend/src/studio/studio-upgrade.ts) · [选题用例](apps/web/tests/studio-planning.test.ts) |

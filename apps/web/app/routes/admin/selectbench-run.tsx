@@ -49,7 +49,7 @@ export default function SelectBenchRun({ loaderData: d }: Route.ComponentProps) 
         {d.run.models.map((m) => {
           const s = d.run.summary[m] ?? {};
           return (
-            <button key={m} onClick={() => set("model", m)} className={`rounded-panel p-4 text-left ring-1 transition-colors ${m === model ? "bg-accent-softer ring-accent/40" : "bg-surface ring-line hover:bg-bg-sunk/60"}`}>
+            <button type="button" aria-pressed={m === model} key={m} onClick={() => set("model", m)} className={`rounded-panel p-4 text-left ring-1 transition-colors ${m === model ? "bg-accent-softer ring-accent/40" : "bg-surface ring-line hover:bg-bg-sunk/60"}`}>
               <div className="text-[13.5px] font-semibold text-ink">{m}</div>
               <div className="num mt-1.5 text-[22px] font-semibold tracking-tight text-ink">有效输出 F1 {pct(s.f1)}</div>
               <div className="num mt-0.5 text-[12px] text-ink-3">有效输出准确 {pct(s.accuracy)} · 覆盖 {pct(s.coverage)} · 完整准确 {pct(s.completeAccuracy)}</div>
@@ -96,16 +96,16 @@ export default function SelectBenchRun({ loaderData: d }: Route.ComponentProps) 
               <tbody>
                 {d.rows.map((r) => (
                   <Fragment key={r.case_id}>
-                    <tr className="cursor-pointer border-b border-line/70 hover:bg-bg-sunk/50" onClick={() => setOpen(open === r.case_id ? null : r.case_id)}>
+                    <tr className="border-b border-line/70 hover:bg-bg-sunk/50">
                       <td className="max-w-[420px] px-3 py-2.5">
-                        <div className="line-clamp-2 text-ink">{r.title}</div>
+                        <button type="button" aria-expanded={open === r.case_id} aria-controls={`case-${r.case_id}`} onClick={() => setOpen(open === r.case_id ? null : r.case_id)} className="min-h-11 rounded-control text-left text-ink underline decoration-line-strong underline-offset-4 hover:text-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">{r.title}</button>
                         <div className="mt-0.5 text-[11.5px] text-ink-4">{r.stratum ?? "—"} · {r.case_id}</div>
                       </td>
                       <td className="px-3 py-2.5"><Badge tone={GOLD[r.gold]?.[1] ?? "muted"}>{GOLD[r.gold]?.[0] ?? r.gold}</Badge></td>
                       {d.run.models.map((m) => <td key={m} className="px-3 py-2.5">{verdict(r.by_model[m], r.gold)}</td>)}
                     </tr>
                     {open === r.case_id && (
-                      <tr className="border-b border-line/70 bg-bg-sunk/40">
+                      <tr id={`case-${r.case_id}`} className="border-b border-line/70 bg-bg-sunk/40">
                         <td colSpan={2 + d.run.models.length} className="px-3 py-3">
                           <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
                             {d.run.models.map((m) => {

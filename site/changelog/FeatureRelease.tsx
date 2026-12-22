@@ -6,7 +6,7 @@ const paths = [
   { number: "01", title: "读资讯", note: "精选与全部资讯，保留来源和试验稿标记。", to: "/all" },
   { number: "02", title: "看脉络", note: "原生热点、日报和主题，按已有数据展示。", to: "/daily" },
   { number: "03", title: "留线索", note: "详情页收藏，回到我的工作台继续阅读。", to: "/starred" },
-  { number: "04", title: "管内容", note: "通过管理员登录，进入原有内容与信源后台。", to: "/admin" },
+  { number: "04", title: "管内容", note: "编辑可登录查看稿件与信源。", to: "/admin" },
 ];
 
 const letters = [
@@ -46,19 +46,19 @@ function DisplayLines() {
 }
 
 /** This site's release drawing uses the engine's existing changelog extension point. */
-export function FeatureRelease({ release, id }: { release: ChangelogRelease; id?: string }) {
+export function FeatureRelease({ release, dateTime, id }: { release: ChangelogRelease; dateTime: string; id?: string }) {
   return (
     <section id={id} className="card scroll-mt-[calc(var(--bar-h)+1.5rem)] overflow-hidden">
       <header className="border-b border-line bg-accent-softer p-5 lg:p-8">
         <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-ink-4">
           <span className="font-semibold tracking-[0.18em] text-accent">本机工作台更新</span>
-          <time dateTime={`${release.date}T${release.time}+08:00`}>{release.date} · {release.time} 北京时间</time>
+          <time dateTime={dateTime}>{release.date} · {release.time} 北京时间</time>
         </div>
         <div aria-hidden="true" className="relative my-5 flex min-h-[210px] items-end overflow-hidden border-y border-accent/20 pb-5 sm:min-h-[220px] sm:items-center sm:pb-0 lg:my-7">
           <DisplayLines />
           <div className="relative pb-1 sm:py-8">
             <p className="text-[26px] font-bold tracking-[-0.035em] text-ink sm:text-[34px] lg:text-[38px]">{SITE.name}</p>
-            <p className="mt-3 text-[11px] tracking-[0.15em] text-accent">LED 商显 · 资讯与运营</p>
+            <p className="mt-3 text-[11px] tracking-[0.15em] text-accent">LED 商显 · 行业资讯</p>
           </div>
         </div>
         <h2 className="text-[19px] font-semibold leading-relaxed text-ink">{release.title}</h2>

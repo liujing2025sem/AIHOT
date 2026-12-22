@@ -3,7 +3,7 @@
 import { z } from "zod";
 import { SOURCE_DEFAULTS } from "@aihot/site";
 import type { AdminSource, AdminSourceCreated, AdminSourceDetail, AdminSourcePreview, AdminSourceRow, AdminSources, BeforeJson } from "@aihot/contracts/admin";
-import { REPLACEABLE_SOURCE_KINDS } from "@aihot/contracts/admin";
+import { isReplaceableSourceKind, REPLACEABLE_SOURCE_KINDS, SOURCE_KINDS, SOURCE_PARTICIPATION } from "@aihot/contracts/admin";
 import { audit, auditHistory, Conflict } from "../audit.ts";
 import { groupingReset } from "../content/provenance.ts";
 import { sql, type Db } from "../db.ts";
@@ -17,6 +17,7 @@ import { assertSupportedConfig, UnsupportedConfig } from "../sources/config-keys
 import { enrichDetails, listingEntries, storedDetails } from "../sources/collect.ts";
 import { filterPublicationWindow } from "../sources/filters.ts";
 import { FetchError, type Candidate, type SourceRow } from "../sources/types.ts";
+import { assertCollectEnabled } from "../sources/valve.ts";
 import { fetchWebList } from "../sources/web-list.ts";
 import { fetchXSearch } from "../sources/x.ts";
 import { xHandle } from "../sources/account.ts";
@@ -77,14 +78,69 @@ export async function sourceDetail(id: string): Promise<BeforeJson<AdminSourceDe
   return { source, runs, items, stats: stats!, history, republish: republish?.value ?? null };
 }
 
+const sourceFields = {
+  name: z.string().min(1).max(200),
+  kind: z.enum(SOURCE_KINDS),
+  config: z.record(z.string(), z.json()),
+  tier: z.enum(["T1", "T1_5", "T2", "EXCLUDE_MP"]),
+  participation_mode: z.enum(SOURCE_PARTICIPATION),
+  interval_minutes: z.int().min(1).max(1440),
+  first_party: z.boolean(),
+  site_fulltext: z.boolean(),
+  syndicate_fulltext: z.boolean(),
+};
+
+const CreateSchema = z.strictObject({
+  id: z.string().regex(/^[a-z0-9][a-z0-9-]{2,79}$/),
+  ...sourceFields,
+  tier: sourceFields.tier.default("T2"),
+  participation_mode: sourceFields.participation_mode.default("editorial"),
+  interval_minutes: sourceFields.interval_minutes.default(30),
+  first_party: sourceFields.first_party.default(false),
+  tags: z.array(z.string()).default([]),
+  site_fulltext: sourceFields.site_fulltext.default(SOURCE_DEFAULTS.siteFulltext),
+  syndicate_fulltext: sourceFields.syndicate_fulltext.default(false),
+});
+
+const previewInput = CreateSchema.pick({
+  kind: true, config: true, tier: true, participation_mode: true, interval_minutes: true, first_party: true,
+}).extend({
+  id: z.string().min(1), name: sourceFields.name.optional(),
+  cursor: z.record(z.string(), z.json()).nullable().default(null),
+  enabled: z.boolean().default(true), fail_count: z.int().default(0),
+}).strip();
+
+type StoredSource = BeforeJson<AdminSource> & Pick<SourceRow, "kind"> & {
+  config: z.infer<typeof sourceFields.config>;
+  cursor: z.infer<typeof previewInput.shape.cursor>;
+};
+
+const updateInput = z.object({
+  version: z.string(), reason: z.string().optional(),
+  patch: z.strictObject({
+    ...sourceFields,
+    kind: z.enum(REPLACEABLE_SOURCE_KINDS),
+    enabled: z.boolean(),
+    signal_group_id: z.string().max(120).nullable(),
+    owner_entity_id: z.string().max(120).nullable(),
+    tags: z.array(z.string().max(60)).max(30),
+  }).partial(),
+});
+
 /** A stored source fetched now without storing anything; null when there is no such source. */
 export async function previewStoredSource(id: string): Promise<BeforeJson<AdminSourcePreview> | null> {
+  assertCollectEnabled();
   const [source] = await sql<SourceRow[]>`SELECT * FROM sources WHERE id = ${id}`;
-  return source ? previewSource(source) : null;
+  return source ? readPreview(source) : null;
 }
 
-export async function previewSource(draft: Pick<SourceRow, "id" | "kind" | "config"> & Partial<SourceRow>): Promise<BeforeJson<AdminSourcePreview>> {
-  const source = { name: draft.id, enabled: true, cursor: null, tier: "T2", participation_mode: "editorial", ...draft } as SourceRow;
+export async function previewSource(input: unknown) {
+  assertCollectEnabled();
+  const draft = previewInput.parse(input);
+  return readPreview({ ...draft, name: draft.name ?? draft.id });
+}
+
+async function readPreview(source: SourceRow): Promise<BeforeJson<AdminSourcePreview>> {
   assertSupportedConfig(source.kind, source.config);
   const started = performance.now();
   let found;
@@ -92,7 +148,7 @@ export async function previewSource(draft: Pick<SourceRow, "id" | "kind" | "conf
   else if (source.kind === "web_list") found = await fetchWebList(source);
   else if (source.kind === "json_list") found = await fetchJsonList(source);
   else if (source.kind === "x_search") found = (await fetchXSearch(source)).candidates;
-  else throw new Error(`preview is not available for ${source.kind} sources`);
+  else throw new UnsupportedConfig(`preview is not available for ${source.kind} sources`);
   // The listing and its detail pages as collection reads them, within the fixed publication boundary;
   // the limits of a first import and of later runs depend on the source's runs and are not previewed.
   let candidates = await listingEntries(source, found);
@@ -111,71 +167,54 @@ export async function previewSource(draft: Pick<SourceRow, "id" | "kind" | "conf
   };
 }
 
-const EDITABLE = z
-  .object({
-    name: z.string().min(1).max(200),
-    kind: z.enum(REPLACEABLE_SOURCE_KINDS),
-    enabled: z.boolean(),
-    interval_minutes: z.number().int().min(1).max(1440),
-    tier: z.enum(["T1", "T1_5", "T2", "EXCLUDE_MP"]),
-    participation_mode: z.enum(["editorial", "hot_signal", "isolated"]),
-    signal_group_id: z.string().max(120).nullable(),
-    first_party: z.boolean(),
-    owner_entity_id: z.string().max(120).nullable(),
-    site_fulltext: z.boolean(),
-    syndicate_fulltext: z.boolean(),
-    tags: z.array(z.string().max(60)).max(30),
-    config: z.record(z.string(), z.unknown()),
-  })
-  .partial()
-  .strict();
-
 /** What the installed modules do for a source kind they collect themselves (their server.ts sourceKinds). */
 const kindHooks = (kind: string) => serverModules().flatMap((m) => m.sourceKinds?.[kind] ?? []);
 
-export async function updateSource(id: string, input: { patch: unknown; version: string; reason?: string }, actor: string) {
-  const patch = EDITABLE.parse(input.patch);
+export async function updateSource(id: string, input: unknown, actor: string) {
+  const { patch, version, reason } = updateInput.parse(input);
   return sql.begin(async (tx) => {
     // Creation and address edits share the lock: checking then inserting must not race.
     if (patch.config) await tx`SELECT pg_advisory_xact_lock(hashtext('admin-source-identity'))`;
-    const [before] = await tx`SELECT * FROM sources WHERE id = ${id} FOR UPDATE`;
+    const [before] = await tx<StoredSource[]>`SELECT * FROM sources WHERE id = ${id} FOR UPDATE`;
     if (!before) return null;
-    if (new Date(before.updated_at as Date).toISOString() !== input.version) throw new Conflict("信源已被其他操作修改，请刷新后再改");
-    const kindChanged = patch.kind !== undefined && patch.kind !== before.kind;
-    if (patch.kind !== undefined && !patch.config) throw new UnsupportedConfig("调整采集方式须同时提供完整采集配置");
-    if (kindChanged) {
-      if (!(REPLACEABLE_SOURCE_KINDS as readonly string[]).includes(String(before.kind))) throw new UnsupportedConfig("仅 RSS、网页列表和 JSON 列表之间可调整采集方式");
-      assertReplacementConfig(patch.kind!, patch.config!);
-      const boundary = (before.config as Record<string, unknown>).publishedAfter;
+    if (new Date(before.updated_at).toISOString() !== version) throw new Conflict("信源已被其他操作修改，请刷新后再改");
+    const { kind, config } = patch;
+    const kindChanged = kind !== undefined && kind !== before.kind;
+    if (kind && !config) throw new UnsupportedConfig("调整采集方式须同时提供完整采集配置");
+    if (kindChanged && config) {
+      if (!isReplaceableSourceKind(before.kind)) throw new UnsupportedConfig("仅 RSS、网页列表和 JSON 列表之间可调整采集方式");
+      assertReplacementConfig(kind, config);
+      const boundary = before.config.publishedAfter;
       if (boundary) {
-        if (patch.config!.publishedAfter !== undefined && Date.parse(String(patch.config!.publishedAfter)) < Date.parse(String(boundary))) throw new UnsupportedConfig("调整采集方式不能扩大既有发布时间范围");
-        patch.config!.publishedAfter ??= boundary;
+        if (config.publishedAfter !== undefined && Date.parse(String(config.publishedAfter)) < Date.parse(String(boundary))) throw new UnsupportedConfig("调整采集方式不能扩大既有发布时间范围");
+        config.publishedAfter ??= boundary;
       }
     }
     // Kept in the admin shape for existing clients, but no independent first-party setting remains.
     if (patch.tier !== undefined || patch.first_party !== undefined) patch.first_party = (patch.tier ?? before.tier) === "T1";
-    if (patch.config) {
-      const nextKind = patch.kind ?? before.kind as SourceRow["kind"];
-      assertSupportedConfig(nextKind, patch.config);
+    if (config) {
+      const nextKind = kind ?? before.kind;
+      assertSupportedConfig(nextKind, config);
       // A changed address must not be one another source already collects from. (Sources that share a
       // feed on purpose, with different filters, keep editing their other settings.)
-      const moved = kindChanged || sourceIdentity(nextKind, patch.config) !== sourceIdentity(String(before.kind), before.config as Record<string, unknown>);
-      const dup = moved ? await findDuplicateSource(nextKind, patch.config, id, tx) : null;
+      const moved = kindChanged || sourceIdentity(nextKind, config) !== sourceIdentity(before.kind, before.config);
+      const dup = moved ? await findDuplicateSource(nextKind, config, id, tx) : null;
       if (dup) throw new Conflict(`与已有信源重复：${dup.name}（${dup.id}）`);
     }
     const keys = Object.keys(patch) as Array<keyof typeof patch>;
     if (!keys.length) return before;
-    const values = Object.fromEntries(keys.map((k) => [k, k === "config" ? tx.json(patch.config as never) : patch[k]]));
-    const cursor = before.cursor ? { ...before.cursor as Record<string, unknown> } : null;
+    const { config: _raw, ...edits } = patch;
+    const values = config ? { ...edits, config: tx.json(config) } : edits;
+    const cursor = before.cursor ? { ...before.cursor } : null;
     if (kindChanged && cursor) {
       delete cursor.rss;
       delete cursor.detailRules;
     }
     // A module that collects this kind hears of the resume first, in the same transaction, so the row
     // returned below has what it stamps.
-    if (patch.enabled === true && !before.enabled) for (const h of kindHooks(String(before.kind))) await h.resumed?.(id, tx);
-    const [after] = await tx`UPDATE sources SET ${tx(values as never, ...(keys as string[]))}, updated_at = now(),
-      cursor = CASE WHEN ${kindChanged} THEN ${cursor ? tx.json(cursor as never) : null}::jsonb ELSE cursor END,
+    if (patch.enabled === true && !before.enabled) for (const h of kindHooks(before.kind)) await h.resumed?.(id, tx);
+    const [after] = await tx`UPDATE sources SET ${tx(values, ...keys)}, updated_at = now(),
+      cursor = CASE WHEN ${kindChanged} THEN ${cursor ? tx.json(cursor) : null}::jsonb ELSE cursor END,
       health = CASE WHEN ${patch.enabled ?? null}::boolean IS FALSE THEN 'paused' WHEN ${kindChanged} AND enabled OR ${patch.enabled ?? null}::boolean IS TRUE AND health = 'paused' THEN 'unknown' ELSE health END,
       next_fetch_at = CASE WHEN ${patch.enabled ?? null}::boolean IS TRUE OR ${kindChanged} AND enabled THEN now() ELSE next_fetch_at END
       WHERE id = ${id} RETURNING *`;
@@ -186,12 +225,12 @@ export async function updateSource(id: string, input: { patch: unknown; version:
         WHERE a.source_id = ${id} AND NOT EXISTS (
           SELECT 1 FROM analyses an WHERE an.article_id = a.id AND an.input_revision = a.revision AND an.relevance IS NOT NULL)`;
     }
-    await audit(actor, "source.update", `source:${id}`, input.reason ?? null,
+    await audit(actor, "source.update", `source:${id}`, reason ?? null,
       { ...Object.fromEntries(keys.map((k) => [k, before[k]])), ...(kindChanged ? { cursor: before.cursor } : {}) },
       { ...patch, ...(kindChanged ? { cursor } : {}) }, { db: tx });
     // What public exits show for this source's articles is derived from these fields: re-derive them
     // all (in the worker) so a revoked licence or an isolated source stops on every exit.
-    const publisherChanged = patch.config && ["publisherRole", "publisherUrlPrefixes", "publisherRequiresDiscovery"].some(k => JSON.stringify((before.config as Record<string, unknown>)[k]) !== JSON.stringify(patch.config![k]));
+    const publisherChanged = config && ["publisherRole", "publisherUrlPrefixes", "publisherRequiresDiscovery"].some(k => JSON.stringify(before.config[k]) !== JSON.stringify(config[k]));
     if (publisherChanged || keys.some((k) => PUBLICATION_FIELDS.includes(k) && JSON.stringify(before[k]) !== JSON.stringify(patch[k]))) {
       await requestRepublish(tx, id, actor);
     }
@@ -212,25 +251,9 @@ function assertReplacementConfig(kind: string, config: Record<string, unknown>):
   if (kind === "json_list" && (!Array.isArray(config.titlePaths) || !config.titlePaths.length || !config.titlePaths.every(p => typeof p === "string" && p.trim()) || !(config.urlTemplate || config.urlTemplateFallback))) throw new UnsupportedConfig("JSON 列表须提供标题路径和文章地址模板");
 }
 
-const CreateSchema = z
-  .object({
-    id: z.string().regex(/^[a-z0-9][a-z0-9-]{2,79}$/),
-    name: z.string().min(1).max(200),
-    kind: z.enum(["rss", "web_list", "json_list", "x_search", "mp_account", "external"]),
-    config: z.record(z.string(), z.unknown()),
-    tier: z.enum(["T1", "T1_5", "T2", "EXCLUDE_MP"]).default("T2"),
-    participation_mode: z.enum(["editorial", "hot_signal", "isolated"]).default("editorial"),
-    interval_minutes: z.number().int().min(1).max(1440).default(30),
-    first_party: z.boolean().default(false),
-    tags: z.array(z.string()).default([]),
-    site_fulltext: z.boolean().default(SOURCE_DEFAULTS.siteFulltext),
-    syndicate_fulltext: z.boolean().default(false),
-  })
-  .strict();
-
 /** The address a source collects from, used to find duplicates before creating one. */
 export function sourceIdentity(kind: string, config: Record<string, unknown>): string | null {
-  const raw = (config.feedUrl ?? config.url ?? config.listUrl ?? config.endpoint ?? null) as string | null;
+  const raw = config.feedUrl ?? config.url ?? config.listUrl ?? config.endpoint;
   if (kind === "x_search") {
     const handle = xHandle(config);
     return handle ? `x:${handle.toLowerCase()}` : null;
@@ -261,7 +284,7 @@ export async function createSource(input: unknown, actor: string): Promise<Befor
     if (dup) return { created: false as const, duplicate: dup };
     const [row] = await tx<BeforeJson<AdminSource>[]>`
     INSERT INTO sources (id, name, kind, config, tier, participation_mode, interval_minutes, first_party, tags, site_fulltext, syndicate_fulltext, next_fetch_at)
-    VALUES (${s.id}, ${s.name}, ${s.kind}, ${tx.json(s.config as never)}, ${s.tier}, ${s.participation_mode}, ${s.interval_minutes}, ${s.first_party}, ${s.tags},
+    VALUES (${s.id}, ${s.name}, ${s.kind}, ${tx.json(s.config)}, ${s.tier}, ${s.participation_mode}, ${s.interval_minutes}, ${s.first_party}, ${s.tags},
             ${s.site_fulltext}, ${s.syndicate_fulltext}, now())
     ON CONFLICT (id) DO NOTHING RETURNING *`;
     if (!row) throw new Conflict(`信源 ID ${s.id} 已存在`);
@@ -271,6 +294,7 @@ export async function createSource(input: unknown, actor: string): Promise<Befor
 }
 
 export async function fetchNow(id: string, actor: string) {
+  assertCollectEnabled();
   const [s] = await sql<{ id: string; kind: string; config: Record<string, unknown> }[]>`SELECT id, kind, config FROM sources WHERE id = ${id}`;
   if (!s) return null;
   const own = kindHooks(s.kind).find((h) => h.fetchNow)?.fetchNow;

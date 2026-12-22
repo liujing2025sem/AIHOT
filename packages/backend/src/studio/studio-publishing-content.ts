@@ -1,18 +1,19 @@
+import { assertPublicEnglish } from '@aihot/site/editorial';
+import { publicHtmlText } from './studio-reviewed-html.ts';
 import { isIP } from 'node:net';
 import { load } from 'cheerio';
 import { marked } from 'marked';
 import sanitizeHtml from 'sanitize-html';
 import { ENTITIES } from '@aihot/industry/taxonomy';
-import type { Packet, Response } from '@aihot/contracts/studio-handoff';
+import type { Packet, EditorialDraft, Finding } from '@aihot/contracts/studio-handoff';
 import { config } from '../config.ts';
 import { isBlockedAddress } from '../lib/url.ts';
-import { evaluateDraft, type Finding } from './editorial-gate.ts';
+import { evaluateDraft } from './editorial-gate.ts';
 import { companyFactRules } from './studio-company-facts.ts';
 import { redactPitch } from './studio-pitch-evidence.ts';
 import { publicationStatus } from './studio-publication.ts';
 
 export type PublicationIssue = { code: string; message: string };
-export type EditorialDraft = Response['drafts'][number];
 const words = (text: string) => [...text.matchAll(/[a-zA-Z]+(?:['’-][a-zA-Z]+)*/g)];
 const comparable = (text: string) => text.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
 const escaped = (value: string) => value.replace(/[.*+?^$(){}|[\]\\]/g, '\\$&');
@@ -56,12 +57,9 @@ const secret = /(?:-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----|\b(?:sk-(?:proj-|
 const keyBlock = /-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----[\s\S]*?(?:-----END (?:[A-Z0-9 ]+ )?PRIVATE KEY-----|$)/g;
 const address = /(?:https?:\/\/[^\s<>"']+|(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?![\w.]|\s*(?:mm|cm|m)\b)|\[[0-9a-f:]+\]|(?<![\w.])(?:[a-z0-9-]+\.)+(?:internal|local|lan|corp|localhost)\b|\blocalhost(?=:\d|\b))/gi;
 const sensitive = (text: string) => secret.test(text) || [...text.matchAll(address)].some(([value]) => {
-  if (!value) return false;
-  try {
-    const u = new URL(value.startsWith('http') ? value : 'http://' + value);
-    return !!(u.username || u.password) || privateHost(u.hostname) ||
-      [...u.searchParams.keys()].some(key => /^(?:api[_-]?key|access[_-]?token|password|secret)$/i.test(key));
-  } catch { return false; }
+  const u = URL.parse(value.startsWith('http') ? value : 'http://' + value);
+  return !!u && (!!(u.username || u.password) || privateHost(u.hostname) ||
+    [...u.searchParams.keys()].some(key => /^(?:api[_-]?key|access[_-]?token|password|secret)$/i.test(key)));
 });
 const negative = /\b(?:inferior|lags? behind|obsolete|outdated|unreliable|substandard|unsafe|defective|overpriced|scam|fraud|poor quality|worst|worse than|fails? (?:to|under))\b|不如|落后|淘汰|劣质|质量差|不可靠|欺诈|有缺陷|故障频发/i;
 const negatedRisk = /\b(?:not|isn't|aren't|wasn't|weren't|never|no evidence (?:of|that))\s+(?:\w+\s+){0,3}(?:inferior|obsolete|outdated|unreliable|substandard|unsafe|defective|overpriced|a scam)\b|并不(?:落后|劣质|不可靠)/i;
@@ -185,7 +183,7 @@ function htmlText(html: string, keepImages: boolean) {
     $('a,em,strong,span,p,li,blockquote,h1,h2,h3,h4,h5,h6,figure,figcaption').each((_i, el) => {
       if (!$(el).text().trim() && !$(el).find('img,hr,table').length && !$(el).is('a[id],span[id]')) $(el).remove();
     });
-    return $.html().trim();
+    return { html: $.html().trim(), visible: publicHtmlText($) };
   } };
 }
 
@@ -266,7 +264,7 @@ export function preparePublicationCopy(input: {
   let title = flatten(draft.title_en, 'title_en');
   let description = flatten(draft.meta_description_en, 'meta_description_en');
   const edited = edit(body.text, 'body_en');
-  const html = body.apply(edited.changes);
+  const { html, visible } = body.apply(edited.changes);
   const characters = body.text.replace(/\s/g, '').length;
   const retained = characters ? Math.max(0, 1 - edited.removed / characters) : 0;
   const news = publicationStatus(draft);
@@ -275,5 +273,6 @@ export function preparePublicationCopy(input: {
     if (description && !/^unconfirmed report[.:]/i.test(description)) description = 'Unconfirmed report. ' + description;
   }
   if (!title && html) title = 'Industry update';
+  assertPublicEnglish({ title_en: title, meta_description_en: description, body_en: visible }, packet.writing?.site);
   return { title, description, html, retained, issues: [...notes.values()] };
 }

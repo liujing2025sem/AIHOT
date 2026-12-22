@@ -4,10 +4,18 @@
 import "./setup.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { tweetText, type SdTweet } from "@aihot/backend/providers/socialdata";
+import { tweetMedia, tweetText, type SdTweet } from "@aihot/backend/providers/socialdata";
 import { tweetToCandidate } from "@aihot/backend/sources/x";
 
 const post = (text: string): SdTweet => ({ id_str: "123", tweet_created_at: "2026-10-01T00:00:00.000Z", full_text: text, user: { name: "Example", screen_name: "example" } });
+
+test("text and images use the same media list without stripping an earlier non-media link", () => {
+  const photo = { type: "photo" as const, media_url_https: "https://example.org/a.jpg" };
+  const data = { ...post("See https://t.co/article https://t.co/p1 https://t.co/p2"),
+    entities: { media: [photo] }, extended_entities: { media: [photo, photo] } };
+  assert.equal(tweetText(data), "See https://t.co/article");
+  assert.equal(tweetMedia(data).length, 2);
+});
 
 test("post text decodes the provider's three HTML escapes exactly once without stripping code", () => {
   const input = "Work &amp; healthcare; a &lt; b &gt; c.\nKeep <tag> and the literal &amp;lt;.";

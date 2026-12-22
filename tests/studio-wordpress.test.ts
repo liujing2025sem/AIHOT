@@ -1,4 +1,7 @@
 import { tag } from './setup.ts';
+import { unzipSync, strFromU8 } from 'fflate';
+import { confirmStudioDelivery } from '@aihot/backend/studio/studio-covers';
+import { exportStudioManualPackage } from '@aihot/backend/studio/studio-manual-package';
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -23,8 +26,9 @@ test('draft delivery verifies the exact approved version, recovers by slug or ID
   await sql`INSERT INTO sources(id,name,kind,enabled) VALUES (${source},'Supplier','web_list',false)`;
   await sql`INSERT INTO articles(id,source_id,identity_key,url,title,discovered_at,timeline_at,body_status,body_text)
     VALUES (${article},${source},${article},${'https://source.example.test/' + article},'Inspection conditions',now(),now(),'ok',${text})`;
-  async function fixture() {
+  async function fixture(site?: string) {
     const task = await createStudioTask({ article_ids: [article] }, actor), packet = (await exportStudioTask(task.id))!.request;
+    if (site) await sql`UPDATE studio_tasks SET request=request||${sql.json({writing:{site,target_url:'https://'+site+'/',page_type:'article'}})} WHERE id=${task.id}`;
     const id = randomUUID(), document = { source: packet.articles[0].binding, title_zh: '检查条件', title_en: 'LED display inspection conditions',
       review_zh: '供应商描述室内显示屏检查条件。', body_en: text + '\n\nSource: ' + packet.articles[0].binding.url,
       evidence: [{ claim: 'Inspection conditions', quote: text }], questions_zh: [], keyword_hypothesis: 'display inspection', meta_description_en: 'Supplier inspection conditions.' };
@@ -69,6 +73,16 @@ test('draft delivery verifies the exact approved version, recovers by slug or ID
   });
   const push = (id: string, version: number, recoverOnly = false) => pushStudioWordPressDraft(id, { version, kind: 'guide', section: 'components-ics', recoverOnly }, actor);
 
+  const independent = await fixture('unishineled.com');
+  const html = await exportStudioDraft(independent.id, 'html');
+  assert.doesNotMatch(html!.body, /Chipshow/i);
+  const confirmed = await confirmStudioDelivery(independent.id,{version:independent.version,revision:0},actor);
+  const bundle = await exportStudioManualPackage(independent.id,{version:independent.version,coverRevision:confirmed!.revision});
+  const page = strFromU8(unzipSync(bundle!.body)['article.html']);
+  assert.match(page,/og:site_name" content="Unishine"/);
+  assert.doesNotMatch(page,/Chipshow/i);
+  await assert.rejects(push(independent.id, independent.version), { code: 'conflict' });
+  assert.deepEqual([...writes], [], 'wrong site cannot even reserve a draft');
   const first = await fixture();
   let detail = await studioWordPressDetail(first.id);
   assert.equal(detail.currentVersion, first.version); assert.equal(detail.approvedVersion, first.version); assert.equal(detail.syncedVersion, null);
@@ -160,7 +174,8 @@ test('the sending boundary blocks retained clients and media payloads while auth
   });
   delete process.env.STUDIO_DELIVERY_MODE;
   process.env.WP_DRAFT_PUSH_ENABLED = 'true';
-  assert.equal(studioDeliveryCapabilities().mode, 'wordpress', 'existing deployments retain the original switches by default');
+  assert.equal(studioDeliveryCapabilities().mode, 'manual', 'WordPress writes require an explicit deployment mode');
+  process.env.STUDIO_DELIVERY_MODE = 'wordpress';
   const request = wordpressClient({ ready: true, base: new URL('https://wp-boundary.example.test/'), user: 'fixture', password: 'test-only' });
   const calls: RequestInit[] = [];
   t.mock.method(globalThis, 'fetch', async (input: string | URL | Request, init?: RequestInit) => {

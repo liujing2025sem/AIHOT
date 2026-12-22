@@ -4,14 +4,12 @@ const OFFSET_MS = 8 * 3600 * 1000;
 
 /** YYYY-MM-DD of the instant in Beijing time. */
 export function beijingDate(instant: Date | string | number): string {
-  const d = new Date(new Date(instant).getTime() + OFFSET_MS);
-  return d.toISOString().slice(0, 10);
+  return beijingIso(instant).slice(0, 10);
 }
 
 /** HH:mm of the instant in Beijing time. */
 export function beijingTime(instant: Date | string | number): string {
-  const d = new Date(new Date(instant).getTime() + OFFSET_MS);
-  return d.toISOString().slice(11, 16);
+  return beijingIso(instant).slice(11, 16);
 }
 
 /** The instant as ISO 8601 in Beijing time, to the millisecond: "2026-09-26T08:07:13.000+08:00". */
@@ -37,14 +35,30 @@ export const beijingStamp = (instant: Date | string | number) => `${beijingDay(i
 /** The zone's name, for whatever takes one (a scheduler, a report's metadata, SQL `AT TIME ZONE`). */
 export const BEIJING_TIMEZONE = "Asia/Shanghai" as const;
 
+// Scoring and writing use the historical local calendar. Keep the prompt's original
+// timestamp format, including milliseconds only when the source supplied them.
+const editorialClock = new Intl.DateTimeFormat("sv-SE", {
+  timeZone: BEIJING_TIMEZONE, year: "numeric", month: "2-digit", day: "2-digit",
+  hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false,
+});
+
+export function beijingPromptTime(instant: Date): string {
+  const ms = instant.getMilliseconds();
+  return `${editorialClock.format(instant).replace(" ", "T")}${ms ? `.${String(ms).padStart(3, "0")}` : ""}+08:00`;
+}
+
+export function beijingMinute(date: string, time: string): string {
+  return `${date}T${time}+08:00`;
+}
+
 /** UTC instant of 00:00 Beijing on the given calendar day. */
 export function beijingMidnight(date: string): Date {
-  return new Date(Date.parse(`${date}T00:00:00+08:00`));
+  return beijingAt(date, "00:00");
 }
 
 /** UTC instant of an HH:mm Beijing time on the given calendar day. */
 export function beijingAt(date: string, time: string): Date {
-  return new Date(Date.parse(`${date}T${time}:00+08:00`));
+  return new Date(beijingMinute(date, time));
 }
 
 export function addDays(date: string, days: number): string {

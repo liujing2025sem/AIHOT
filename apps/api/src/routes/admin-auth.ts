@@ -4,6 +4,7 @@ import { ZodError } from "zod";
 import type { AdminMe } from "@aihot/contracts/admin";
 import { DEPLOYMENT, SITE } from "@aihot/site";
 import { config } from "@aihot/backend/config";
+import { HttpStatusError } from "@aihot/backend/lib/http-fetch";
 import {
   completeLogin,
   cookie,
@@ -67,8 +68,13 @@ export function adminHandler(fn: AdminHandler) {
       if (error instanceof ZodError) {
         return sendProblem(req, reply, { status: 400, code: "invalid_request", detail: error.issues.map((issue) => `${issue.path.join(".") || "请求"}: ${issue.message}`).join("; ").slice(0, 300) });
       }
-      if ((error as { statusCode?: number }).statusCode === 400 || error instanceof SyntaxError) {
-        return sendProblem(req, reply, { status: 400, code: "invalid_request", detail: String((error as Error).message).slice(0, 300) });
+      if (error instanceof HttpStatusError) {
+        const status = error.status >= 400 && error.status < 500 ? error.status : 502;
+        return sendProblem(req, reply, { status, code: "upstream_error", detail: "源站返回 HTTP " + error.status + "。请粘贴公告原文，按标段核对条款。" });
+      }
+      const status = (error as { statusCode?: number } | null)?.statusCode;
+      if (status === 400 || status === 422 || error instanceof SyntaxError) {
+        return sendProblem(req, reply, { status: status === 422 ? 422 : 400, code: "invalid_request", detail: String((error as Error).message).slice(0, 300) });
       }
       if ((error as { code?: string }).code === "conflict") return sendProblem(req, reply, { status: 409, code: "conflict", detail: (error as Error).message });
       req.log.error({ err: error, path: req.url.split("?")[0] }, "admin api error");
