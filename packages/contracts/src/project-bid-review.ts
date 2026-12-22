@@ -1,8 +1,23 @@
 import { type BidEvaluationTier, PROJECT_BID_RULES_VERSION, type ProjectBidCheckInput, type ProjectBidCounts, type ProjectBidGap, type ProjectBidMaterialCheck, type ProjectContextInput, type ProjectJurisdiction, type ProjectRequirementEvaluation, type ProjectScenario } from './project-bid-contract.ts';
-import { REQUIREMENT_DEFS, currentNoticeContext, exportedRevision, hasMeaningfulProjectContext, isEuOrUk, isUsOrCa, latestClauseUpdates, resolveApplicability, standardRequested } from './project-bid-applicability.ts';
+import { type RequirementDef, REQUIREMENT_DEFS, currentNoticeContext, exportedRevision, hasMeaningfulProjectContext, isEuOrUk, isUsOrCa, latestClauseUpdates, resolveApplicability, standardRequested } from './project-bid-applicability.ts';
 import { evaluateBoundEvidenceForItem } from './project-bid-evidence.ts';
 import { CJK_RE, detectStockSeries, isSafePublicEnglishUrl, sanitizePublicEnglish } from './commercial-conversion.ts';
 import type { EvidenceIdentity, MaterialReuseMode } from './d6-bridge.ts';
+
+function isOpenRequirement(item: ProjectRequirementEvaluation) {
+  return item.actionBucket === 'resolve_before_submittal' || item.actionBucket === 'owner_confirm';
+}
+
+function requirementFields(def: RequirementDef) {
+  return {
+    id: def.id, labelZh: def.labelZh, labelEn: def.labelEn, priority: def.priority,
+    rfiQuestionEn: def.defaultRfiEn,
+    missingDoc: def.defaultMissingDoc, missingDocEn: def.defaultMissingDocEn,
+    blockedStep: def.defaultBlockedStep, blockedStepEn: def.defaultBlockedStepEn,
+    askWhom: def.defaultAskWhom, askWhomEn: def.defaultAskWhomEn,
+    deadline: def.defaultDeadline, deadlineEn: def.defaultDeadlineEn,
+  };
+}
 
 export function evaluateProjectBidMaterialCheck(input: ProjectBidCheckInput = {}): ProjectBidMaterialCheck {
   const rawCtx = currentNoticeContext(input.context ?? null);
@@ -14,9 +29,7 @@ export function evaluateProjectBidMaterialCheck(input: ProjectBidCheckInput = {}
 
   if (!hasMeaningfulProjectContext(rawCtx)) {
     const items: ProjectRequirementEvaluation[] = REQUIREMENT_DEFS.map(def => ({
-      id: def.id,
-      labelZh: def.labelZh,
-      labelEn: def.labelEn,
+      ...requirementFields(def),
       applicability: 'unknown',
       applicabilityReasonZh: '未录入具体项目国家、场景与标书要求，当前提供通用进场核对模板。',
       applicabilityReasonEn: 'No specific project tender context provided; confirm applicability with the integrator.',
@@ -26,16 +39,6 @@ export function evaluateProjectBidMaterialCheck(input: ProjectBidCheckInput = {}
       detailEn: `Collect project context first: ${def.defaultMissingDocEn}.`,
       addendumFlagged: false,
       matchedMaterialIds: [],
-      missingDoc: def.defaultMissingDoc,
-      missingDocEn: def.defaultMissingDocEn,
-      blockedStep: def.defaultBlockedStep,
-      blockedStepEn: def.defaultBlockedStepEn,
-      askWhom: def.defaultAskWhom,
-      askWhomEn: def.defaultAskWhomEn,
-      deadline: def.defaultDeadline,
-      deadlineEn: def.defaultDeadlineEn,
-      rfiQuestionEn: def.defaultRfiEn,
-      priority: def.priority,
     }));
 
     const topGaps: ProjectBidGap[] = [
@@ -98,17 +101,15 @@ export function evaluateProjectBidMaterialCheck(input: ProjectBidCheckInput = {}
     const update = updates.get(def.id);
     const app = update?.required ? {applicability:'applicable', reasonZh:update.summary, reasonEn:'Explicit requirement in the revised notice.'}
       : resolveApplicability(def, rawCtx, jurisdiction, scenario);
-    const deadlineZh = deadlineText ? `截止前（${deadlineText}）` : def.defaultDeadline;
-    const deadlineEn = deadlineText ? `Before ${formatPublicEnglishDeadline(deadlineText)}` : def.defaultDeadlineEn;
-
+    const requirement = {
+      ...requirementFields(def),
+      applicabilityReasonZh: app.reasonZh,
+      applicabilityReasonEn: app.reasonEn,
+    };
     if (app.applicability === 'not_applicable') {
       return {
-        id: def.id,
-        labelZh: def.labelZh,
-        labelEn: def.labelEn,
+        ...requirement,
         applicability: 'not_applicable',
-        applicabilityReasonZh: app.reasonZh,
-        applicabilityReasonEn: app.reasonEn,
         evidence: null,
         actionBucket: 'not_applicable',
         detailZh: app.reasonZh,
@@ -123,62 +124,31 @@ export function evaluateProjectBidMaterialCheck(input: ProjectBidCheckInput = {}
         askWhomEn: 'No action required',
         deadline: '—',
         deadlineEn: 'N/A',
-        rfiQuestionEn: def.defaultRfiEn,
-        priority: def.priority,
       };
     }
-
+    const fields = {
+      ...requirement,
+      ...(deadlineText && {
+        deadline: `截止前（${deadlineText}）`,
+        deadlineEn: `Before ${formatPublicEnglishDeadline(deadlineText)}`,
+      }),
+    };
     if (app.applicability === 'unknown') {
       return {
-        id: def.id,
-        labelZh: def.labelZh,
-        labelEn: def.labelEn,
+        ...fields,
         applicability: 'unknown',
-        applicabilityReasonZh: app.reasonZh,
-        applicabilityReasonEn: app.reasonEn,
         evidence: 'needs_review',
         actionBucket: 'owner_confirm',
         detailZh: app.reasonZh,
         detailEn: app.reasonEn,
         addendumFlagged: false,
         matchedMaterialIds: [],
-        missingDoc: def.defaultMissingDoc,
-        missingDocEn: def.defaultMissingDocEn,
-        blockedStep: def.defaultBlockedStep,
-        blockedStepEn: def.defaultBlockedStepEn,
-        askWhom: def.defaultAskWhom,
-        askWhomEn: def.defaultAskWhomEn,
-        deadline: deadlineZh,
-        deadlineEn,
-        rfiQuestionEn: def.defaultRfiEn,
-        priority: def.priority,
       };
     }
-
-    const ev = evaluateBoundEvidenceForItem(def, rawCtx, jurisdiction, materials, updates.get(def.id));
     return {
-      id: def.id,
-      labelZh: def.labelZh,
-      labelEn: def.labelEn,
+      ...fields,
       applicability: 'applicable',
-      applicabilityReasonZh: app.reasonZh,
-      applicabilityReasonEn: app.reasonEn,
-      evidence: ev.evidence,
-      actionBucket: ev.actionBucket,
-      detailZh: ev.detailZh,
-      detailEn: ev.detailEn,
-      addendumFlagged: ev.addendumFlagged,
-      matchedMaterialIds: ev.matchedMaterialIds,
-      missingDoc: def.defaultMissingDoc,
-      missingDocEn: def.defaultMissingDocEn,
-      blockedStep: def.defaultBlockedStep,
-      blockedStepEn: def.defaultBlockedStepEn,
-      askWhom: def.defaultAskWhom,
-      askWhomEn: def.defaultAskWhomEn,
-      deadline: deadlineZh,
-      deadlineEn,
-      rfiQuestionEn: def.defaultRfiEn,
-      priority: def.priority,
+      ...evaluateBoundEvidenceForItem(def, rawCtx, jurisdiction, materials, update),
     };
   });
 
@@ -207,7 +177,7 @@ export function evaluateProjectBidMaterialCheck(input: ProjectBidCheckInput = {}
   };
 
   const topGaps: ProjectBidGap[] = items
-    .filter(i => i.actionBucket === 'resolve_before_submittal' || i.actionBucket === 'owner_confirm')
+    .filter(isOpenRequirement)
     .sort((a, b) => severityRank(a) - severityRank(b) || a.priority - b.priority)
     .slice(0, 3)
     .map(i => ({
@@ -281,7 +251,7 @@ const KNOWN_AUTHORITY_ATTRIBUTIONS: readonly { match: RegExp; label: string; not
   { match: /\bntcip\s*1203\b/i, label: 'NTCIP 1203', note: 'NTCIP 1203 standard scope reference only (full standard text and MIB/data dictionary follow NTCIP license terms).' },
 ];
 
-function collectSafeAttributionLines(input: BidKitExportInput): string[] {
+function attributionSection(input: BidKitExportInput, heading: string): string[] {
   const lines: string[] = [];
   const seen = new Set<string>();
 
@@ -325,7 +295,7 @@ function collectSafeAttributionLines(input: BidKitExportInput): string[] {
     }
   }
 
-  return lines;
+  return lines.length ? ['', heading, ...lines] : [];
 }
 
 /**
@@ -388,7 +358,7 @@ export function buildPreBidChecklistEn(input: BidKitExportInput = {}): string {
   ];
 
   const openItems = check.items
-    .filter(i => i.actionBucket === 'resolve_before_submittal' || i.actionBucket === 'owner_confirm')
+    .filter(isOpenRequirement)
     .slice(0, 5);
   if (openItems.length > 0) {
     lines.push(
@@ -402,14 +372,7 @@ export function buildPreBidChecklistEn(input: BidKitExportInput = {}): string {
     );
   }
 
-  const attributionLines = collectSafeAttributionLines(input);
-  if (attributionLines.length > 0) {
-    lines.push(
-      '',
-      '## Reference & Attribution Scope',
-      ...attributionLines,
-    );
-  }
+  lines.push(...attributionSection(input, '## Reference & Attribution Scope'));
 
   const shortcode = sanitizePublicEnglish(input.whatsappShortcode ?? '');
   lines.push(
@@ -444,7 +407,7 @@ export function buildRfiClarificationBlockEn(input: BidKitExportInput = {}): str
     pushQ('Addenda, Service Clearance & Handover: Please confirm the latest acknowledged addendum, submission deadline with original time zone, required front/rear maintenance clearance (mm/in), and witness-testing/spare-parts deliverables.');
   } else {
     const prioritized = check.items
-      .filter(i => i.actionBucket === 'resolve_before_submittal' || i.actionBucket === 'owner_confirm')
+      .filter(isOpenRequirement)
       .sort((a, b) => Number(b.evidence === 'conflicting') - Number(a.evidence === 'conflicting') || Number(b.addendumFlagged) - Number(a.addendumFlagged) || a.priority - b.priority);
 
     for (const item of prioritized.slice(0, 5)) {
@@ -476,14 +439,7 @@ export function buildRfiClarificationBlockEn(input: BidKitExportInput = {}): str
     ...questions.map((q, idx) => `${idx + 1}. ${q}`),
   ];
 
-  const attributionLines = collectSafeAttributionLines(input);
-  if (attributionLines.length > 0) {
-    lines.push(
-      '',
-      'Reference & Attribution Scope:',
-      ...attributionLines,
-    );
-  }
+  lines.push(...attributionSection(input, 'Reference & Attribution Scope:'));
 
   return lines.join('\n');
 }
