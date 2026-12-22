@@ -3,16 +3,15 @@ import {randomUUID} from 'node:crypto';
 import {z} from 'zod';
 import {sql} from '../db.ts';
 import {audit,Conflict} from '../audit.ts';
-import {enqueue,QUEUES} from '../jobs/queue.ts';
+import { enqueue, ensureQueue, QUEUES } from '../jobs/queue.ts';
 import {sha256} from '../lib/ids.ts';
 import {normalizeUrl} from '../lib/url.ts';
 import {chatJson,type ChatJsonOptions} from '../providers/llm.ts';
 import {failureKind,failedReceiptId,ReceiptUnknownError} from '../providers/receipts.ts';
 import {searchPitchMaterials} from './studio-pitch-evidence.ts';
-import {importLink,type Prep} from './studio-pitch.ts';
 import {studioMaterial,studioGenerationStatus,studioTask,receiveStudioTask} from './studio.ts';
 import {companyFactRules} from './studio-company-facts.ts';
-import {discoverPitchEvidence} from './studio-pitch-research.ts';
+import { discoverPitchEvidence, importLink, type Prep } from './studio-pitch-research.ts';
 import {buyerQuestionsSchema,editPlanSchema,pageUpdatePlanSchema,fragmentPlanSchema,fragmentSchema,operatorFactInputSchema,type OperatorFact,type Pitch} from '@aihot/contracts/studio-pitch';
 import {packetSchema} from './studio-handoff.ts';
 import {writingPolicyBundle} from './writing-policy-bundle.ts';
@@ -143,7 +142,7 @@ export async function preparePitchV2(id:string,version:number,actor:string,mode:
       htmls.find(h=>h.id===m.id&&h.revision===m.revision)?.body_html})));
     const missing=questions.filter(q=>prep.research_question_id?q.id===prep.research_question_id:!(evidence.by_question[q.id]?.length));
     if(!reuseInputs&&missing.length){
-      const acquired=await research(missing,url=>importLink(url,actor,true,true));prep.research=acquired.report;
+      const acquired=await research(missing,url=>importLink(url, actor, 'discovery'));prep.research=acquired.report;
       for(const mid of acquired.article_ids){
         if(materials.some(m=>m.id===mid))continue;
         const m=await studioMaterial(mid) as NonNullable<Prep['materials']>[number];
@@ -295,7 +294,7 @@ export async function choosePitchScope(id:string,input:unknown,actor:string){
 }
 
 async function continuePreparation(id:string,version:number,actor:string,change:(old:V2)=>V2,action:string){
-  const {ensureQueue}=await import('../jobs/queue.ts');await ensureQueue(QUEUES.studioPrep);
+  await ensureQueue(QUEUES.studioPrep);
   return sql.begin(async tx=>{
     const [card]=await tx`SELECT * FROM studio_recommendations WHERE id=${id} FOR UPDATE`;
     if(!card)return null;

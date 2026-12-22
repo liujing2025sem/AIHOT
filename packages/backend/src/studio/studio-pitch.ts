@@ -2,36 +2,20 @@ import { readFileSync } from 'node:fs';
 import { z } from 'zod';
 import { sql } from '../db.ts';
 import { audit, Conflict } from '../audit.ts';
-import { enqueue, QUEUES } from '../jobs/queue.ts';
+import { enqueue, ensureQueue, QUEUES } from '../jobs/queue.ts';
 import { normalizeUrl } from '../lib/url.ts';
 import { sha256 } from '../lib/ids.ts';
-import { upsertMaterial } from '../content/materials.ts';
-import { fetchDetail } from '../sources/web-list.ts';
-import { assertCollectEnabled } from '../sources/valve.ts';
-import type { SourceRow } from '../sources/types.ts';
 import { chatJson, type ChatJsonOptions, type ChatJsonResult } from '../providers/llm.ts';
-import { createStudioTask, extractStudioMaterial, generateStudioTask, studioMaterial, studioGenerationStatus } from './studio.ts';
+import { createStudioTask, generateStudioTask, studioMaterial, studioGenerationStatus } from './studio.ts';
 import { redactPitch, normalizePitch, searchPitchMaterials } from './studio-pitch-evidence.ts';
 import { companyFactRules } from './studio-company-facts.ts';
-import { pitchType, pitchPlanSchema, pitchKeywordsSchema, pitchSchema, editorialChoicesSchema, type EditorialChoices, type Pitch, type OperatorFact } from '@aihot/contracts/studio-pitch';
-import type { ResearchReport, discoverPitchEvidence } from './studio-pitch-research.ts';
+import { pitchType, pitchPlanSchema, pitchKeywordsSchema, pitchSchema, editorialChoicesSchema, type Pitch } from '@aihot/contracts/studio-pitch';
+import { importLink, type Material, type Prep, type discoverPitchEvidence } from './studio-pitch-research.ts';
+import { confirmedFragmentPlan, generatePitchFragments, preparePitchV2 } from './studio-pitch-v2.ts';
 
 function invalid(message:string):never {throw Object.assign(new Error(message),{statusCode:400});}
 const urlSchema=z.string().trim().max(2000).refine(value=>!value||!!normalizeUrl(value)&&!new URL(value).username&&!new URL(value).password,'请填写公开网页链接');
 const inputSchema=z.object({question:z.string().trim().min(4).max(1000),privacy_confirmed:z.literal(true),output_type:pitchType.default('auto'),existing_url:urlSchema.default(''),links:z.array(urlSchema.refine(Boolean)).max(3).default([]),question_id:z.string().optional()}).strict();
-type Material=Awaited<ReturnType<typeof searchPitchMaterials>>[number]&{existing_page?:boolean};
-export type Prep=Omit<Partial<z.infer<typeof pitchPlanSchema>>,'output_type'>&{
-  workflow_version?:2;
-  model_outcome?:'unknown';pending_receipt_id?:number|null;
-  version:number;status:'preparing'|'ready'|'insufficient'|'failed'|'confirmed';question:string;output_type:z.infer<typeof pitchType>;existing_url:string;links:string[];
-  started_at:string;finished_at?:string;question_en?:string;keywords?:string[];entities?:string[];materials?:Material[];
-  related_pages?:{title:string;url:string}[];blacklist?:{configured:boolean;blocked:number;pending:number};
-  research?:ResearchReport;editorial_choices?:EditorialChoices;
-  operator_facts?:OperatorFact[];
-  scope_options?:{id:string;question:string;includes:string[];omits:string[];subquestion_ids:string[]}[];
-  scope?:{original_question:string;question:string;omitted_questions:string[]};
-  error?:string;link_errors?:{url:string;reason:string}[];metrics?:{preparation_ms:number|null;replayed?:boolean;replay_ms?:number;confirmation_elapsed_ms?:number;receipts:{id:number;usage:unknown;model:string}[]};
-};
 type Card={id:string;question_id:string;task_id:string|null;status:string;document:Record<string,any>&{prep?:Prep};updated_at:Date;task_state?:string|null};
 const prompt=(name:string)=>readFileSync(new URL(`../../../../industry/prompts/${name}.md`,import.meta.url),'utf8');
 const canonical=(value:string)=>value?normalizeUrl(value)??value:'';
@@ -56,7 +40,7 @@ export async function createPitch(input:unknown,actor:string){
   const questionId=same?.id??`question-pitch-${sha256(key).slice(0,24)}`;
   // Existing question/card identities and the card row lock arbitrate repeated clicks.
   const id=`recommendation-${sha256(page?`pitch-page:${page}`:`pitch-question:${questionId}`).slice(0,32)}`;
-  await enqueueReady();
+  await ensureQueue(QUEUES.studioPrep);
   return sql.begin(async tx=>{
     const existing=await tx<Card[]>`SELECT * FROM studio_recommendations WHERE question_id=${questionId} OR id=${id} OR (${!!page} AND document->>'existing_url'<>'') ORDER BY created_at DESC`;
     const match=existing.find(c=>(c.question_id===questionId||c.id===id||!!page&&canonical(c.document.existing_url??'')===page)&&ongoing(c.status)&&(c.task_id||c.document.prep));
@@ -74,12 +58,10 @@ export async function createPitch(input:unknown,actor:string){
     return {...view(row),reused:false};
   });
 }
-async function enqueueReady(){const {ensureQueue}=await import('../jobs/queue.ts');await ensureQueue(QUEUES.studioPrep);}
-
 export async function revisePitch(id:string,input:unknown,actor:string){
   const b=z.object({version:z.number().int(),links:z.array(urlSchema.refine(Boolean)).max(3),output_type:pitchType,existing_url:urlSchema}).strict().parse(input);
   if(b.output_type==='update'&&!b.existing_url)invalid('升级已有页需要真实链接。');
-  await enqueueReady();
+  await ensureQueue(QUEUES.studioPrep);
   return sql.begin(async tx=>{
     const [card]=await tx<Card[]>`SELECT * FROM studio_recommendations WHERE id=${id} FOR UPDATE`;
     if(!card)return null;
@@ -95,31 +77,6 @@ export async function revisePitch(id:string,input:unknown,actor:string){
   });
 }
 
-export async function importLink(url:string,actor:string,reference=false,automatic=false){
-  const rows=await sql`SELECT id,url,title,source_id FROM articles`;
-  const existing=rows.find(row=>canonical(row.url)===canonical(url));
-  if(existing&&existing.title!==new URL(url).hostname&&!automatic){
-    let material=await studioMaterial(existing.id);
-    if(!material?.body_text){
-      assertCollectEnabled();
-      await extractStudioMaterial(existing.id,actor);
-      material=await studioMaterial(existing.id);
-    }
-    if(!material?.body_text?.trim())throw new Error('该资料正文暂未取得，未记为可用证据。');
-    return existing.id as string;
-  }
-  if(existing&&automatic){const material=await studioMaterial(existing.id);if(material?.body_text?.trim())return existing.id as string;}
-  // Master safety valve: cached bodies above remain readable, but any uncached external fetch or source creation is blocked when COLLECT_ENABLED=false.
-  assertCollectEnabled();
-  const sourceId=existing&&automatic?existing.source_id:reference?'studio-reference-pages':'studio-operator-links';
-  if(!(existing&&automatic))await sql`INSERT INTO sources(id,name,kind,config,tier,participation_mode,first_party,enabled) VALUES(${sourceId},${reference?'参考资料':'运营提供'},'web_list',${sql.json({detail:{titleSelector:'h1'}})},'T2','isolated',false,false) ON CONFLICT(id) DO UPDATE SET config=sources.config||EXCLUDED.config`;
-  const [source]=await sql<SourceRow[]>`SELECT * FROM sources WHERE id=${sourceId}`;
-  const result=await fetchDetail(url,automatic?{...source,config:{...source.config,url:undefined}}:source,{title:true,date:true,body:true,summary:false},automatic?0:undefined);
-  if(!result.body?.text)throw new Error(automatic?'已发现链接，但本轮未取得可读正文。可以继续自动查找其他资料。':'当前抽取器没有取得可读正文，请补充可访问的网页版资料。');
-  const saved=await upsertMaterial({sourceId,url,title:existing&&automatic?existing.title:result.title||new URL(url).hostname,bodyText:result.body.text,bodyHtml:result.body.html,bodyStatus:'ok',publishedAt:result.publishedAt,publicationTime:result.publicationTime,via:'studio-pitch',backfill:'operator-reference'});
-  await audit(actor,'studio.material.extract',`content:${saved.articleId}`,automatic?'自动发现公开链接，复用正文抽取':'运营提供链接，复用正文抽取',null,{state:'ok',via:'studio-pitch'});
-  return saved.articleId;
-}
 async function linkedMaterial(id:string,existingUrl:string):Promise<Material>{
   const m=await studioMaterial(id);
   return {...m,first_party:false,hit_count:0,snippet:m.body_text?.slice(0,400)??'',existing_page:!!existingUrl&&canonical(m.url)===canonical(existingUrl)} as Material;
@@ -152,7 +109,7 @@ async function pitchModel<S extends z.ZodType>(options:ChatJsonOptions<S>,replay
 export async function preparePitch(id:string,version:number,actor:string,replay=false,research?:typeof discoverPitchEvidence){
   const [card]=await sql<Card[]>`SELECT * FROM studio_recommendations WHERE id=${id}`;
   const prep=card?.document.prep;
-  if(prep?.workflow_version===2){const {preparePitchV2}=await import('./studio-pitch-v2.ts');return preparePitchV2(id,version,actor,replay,research);}
+  if (prep?.workflow_version === 2) return preparePitchV2(id, version, actor, replay, research);
   if(!card||!prep||prep.version!==version||prep.status!=='preparing'&&!(replay&&prep.status==='failed'))return {reused:true};
   const receipts:NonNullable<Prep['metrics']>['receipts']=[];
   const start=performance.now();
@@ -260,7 +217,7 @@ export async function savePitchChoices(id:string,input:unknown,actor:string){
     const choices=editorialChoicesSchema.parse({...b,revision:b.choice_revision+1,additions:[...new Set(b.additions)]});
     const candidate={...prep,editorial_choices:choices};
     const pitch=confirmedPitch(candidate,{version:b.version,choice_revision:choices.revision,article_ids:b.article_ids,selected_title:b.selected_title,output_type:prep.output_type==='auto'?'guide':prep.output_type,outline:b.outline,engineer:{mode:'conservative'}});
-    if(prep.workflow_version===2){const {confirmedFragmentPlan}=await import('./studio-pitch-v2.ts');confirmedFragmentPlan(candidate,b,pitch);}
+    if (prep.workflow_version === 2) confirmedFragmentPlan(candidate, b, pitch);
     await tx`UPDATE studio_recommendations SET document=jsonb_set(document,'{prep,editorial_choices}',${tx.json(choices as never)}),updated_by=${actor},updated_at=now() WHERE id=${id}`;
     await audit(actor,'studio.pitch.choices',`studio-recommendation:${id}`,'保存方向与选填要求；未生成正文',null,{choice_revision:choices.revision,additions:choices.additions},{db:tx});
     return {id,choice_revision:choices.revision,editorial_choices:choices};
@@ -273,7 +230,7 @@ export async function confirmPitch(id:string,input:unknown,actor:string){
     if(!card)return null;if(card.task_id)return {id,status:'confirmed',task_id:card.task_id,reused:true};
     if(!card.document.prep)invalid('此卡没有备料结果。');
     const pitch=confirmedPitch(card.document.prep,b);
-    if(card.document.prep.workflow_version===2){const {confirmedFragmentPlan}=await import('./studio-pitch-v2.ts');pitch.fragments_plan=confirmedFragmentPlan(card.document.prep,b,pitch);}
+    if (card.document.prep.workflow_version === 2) pitch.fragments_plan = confirmedFragmentPlan(card.document.prep, b, pitch);
     for(const material of card.document.prep.materials!.filter(m=>b.article_ids.includes(m.id))){
       const [current]=await tx`SELECT revision FROM articles WHERE id=${material.id} FOR SHARE`;
       if(!current||current.revision!==material.revision)throw new Conflict('素材版本已变化，请重新备料。');
@@ -296,7 +253,7 @@ export async function runPitchJob(data:{cardId:string;version:number;actor:strin
   if(data.phase==='prepare')return preparePitch(data.cardId,data.version,data.actor);
   const [card]=await sql<Card[]>`SELECT * FROM studio_recommendations WHERE id=${data.cardId}`;
   if(card?.task_id&&card.document.prep?.version===data.version){
-    if(card.document.prep.workflow_version===2){const {generatePitchFragments}=await import('./studio-pitch-v2.ts');return generatePitchFragments(data.cardId,data.actor,{fragmentIndex:data.fragmentIndex,attemptTag:data.attemptTag});}
+    if (card.document.prep.workflow_version === 2) return generatePitchFragments(data.cardId, data.actor, { fragmentIndex: data.fragmentIndex, attemptTag: data.attemptTag });
     return generateStudioTask(card.task_id,data.actor);
   }
   return {reused:true};

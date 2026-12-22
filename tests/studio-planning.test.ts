@@ -14,7 +14,8 @@ import { stopBoss } from '@aihot/backend/jobs/queue';
 import { englishReviewHash } from '@aihot/backend/studio/studio-review-edits';
 import type { RevisionRequest } from '@aihot/backend/studio/studio-revision-edits';
 import { responseSchema, sha256 } from '../scripts/editorial-pilot-lib.ts';
-import {getPitch,savePitchChoices,confirmPitch,type Prep} from '../packages/backend/src/studio/studio-pitch.ts';
+import {getPitch,savePitchChoices,confirmPitch} from '../packages/backend/src/studio/studio-pitch.ts';
+import type { Prep } from '@aihot/backend/studio/studio-pitch-research';
 import {savePitchFacts,generatePitchFragments} from '../packages/backend/src/studio/studio-pitch-v2.ts';
 
 const actor='test:planning',suffix=tag();
