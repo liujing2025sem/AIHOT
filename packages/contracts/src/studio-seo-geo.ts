@@ -250,12 +250,7 @@ export const seoGeoBoardOptions = geoOutcomesFilter.safeExtend({
 export type SeoGeoBoardOptions = z.infer<typeof seoGeoBoardOptions>;
 export type DraftOption = Pick<SeoGeoDraftAuditInput, 'draftId'|'titleEn'|'titleZh'|'version'|'status'>;
 export type PersonaJudgment = { draftId: string; personaId: string; rating: number; rationale: string; buyerReactionPreview: string; recordedAt: string };
-export type SeoGeoBoardResponse = {
-  geoPersonas: GeoPersona[];
-  geoPersonasCustomized: boolean;
-  draftOptions: DraftOption[];
-  selectedDraftPersonaInput: (DraftOption & {bodyEn: string}) | null;
-  personaJudgments: PersonaJudgment[];
+export type GeoConversionKit = {
   conversionReadiness?: CommercialConversionReadiness | null;
   llmsTxtEntry?: string | null;
   cadConversionCalloutEn?: string | null;
@@ -263,6 +258,13 @@ export type SeoGeoBoardResponse = {
   projectMaterialCheck?: ProjectBidMaterialCheck | null;
   preBidChecklistEn?: string | null;
   rfiClarificationBlockEn?: string | null;
+};
+export type SeoGeoBoardResponse = GeoConversionKit & {
+  geoPersonas: GeoPersona[];
+  geoPersonasCustomized: boolean;
+  draftOptions: DraftOption[];
+  selectedDraftPersonaInput: (DraftOption & {bodyEn: string}) | null;
+  personaJudgments: PersonaJudgment[];
   outcomesSummary?: GeoOutcomesSummary;
   outcomesPanel?: GeoOutcomesPanel;
   baselineSeedPresent: boolean;
@@ -282,7 +284,7 @@ export type SeoGeoBoardResponse = {
 type BoardFunnel = Pick<SeoGeoBoardResponse, 'demand'|'questions'|'recommendations'|'drafts'|'social'|'outcomesSummary'>;
 export type ScopedSeoGeoBoard = BoardFunnel & (
   | ({view: 'discover'} & Pick<SeoGeoBoardResponse, 'gscPanel'|'semrushPanel'>)
-  | ({view: 'preflight'} & Pick<SeoGeoBoardResponse, 'draftAudits'|'draftOptions'|'selectedDraftPersonaInput'|'personaJudgments'|'geoPersonas'|'geoPersonasCustomized'|'conversionReadiness'|'llmsTxtEntry'|'cadConversionCalloutEn'|'d6ComplianceSummary'|'projectMaterialCheck'|'preBidChecklistEn'|'rfiClarificationBlockEn'>)
+  | ({view: 'preflight'} & Pick<SeoGeoBoardResponse, 'draftAudits'|'draftOptions'|'selectedDraftPersonaInput'|'personaJudgments'|'geoPersonas'|'geoPersonasCustomized'> & GeoConversionKit)
   | ({view: 'ops'; gscBatches: SearchBatch[]; semrushBatches: SearchBatch[]} & Pick<SeoGeoBoardResponse, 'baselineSeedPresent'|'connectors'|'receiptLedger'>)
   | ({view: 'outcomes'} & Pick<SeoGeoBoardResponse, 'outcomesPanel'|'draftOptions'>)
 );

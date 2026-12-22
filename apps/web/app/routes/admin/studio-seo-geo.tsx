@@ -55,11 +55,13 @@ export async function loader({ request }: Route.LoaderArgs) {
     const {
       draftAudits, geoPersonas, geoPersonasCustomized, draftOptions, selectedDraftPersonaInput, personaJudgments,
       conversionReadiness, llmsTxtEntry, cadConversionCalloutEn, d6ComplianceSummary,
+      projectMaterialCheck, preBidChecklistEn, rfiClarificationBlockEn,
     } = board;
     return {
-      view: board.view, funnel, draftAudits, draftSources: board.draftSources ?? null, projectMaterialCheck: board.projectMaterialCheck,
+      view: board.view, funnel, draftAudits, draftSources: board.draftSources ?? null,
       personas: {geoPersonas, geoPersonasCustomized, draftOptions, selectedDraftPersonaInput, personaJudgments},
-      conversionKit: {conversionReadiness, llmsTxtEntry, cadConversionCalloutEn, d6ComplianceSummary},
+      conversionKit: {conversionReadiness, llmsTxtEntry, cadConversionCalloutEn, d6ComplianceSummary,
+        projectMaterialCheck, preBidChecklistEn, rfiClarificationBlockEn},
       rubric: SEO_GEO_RUBRIC,
     } as const;
   }
@@ -358,19 +360,11 @@ export default function SeoGeoBoard({loaderData: data}: Route.ComponentProps) {
             evidenceGap={data.conversionKit.conversionReadiness?.checks.find(c => c.applicable && !c.passed)?.labelZh}/>
           <InterlockPreflightPanel key={data.personas.selectedDraftPersonaInput?.draftId+'@'+data.personas.selectedDraftPersonaInput?.version}
             draft={data.personas.selectedDraftPersonaInput} sources={data.draftSources} command={command}/>
-          <GeoConversionKitCard
-            selectedDraft={data.personas.selectedDraftPersonaInput}
-            selectedAudit={selectedAudit}
-            projectMaterialCheck={data.projectMaterialCheck}
-            conversionReadiness={data.conversionKit.conversionReadiness}
-            llmsTxtEntry={data.conversionKit.llmsTxtEntry}
-            cadConversionCalloutEn={data.conversionKit.cadConversionCalloutEn}
-            d6ComplianceSummary={data.conversionKit.d6ComplianceSummary}
-          />
+          <GeoConversionKitCard {...data.conversionKit} selectedDraft={data.personas.selectedDraftPersonaInput} selectedAudit={selectedAudit}/>
           <BuyerPersonaPreflightCard board={data.personas} command={command}/>
           <CustomerAssets/>
-          <TenderNoticePanel key={selectedAudit?.taskId} taskId={selectedAudit?.taskId} versions={data.projectMaterialCheck?.tenderNoticeVersions}/>
-          <CommercialKnowledgePanel linked={data.projectMaterialCheck??undefined} pending={id=>command.isPending('知识卡 '+id)} onBind={selectedAudit ? (card,remove)=>{
+          <TenderNoticePanel key={selectedAudit?.taskId} taskId={selectedAudit?.taskId} versions={data.conversionKit.projectMaterialCheck?.tenderNoticeVersions}/>
+          <CommercialKnowledgePanel linked={data.conversionKit.projectMaterialCheck??undefined} pending={id=>command.isPending('知识卡 '+id)} onBind={selectedAudit ? (card,remove)=>{
             void command.run('POST',endpoint+'/commercial-kb/bind',{taskId:selectedAudit.taskId,kind:card.kind,id:card.id,...(remove?{remove:true}:{})},
               {label:'知识卡 '+card.id,success:remove?'已解除关联。':'已关联为内部参考，可在项目资料体检中回读。'});
           } : undefined}/>

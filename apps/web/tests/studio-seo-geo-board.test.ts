@@ -152,6 +152,8 @@ for (const viewport of [{width:1440,height:900},{width:390,height:844}]) test('o
         : board.selectedDraftPersonaInput;
       return {
         ...board, view, selectedDraftPersonaInput,
+        preBidChecklistEn: 'Project schedule B — section 2.4',
+        rfiClarificationBlockEn: 'RFI 37 — service access clearance',
         outcomesSummary: summarizeGeoOutcomes(outcomes),
         outcomesPanel: {window:{windowStart:"2026-11-01",windowEnd:"2026-11-30"}, summary: summarizeGeoOutcomes(outcomes), outcomes, crmBaseline: CHIPSHOW_CRM_WIN_BASELINE },
         connectors:board.connectors.map(c => c.id === 'gsc_api' ? {...c, importedRows: board.gscPanel.totalRows} : c),
@@ -383,6 +385,13 @@ for (const viewport of [{width:1440,height:900},{width:390,height:844}]) test('o
     await page.getByRole('button',{name:'复制 llms.txt 词条'}).click();
     await expect(page.getByText('已复制 llms.txt 词条 ✓',{exact:true})).toBeVisible();
     const llmsCopied = await page.evaluate(() => navigator.clipboard.readText());
+    for (const [name, expected] of [
+      ['复制英文投标与进场核对清单', 'Project schedule B — section 2.4'],
+      ['复制英文 RFI 澄清块', 'RFI 37 — service access clearance'],
+    ]) {
+      await page.getByRole('button',{name}).click();
+      await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(expected);
+    }
     assert.match(llmsCopied, /Cabinet service guide/);
     assert.doesNotMatch(llmsCopied, /[\u3400-\u9fff]|AIHOT|Unishine|Hemao/i);
     await page.getByRole('button',{name:'复制英文 CAD 排布与荷载说明'}).click();

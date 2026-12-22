@@ -8,28 +8,19 @@ import {
   CHIPSHOW_CRM_WIN_BASELINE,
   evaluateProjectBidMaterialCheck,
   type BidEvaluationTier,
-  type CommercialConversionReadiness,
-  type D6ComplianceSummary,
+  type GeoConversionKit,
+  type SeoGeoBoardResponse,
   type D6EvidenceStatus,
   type DraftAudit,
-  type DraftOption,
-  type ProjectBidMaterialCheck,
   type RequirementApplicability,
   type RequirementEvidenceStatus,
 } from '@aihot/contracts/studio-seo-geo';
 import { useOperatorMode } from './operator-mode';
 import { Badge, Card, CopyActionButton } from './ui';
 
-type Props = {
-  selectedDraft: (DraftOption & { bodyEn: string }) | null;
+type Props = GeoConversionKit & {
+  selectedDraft: SeoGeoBoardResponse['selectedDraftPersonaInput'];
   selectedAudit?: DraftAudit;
-  conversionReadiness?: CommercialConversionReadiness | null;
-  llmsTxtEntry?: string | null;
-  cadConversionCalloutEn?: string | null;
-  d6ComplianceSummary?: D6ComplianceSummary | null;
-  projectMaterialCheck?: ProjectBidMaterialCheck | null;
-  preBidChecklistEn?: string | null;
-  rfiClarificationBlockEn?: string | null;
 };
 
 const disclosure = 'operator-disclosure mt-3 rounded-control bg-bg-sunk px-3 py-2 text-xs leading-6';
@@ -80,37 +71,23 @@ export function GeoConversionKitCard({
 
   // Strictly consume server-evaluated readiness; never run degraded client-side recalculation.
   const readiness = conversionReadiness ?? null;
-  const compliance: D6ComplianceSummary | null = d6ComplianceSummary ?? readiness?.d6ComplianceSummary ?? null;
+  const compliance = d6ComplianceSummary ?? readiness?.d6ComplianceSummary ?? null;
 
   // Generic no-project-context template stays usable even before a draft or project context is bound.
-  const genericBidCheck = useMemo(() => evaluateProjectBidMaterialCheck(), []);
-  const bidCheck = projectMaterialCheck ?? readiness?.projectMaterialCheck ?? genericBidCheck;
+  const bidCheck = useMemo(() => projectMaterialCheck ?? readiness?.projectMaterialCheck ??
+    evaluateProjectBidMaterialCheck(), [projectMaterialCheck, readiness?.projectMaterialCheck]);
 
-  // Template copy stays independently usable even when server readiness is unassessed.
-  const llmsLine = useMemo(() => {
-    if (llmsTxtEntry) return llmsTxtEntry;
-    if (!selectedDraft) return '';
-    return buildLlmsTxtEntry({
-      titleEn: selectedDraft.titleEn,
-      summaryEn: selectedDraft.bodyEn.slice(0, 220),
-    });
-  }, [llmsTxtEntry, selectedDraft]);
-
-  const cadCallout = useMemo(() => {
-    if (cadConversionCalloutEn) return cadConversionCalloutEn;
-    if (!selectedDraft) return buildCadConversionCalloutEn();
-    return buildCadConversionCalloutEn({ titleEn: selectedDraft.titleEn });
-  }, [cadConversionCalloutEn, selectedDraft]);
-
-  const preBidChecklist = useMemo(
-    () => preBidChecklistEn ?? readiness?.preBidChecklistEn ?? buildPreBidChecklistEn({ check: bidCheck }),
-    [preBidChecklistEn, readiness?.preBidChecklistEn, bidCheck],
-  );
-
-  const rfiBlock = useMemo(
-    () => rfiClarificationBlockEn ?? readiness?.rfiClarificationBlockEn ?? buildRfiClarificationBlockEn({ check: bidCheck }),
-    [rfiClarificationBlockEn, readiness?.rfiClarificationBlockEn, bidCheck],
-  );
+  // Earlier board responses supplied templates only inside readiness. A fresh board
+  // supplies the project-specific deliverables even before readiness is assessed.
+  const llmsLine = useMemo(() => llmsTxtEntry ?? (selectedDraft ? buildLlmsTxtEntry({
+    titleEn: selectedDraft.titleEn,
+    summaryEn: selectedDraft.bodyEn.slice(0, 220),
+  }) : ''), [llmsTxtEntry, selectedDraft]);
+  const cadCallout = useMemo(() => cadConversionCalloutEn ?? buildCadConversionCalloutEn({
+    titleEn: selectedDraft?.titleEn,
+  }), [cadConversionCalloutEn, selectedDraft?.titleEn]);
+  const preBidChecklist = preBidChecklistEn ?? readiness?.preBidChecklistEn ?? buildPreBidChecklistEn({ check: bidCheck });
+  const rfiBlock = rfiClarificationBlockEn ?? readiness?.rfiClarificationBlockEn ?? buildRfiClarificationBlockEn({ check: bidCheck });
 
   const crm = CHIPSHOW_CRM_WIN_BASELINE;
   const jsonLdText = selectedAudit?.schemaCopyable ? JSON.stringify(selectedAudit.jsonLd, null, 2) : '';

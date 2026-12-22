@@ -400,22 +400,16 @@ async function preflightPanel(tx: Tx, outcomes: readonly PublishedGeoOutcomeView
   const kitSeries = linkedOutcome?.linkedSeries.length ? linkedOutcome.linkedSeries : baseConversionReadiness?.detectedStockSeries;
   const bidInput = extractProjectBidInput(selectedRow, extracted.catalogRefs, kitSeries);
   const projectMaterialCheck = evaluateProjectBidMaterialCheck(bidInput);
-  const preBidChecklistEn = buildPreBidChecklistEn({
+  const bidKit = {
     check: projectMaterialCheck,
     context: bidInput.context,
     linkedSeries: kitSeries,
     titleEn: selectedRow?.titleEn ?? '',
     whatsappShortcode: linkedOutcome?.whatsappShortcode,
     externalReferences: extracted.structuredEvidenceRefs,
-  });
-  const rfiClarificationBlockEn = buildRfiClarificationBlockEn({
-    check: projectMaterialCheck,
-    context: bidInput.context,
-    linkedSeries: kitSeries,
-    titleEn: selectedRow?.titleEn ?? '',
-    whatsappShortcode: linkedOutcome?.whatsappShortcode,
-    externalReferences: extracted.structuredEvidenceRefs,
-  });
+  };
+  const preBidChecklistEn = buildPreBidChecklistEn(bidKit);
+  const rfiClarificationBlockEn = buildRfiClarificationBlockEn(bidKit);
   const conversionReadiness = baseConversionReadiness ? {
     ...baseConversionReadiness,
     projectMaterialCheck,
