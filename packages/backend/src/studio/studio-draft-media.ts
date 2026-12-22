@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
 import sharp from 'sharp';
-import type { Packet } from '@aihot/contracts/studio-handoff';
+import type { Packet, EditorialDraft } from '@aihot/contracts/studio-handoff';
 import { buildFigure, type FigureSpec } from './studio-figures.ts';
-import type { EditorialDraft, PublicationIssue } from './studio-publishing-content.ts';
+import type { PublicationIssue } from './studio-publishing-content.ts';
 
 type Render = typeof buildFigure;
 export type DraftMediaInput = {

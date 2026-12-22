@@ -6,7 +6,8 @@ import { briefGenerationSchema, buildBriefResponse, briefDraftSegments, evaluate
 import type { BriefMaterial } from '../packages/backend/src/studio/studio-materials.ts';
 import { composeStudioBrief, selectBriefEvents } from '../packages/backend/src/studio/studio-brief.ts';
 import { assessBriefMaterials } from '../packages/backend/src/studio/studio-brief-inspection.ts';
-import { evaluateDraft, type GateReport } from '../packages/backend/src/studio/editorial-gate.ts';
+import type { GateReport } from '@aihot/contracts/studio-handoff';
+import { evaluateDraft } from '../packages/backend/src/studio/editorial-gate.ts';
 import { config } from '../packages/backend/src/config.ts';
 
 const at = '2026-11-09T00:00:00.000Z';
@@ -185,7 +186,7 @@ test('portable task handoff keeps the dedicated one-brief format and never repre
 
 test('event gates use only that event sources and preserve full-document and source offsets', () => {
   const { packet, response } = fixture(), draft = response.drafts[0], calls: Packet[] = [];
-  const gate = evaluateBriefDraft(packet, draft, {}, (scoped, fragment): GateReport => {
+  const gate = evaluateBriefDraft(packet, draft, (scoped, fragment): GateReport => {
     calls.push(scoped);
     const start = fragment.body_en.indexOf('Maker 2 says');
     return { version: 'test', mandatoryReview: [], blocked: start >= 0, findings: start < 0 ? [] : [

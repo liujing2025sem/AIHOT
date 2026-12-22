@@ -1,3 +1,4 @@
+import type { EditorialConfirmation, EditorialIssue, EditorialIssues, Finding, GateReport } from '@aihot/contracts/studio-handoff';
 import { CHIPSHOW_OWNED_DOMAINS } from '@aihot/contracts/chipshow-sites';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useBeforeUnload, useBlocker, useLoaderData, useRevalidator, useSearchParams, type LoaderFunctionArgs } from 'react-router';
@@ -11,15 +12,11 @@ import { AdminPage, Badge, Button, ButtonLink, Card, Time } from '../../features
 type Blog = { id: string; title_zh: string; title_en: string; status: string; version: number };
 type ReadyDraft = Blog & { deliveryConfirmed: boolean };
 type CoverCheck = { confirmed?: boolean; confirmedVersion?: number | null };
-type Confirmation = { issueId: string; fingerprint: string };
-type Finding = { field: string; start: number; end: number; quote: string; reason: string };
-type Issue = { id: string; fingerprint: string; ruleId: string; severity: 'BLOCK' | 'WARN'; title: string;
-  confirmable: boolean; count: number; wordByWord?: boolean; occurrences: Finding[] };
 type SocialDocument = { platform: 'facebook' | 'linkedin'; language: 'en' | 'zh'; title: string; body: string; blog_url: string;
   source: { url: string; revision: number; published_at: string | null };
   news_status: 'reported' | 'unconfirmed' | 'confirmed' | 'denied' | 'corrected' };
 type Social = { id: string; draft_id: string; parent_version: number; document: SocialDocument; status: 'draft' | 'approved'; version: number;
-  confirmations: Confirmation[]; stale: boolean; gate: { blocked: boolean }; issues: { items: Issue[] };
+  confirmations: EditorialConfirmation[]; stale: boolean; gate: GateReport; issues: EditorialIssues;
   counts: { wordCount: number; characterCount: number }; updated_at: string; reviewed_at: string | null; reviewed_by: string | null };
 type Data = { rows: Social[]; blogs: Blog[]; readyDrafts: ReadyDraft[] };
 const control = 'mt-2 w-full min-w-0 rounded-control border border-control-border bg-surface p-3 text-sm leading-6';
@@ -207,7 +204,7 @@ function DeriveForm({ blogs, initialDraft, onCreated }: { blogs: Blog[]; initial
 function SocialEditor({ row, parent, onDerive }: { row: Social; parent?: Blog; onDerive: () => void }) {
   const [saved, setSaved] = useState(row);
   const [document, setDocument] = useState(row.document);
-  const [checked, setChecked] = useState<Confirmation[]>(row.confirmations ?? []);
+  const [checked, setChecked] = useState<EditorialConfirmation[]>(row.confirmations ?? []);
   const [note, setNote] = useState('');
   const [previewOpen, setPreviewOpen] = useState(false);
   const titleRef = useRef<HTMLInputElement>(null), bodyRef = useRef<HTMLTextAreaElement>(null);
@@ -218,7 +215,7 @@ function SocialEditor({ row, parent, onDerive }: { row: Social; parent?: Blog; o
   const stale = row.stale || saved.stale;
   const issues = row.version === saved.version ? row.issues.items : saved.issues.items;
   const blocked = issues.some(issue => issue.severity === 'BLOCK') || (row.version === saved.version ? row.gate.blocked : saved.gate.blocked);
-  const isChecked = (issue: Issue) => checked.some(item => item.issueId === issue.id && item.fingerprint === issue.fingerprint);
+  const isChecked = (issue: EditorialIssue) => checked.some(item => item.issueId === issue.id && item.fingerprint === issue.fingerprint);
   const confirmations = issues.filter(issue => issue.confirmable && issue.severity === 'WARN' && isChecked(issue)).map(issue => ({ issueId: issue.id, fingerprint: issue.fingerprint }));
   const missing = issues.filter(issue => issue.severity === 'WARN' && !isChecked(issue)).length;
   const locked = busy || dirty || stale || changedRemotely;

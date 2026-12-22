@@ -1,7 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { z } from 'zod';
-import type { Packet, Response } from '@aihot/contracts/studio-handoff';
-import type { Finding } from './editorial-gate.ts';
+import type { Packet, EditorialDraft, Finding } from '@aihot/contracts/studio-handoff';
 
 const schema=z.array(z.object({id:z.string().min(1),match:z.string().min(2).max(300),action:z.enum(['deny','confirm']),conservative:z.string().min(1).max(500)}).strict()).max(30);
 export function companyFactRules(){
@@ -10,7 +9,7 @@ export function companyFactRules(){
   try{return {configured:true,rules:schema.parse(JSON.parse(readFileSync(path,'utf8')))};}
   catch{throw Object.assign(new Error('公司事实文件无法读取或格式不正确，请维护人检查私有配置。'),{statusCode:400});}
 }
-export function pitchDraftFindings(packet:Packet,draft:Response['drafts'][number]):Finding[]{
+export function pitchDraftFindings(packet:Packet,draft:EditorialDraft):Finding[]{
   if(!packet.pitch)return [];
   const out:Finding[]=[];
   const rules=companyFactRules().rules;

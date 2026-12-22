@@ -3,16 +3,15 @@ import { load } from 'cheerio';
 import { marked } from 'marked';
 import sanitizeHtml from 'sanitize-html';
 import { ENTITIES } from '@aihot/industry/taxonomy';
-import type { Packet, Response } from '@aihot/contracts/studio-handoff';
+import type { Packet, EditorialDraft, Finding } from '@aihot/contracts/studio-handoff';
 import { config } from '../config.ts';
 import { isBlockedAddress } from '../lib/url.ts';
-import { evaluateDraft, type Finding } from './editorial-gate.ts';
+import { evaluateDraft } from './editorial-gate.ts';
 import { companyFactRules } from './studio-company-facts.ts';
 import { redactPitch } from './studio-pitch-evidence.ts';
 import { publicationStatus } from './studio-publication.ts';
 
 export type PublicationIssue = { code: string; message: string };
-export type EditorialDraft = Response['drafts'][number];
 const words = (text: string) => [...text.matchAll(/[a-zA-Z]+(?:['’-][a-zA-Z]+)*/g)];
 const comparable = (text: string) => text.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
 const escaped = (value: string) => value.replace(/[.*+?^$(){}|[\]\\]/g, '\\$&');

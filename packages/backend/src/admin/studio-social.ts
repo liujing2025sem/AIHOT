@@ -3,11 +3,11 @@ import { z } from 'zod';
 import { sql, type Db } from '../db.ts';
 import { audit, Conflict } from '../audit.ts';
 import { studioDraft, exportStudioDraft } from '../studio/studio.ts';
-import { evaluateDraft, type GateReport } from '../studio/editorial-gate.ts';
-import { buildEditorialIssues, validateEditorialConfirmations, type EditorialConfirmation, type EditorialDraft } from '../studio/editorial-issues.ts';
+import { evaluateDraft } from '../studio/editorial-gate.ts';
+import { buildEditorialIssues, gateReport, validateEditorialConfirmations } from '../studio/editorial-issues.ts';
 import { publicationStatus } from '../studio/studio-publication.ts';
 import { assertPublicEnglish } from '../../../../site/editorial.ts';
-import { responseSchema, type Packet } from '@aihot/contracts/studio-handoff';
+import { responseSchema, type Packet, type EditorialDraft, type EditorialConfirmation } from '@aihot/contracts/studio-handoff';
 import { sha256 } from '../lib/ids.ts';
 import { packetSchema } from '../studio/studio-handoff.ts';
 
@@ -91,9 +91,7 @@ export function evaluateStudioSocial(packet: Packet, document: StudioSocialDocum
       }
     }
   }
-  const gate: GateReport = { version: `${raw.version}/social-1`, findings,
-    blocked: findings.some(finding => finding.severity === 'BLOCK'),
-    mandatoryReview: [...new Set(findings.filter(finding => finding.severity === 'WARN').map(finding => finding.ruleId))] };
+  const gate = { ...gateReport(findings), version: `${raw.version}/social-1` };
   return { gate, issues: buildEditorialIssues(reviewPacket, draft, gate) };
 }
 

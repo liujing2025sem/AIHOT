@@ -110,3 +110,31 @@ export const responseSchema = z.object({
   }).strict()),
 }).strict();
 export type Response = z.infer<typeof responseSchema>;
+
+// Review results travel from the server to both the article and social editors.
+export type Finding = {
+  ruleId: string; severity: 'BLOCK' | 'WARN'; field: string;
+  start: number; end: number; quote: string; reason: string;
+};
+export type GateReport = { version: string; blocked: boolean; findings: Finding[]; mandatoryReview: string[] };
+export type EditorialDraft = Response['drafts'][number];
+export type EditorialConfirmation = { issueId: string; fingerprint: string };
+export type EditorialIssue = {
+  id: string; fingerprint: string; ruleId: string; severity: Finding['severity'];
+  kind: 'finding' | 'mandatory-review'; title: string;
+  wordByWord?: boolean;
+  group: 'required' | 'recommended'; requiredForApproval: true; confirmable: boolean;
+  object: { kind: 'source' | 'draft' | 'quote' | 'occurrence'; key: string; label: string };
+  source: EditorialDraft['source'];
+  /** Every input finding survives, including repeated identical records. UTF-16 [start,end). */
+  occurrences: (Finding & { context: { field: string; text: string } })[];
+  count: number;
+};
+export type EditorialIssues = {
+  version: string; items: EditorialIssue[];
+  summary: {
+    blocked: boolean; issueCount: number; findingCount: number; blockCount: number; warningCount: number;
+    blockIssueCount: number; warningIssueCount: number; mandatoryReviewCount: number;
+    requiredCount: number; recommendedCount: number; requiredConfirmationCount: number;
+  };
+};

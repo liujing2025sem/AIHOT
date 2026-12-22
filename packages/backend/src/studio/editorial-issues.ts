@@ -1,28 +1,17 @@
 import { createHash } from 'node:crypto';
-import type { Packet, Response } from '@aihot/contracts/studio-handoff';
-import type { Finding, GateReport } from './editorial-gate.ts';
+import type {
+  Packet, Finding, GateReport, EditorialDraft, EditorialConfirmation, EditorialIssue, EditorialIssues,
+} from '@aihot/contracts/studio-handoff';
 
-export type EditorialDraft = Response['drafts'][number];
-export type EditorialConfirmation = { issueId: string; fingerprint: string };
-export type EditorialIssue = {
-  id: string; fingerprint: string; ruleId: string; severity: Finding['severity'];
-  kind: 'finding' | 'mandatory-review'; title: string;
-  wordByWord?: boolean;
-  group: 'required' | 'recommended'; requiredForApproval: true; confirmable: boolean;
-  object: { kind: 'source' | 'draft' | 'quote' | 'occurrence'; key: string; label: string };
-  source: EditorialDraft['source'];
-  /** Every input finding survives, including repeated identical records. UTF-16 [start,end). */
-  occurrences: (Finding & { context: { field: string; text: string } })[];
-  count: number;
-};
-export type EditorialIssues = {
-  version: string; items: EditorialIssue[];
-  summary: {
-    blocked: boolean; issueCount: number; findingCount: number; blockCount: number; warningCount: number;
-    blockIssueCount: number; warningIssueCount: number; mandatoryReviewCount: number;
-    requiredCount: number; recommendedCount: number; requiredConfirmationCount: number;
+export function gateReport(findings: Finding[], mandatoryReview?: string[]): GateReport {
+  return {
+    version: 'editorial-gate/1',
+    blocked: findings.some(f => f.severity === 'BLOCK'),
+    findings,
+    mandatoryReview: mandatoryReview ?? [...new Set(findings.filter(f => f.severity === 'WARN').map(f => f.ruleId))],
   };
-};
+}
+
 export type EditorialConfirmationError = {
   code: 'invalid-input' | 'unknown-issue' | 'stale-fingerprint' | 'block-not-confirmable';
   issueId?: string;

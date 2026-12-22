@@ -1,7 +1,6 @@
-import type { Response } from '@aihot/contracts/studio-handoff';
+import type { EditorialDraft as Draft } from '@aihot/contracts/studio-handoff';
 import { editorialDirection, assertPublicEnglish } from '../../../../site/editorial.ts';
 
-type Draft = Response['drafts'][number];
 type SourceDateContext = { publicationTime: string | null; utcOffset: string };
 
 const UTC_OFFSET = /^[+-](?:(?:0\d|1[0-3]):[0-5]\d|14:00)$/;

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Packet, Response } from '../scripts/editorial-pilot-lib.ts';
-import { editorialGate, evaluateDraft, type GateContext, type GateReport } from '../packages/backend/src/studio/editorial-gate.ts';
+import type { GateReport } from '@aihot/contracts/studio-handoff';
+import { editorialGate, evaluateDraft, type GateContext } from '../packages/backend/src/studio/editorial-gate.ts';
 import { buildEditorialIssues } from '../packages/backend/src/studio/editorial-issues.ts';
 import { IDENTITY_LEXICON } from '@aihot/industry/taxonomy';
 import { publicDraft } from '../packages/backend/src/studio/studio-publication.ts';

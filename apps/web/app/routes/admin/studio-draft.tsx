@@ -1,3 +1,4 @@
+import type { EditorialConfirmation, EditorialIssues, Finding, GateReport } from '@aihot/contracts/studio-handoff';
 import { useState, useEffect, useRef, useCallback, type Ref } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router';
 import { ExternalLink, FileCheck2, FileText, History, Link2, LocateFixed, MessageSquareText, Save, ShieldAlert } from 'lucide-react';
@@ -54,8 +55,6 @@ type Document = {
   source: { url: string; revision: number; published_at: string | null };
 };
 type SourceSnapshot = { binding: { article_id: string; url: string }; title: string; body_text: string | null };
-type Finding = { ruleId: string; severity: 'BLOCK' | 'WARN'; field: string; start: number; end: number; quote: string; reason: string };
-type Issue = { id: string; fingerprint: string; ruleId: string; severity: 'BLOCK' | 'WARN'; title: string; group: 'required' | 'recommended'; confirmable: boolean; count: number; occurrences: Finding[] };
 const issueRemedies: Record<string, string> = {
   D1: '按上方具体原因核对当前稿件、绑定原文及编辑计划。只修改允许编辑的内容；需要依据时先补证据，原文保留段保持不变。',
   D2: '核对排名所依据的独立评测与比较条件。缺少依据时，删除排名承诺，保留可核对的事实。',
@@ -99,9 +98,9 @@ type Detail = {
   upgrade_context?: UpgradeContext | null;
   engineer_review?: {mode:'conservative'|'engineer';name:string;reply:string;answers:{question_id:string;choice:string;note?:string}[]}|null;
   source_snapshot: { body_text: string | null; title: string };
-  issues: { items: Issue[]; summary: { findingCount: number; issueCount: number; requiredCount: number; recommendedCount: number } };
-  confirmed_issues: { issueId: string; fingerprint: string }[];
-  gate: { blocked: boolean; findings: Finding[]; mandatoryReview: string[] };
+  issues: EditorialIssues;
+  confirmed_issues: EditorialConfirmation[];
+  gate: GateReport;
   id: string; document: Document; status: string; version: number; updated_at: string;
   geoSite: 'global' | 'us' | 'eu' | null;
   material: { title: string; body_text: string; revision: number };

@@ -2,12 +2,11 @@
 import { createHash } from 'node:crypto';
 import { load } from 'cheerio';
 import { CATEGORIES } from '@aihot/industry/taxonomy';
-import { briefMetadataSchema, type BriefSelection, type BriefMetadata, type GeneratedBrief, type Packet, type Response, type SourceBinding } from '@aihot/contracts/studio-handoff';
-import type { Finding, GateContext, GateReport } from './editorial-gate.ts';
+import { briefMetadataSchema, type BriefSelection, type BriefMetadata, type GeneratedBrief, type Packet, type Response, type SourceBinding, type EditorialDraft as Draft, type Finding, type GateReport } from '@aihot/contracts/studio-handoff';
+import { gateReport } from './editorial-issues.ts';
 
 export { briefSelectionSchema, briefMetadataSchema, briefGenerationSchema, type BriefSelection, type BriefMetadata } from '@aihot/contracts/studio-handoff';
 
-type Draft = Response['drafts'][number];
 const esc = (value: string) => value.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 const fail = (message: string): never => { throw Object.assign(new Error(message), { statusCode: 400 }); };
@@ -164,7 +163,7 @@ export function briefDraftSegments(draft: Draft) {
 }
 
 /** The callback is the existing gate, so brief support cannot introduce a weaker parallel gate. */
-export function evaluateBriefDraft(packet: Packet, draft: Draft, context: GateContext, evaluate: (packet: Packet, draft: Draft, context: GateContext) => GateReport): GateReport {
+export function evaluateBriefDraft(packet: Packet, draft: Draft, evaluate: (packet: Packet, draft: Draft) => GateReport): GateReport {
   const findings: Finding[] = [], mandatory = new Set<string>();
   const block = (reason: string) => findings.push({ ruleId: 'D1', severity: 'BLOCK', field: 'body_en', start: 0, end: Math.min(300, draft.body_en.length), quote: draft.body_en.slice(0, 300), reason });
   let segments: ReturnType<typeof briefDraftSegments>;
@@ -172,7 +171,7 @@ export function evaluateBriefDraft(packet: Packet, draft: Draft, context: GateCo
     validateBriefResponse(packet, { task_id: packet.task_id, run_id: 'current-brief-review', producer: { agent_id: 'editorial-gate', model: null, input_files: ['current draft'] },
       decisions: packet.articles.map(a => ({ article_id: a.binding.article_id, decision: 'KEEP', reason_zh: '当前稿结构核对，不代表批准。' })), drafts: [draft] });
     segments = briefDraftSegments(draft);
-  } catch (error) { block(error instanceof Error ? error.message : '短讯结构无法核验。'); return { version: 'editorial-gate/1', blocked: true, findings, mandatoryReview: [] }; }
+  } catch (error) { block(error instanceof Error ? error.message : '短讯结构无法核验。'); return gateReport(findings); }
   const scopedPacket = (ids: string[]) => {
     const selected = ids.map(value => packet.articles.find(a => a.binding.article_id === value)).filter((a): a is Packet['articles'][number] => !!a);
     if (selected.length !== ids.length) block('短讯来源快照缺失，不能批准。');
@@ -186,7 +185,7 @@ export function evaluateBriefDraft(packet: Packet, draft: Draft, context: GateCo
     const pieces = [{ draft: segment.draft, offset: segment.bodyOffset, zh: segment.zh },
       ...(segment.highlight ? [{ draft: { ...segment.draft, body_en: draft.body_en.slice(segment.highlight.start, segment.highlight.end), review_zh: '' }, offset: segment.highlight.start, zh: null }] : [])];
     for (const piece of pieces) {
-      const result = evaluate(scope.packet, piece.draft, context);
+      const result = evaluate(scope.packet, piece.draft);
       result.mandatoryReview.forEach(reason => mandatory.add(reason));
       for (const f of result.findings) {
       if (f.field === 'body_en') findings.push({ ...f, start: f.start + piece.offset, end: f.end + piece.offset, quote: draft.body_en.slice(f.start + piece.offset, f.end + piece.offset) });
@@ -202,9 +201,9 @@ export function evaluateBriefDraft(packet: Packet, draft: Draft, context: GateCo
   // Keep offsets stable while auditing issue title, three highlights, meta and any text outside events.
   const masked = (text: string, ranges: { start: number; end: number }[]) => ranges.reduce((value, r) => value.slice(0, r.start) + value.slice(r.start, r.end).replace(/[^\n]/g, ' ') + value.slice(r.end), text);
   const scope = scopedPacket(packet.articles.map(a => a.binding.article_id));
-  const global = evaluate(scope.packet, { ...draft, brief: undefined, body_en: masked(draft.body_en, segments.flatMap(s => [{ start: s.bodyOffset, end: s.bodyEnd }, ...(s.highlight ? [s.highlight] : [])])), review_zh: masked(draft.review_zh, segments.flatMap(s => s.zh ? [s.zh] : [])) }, context);
+  const global = evaluate(scope.packet, { ...draft, brief: undefined, body_en: masked(draft.body_en, segments.flatMap(s => [{ start: s.bodyOffset, end: s.bodyEnd }, ...(s.highlight ? [s.highlight] : [])])), review_zh: masked(draft.review_zh, segments.flatMap(s => s.zh ? [s.zh] : [])) });
   global.mandatoryReview.forEach(reason => mandatory.add(reason));
   findings.push(...global.findings.filter(f => f.field !== 'source.body_text').map(f => f.field === 'body_en' ? { ...f, quote: draft.body_en.slice(f.start, f.end) } : f));
   const unique = [...new Map(findings.map(f => [JSON.stringify([f.ruleId, f.severity, f.field, f.start, f.end, f.reason]), f])).values()];
-  return { version: 'editorial-gate/1', blocked: unique.some(f => f.severity === 'BLOCK'), findings: unique, mandatoryReview: [...mandatory] };
+  return gateReport(unique, [...mandatory]);
 }

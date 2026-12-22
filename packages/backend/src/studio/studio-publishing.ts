@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { CATEGORIES } from '@aihot/industry/taxonomy';
-import { responseSchema, safeId, type Packet } from '@aihot/contracts/studio-handoff';
+import { responseSchema, safeId, type Packet, type EditorialDraft } from '@aihot/contracts/studio-handoff';
 import { sha256 } from '../lib/ids.ts';
 import { packetSchema } from './studio-handoff.ts';
 import { resolveWordPressPlacement, studioWordPressReceipt, studioWordPressSlug, wordpressClient, wordpressSettings, WordPressError } from './studio-wordpress.ts';
@@ -10,11 +10,10 @@ import { sql, type Db, type Tx } from '../db.ts';
 import { enqueue, QUEUES, type JobData } from '../jobs/queue.ts';
 import { chatJson } from '../providers/llm.ts';
 import { createStudioTask, studioGenerationStatus, studioTask } from './studio.ts';
-import { preparePublicationCopy, type EditorialDraft, type PublicationIssue } from './studio-publishing-content.ts';
+import { preparePublicationCopy, sameWordPressHtml, type PublicationIssue } from './studio-publishing-content.ts';
 import { equivalentPage, figureSpecSchema, wpFigures, wpMeta, wpPreviousRevision, wpRead, wpReserve, wpRetry,
   wpUpdateTarget, wpVerify, wpWrite, type Visibility, type PublishedFigure } from './studio-publishing-wordpress.ts';
 import { checkedUpdatePatch, publicStudioTitle, studioUpgradeContext, updateBaselineHash } from './studio-upgrade.ts';
-import { sameWordPressHtml } from './studio-publishing-content.ts';
 import { ManualDeliveryError, requireStudioWordPressWrite } from './studio-delivery.ts';
 
 const settingKey = 'studio.publishing';
