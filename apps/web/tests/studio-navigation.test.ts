@@ -39,6 +39,7 @@ test('query tabs and unrelated route prefixes cannot both be active', () => {
 
 test('admin configuration keeps edits while operators navigate and inspect data', async t => {
   const writes: string[] = [];
+  const sourceRequests: {kind:string; participation_mode:string; config:unknown; tags?:string[]}[] = [];
   const channels = ['deepseek', 'custom'].map(id => ({ id, name: id === 'custom' ? 'Custom' : 'DeepSeek', baseUrl: `https://${id}.example.test/v1`, model: 'fixture-model', enabled: true, active: id === 'deepseek', hasKey: false, maskedKey: null, keySource: 'missing' }));
   const channelData = { channels, activeId: 'deepseek', source: 'settings', modelCallsEnabled: false };
   const source = { id: 'fixture', name: 'Saved source', kind: 'rss', enabled: true, interval_minutes: 30, tier: 'official', participation_mode: 'editorial', signal_group_id: null, first_party: false, owner_entity_id: null, site_fulltext: false, syndicate_fulltext: false, tags: [], config: { url: 'https://source.example.test/feed', timezone: '+08:00' }, created_at: '2026-11-20T08:00:00Z', updated_at: '2026-11-20T08:00:00Z', health: 'ok', fail_count: 0 };
@@ -52,6 +53,12 @@ test('admin configuration keeps edits while operators navigate and inspect data'
       const body = JSON.parse(text);
       Object.assign(channels[1]!, { baseUrl: body.baseUrl.trim(), model: body.model.trim(), enabled: body.enabled, hasKey: true, maskedKey: '***fixture' });
       return channelData;
+    }
+    if (req.method === 'POST' && ['/api/admin/sources','/api/admin/sources/preview'].includes(url.pathname)) {
+      let raw = ''; for await (const chunk of req) raw += chunk;
+      sourceRequests.push(JSON.parse(raw));
+      return url.pathname.endsWith('/preview') ? {ms:10,count:0,items:[]}
+        : {created:false,duplicate:{id:'fixture',name:'Saved source'}};
     }
     if (url.pathname === '/api/admin/sources/fixture') {
       if (req.method === 'PATCH') {
@@ -99,8 +106,41 @@ test('admin configuration keeps edits while operators navigate and inspect data'
     assert.deepEqual(writes, ['/api/admin/channels/custom']);
   });
 
+  await t.test('a new source previews the same mode and configuration it creates', async () => {
+    await visit(page, web.origin + '/admin/sources/new');
+    await page.getByLabel('ID', {exact:true}).fill('draft-source');
+    await page.getByLabel('名称', {exact:true}).fill('Test source');
+    await page.getByLabel('参与方式').selectOption('isolated');
+    await page.getByLabel('标签（逗号分隔）').fill('driver， LED');
+    const input = page.getByLabel('采集配置（JSON）');
+    await input.fill('null');
+    await expect(page.getByRole('button',{name:'预览抓取'})).toBeDisabled();
+    await expect(page.getByRole('button',{name:'创建',exact:true})).toBeDisabled();
+    await input.fill('{"url":"https://example.test/feed"}');
+    await page.getByRole('button',{name:'预览抓取'}).click();
+    await expect(page.getByText('预览：0 条', {exact:false})).toBeVisible();
+    await page.getByRole('button',{name:'创建',exact:true}).click();
+    await expect(page.getByText('这个地址已经在监控', {exact:false})).toBeVisible();
+    assert.equal(sourceRequests.length,2);
+    for (const request of sourceRequests) {
+      assert.equal(request.participation_mode, 'isolated');
+      assert.deepEqual(request.config, {url:'https://example.test/feed'});
+    }
+    assert.deepEqual(sourceRequests[1].tags, ['driver','LED']);
+  });
+
   await t.test('pausing a source preserves its unsaved name and config', async () => {
     await visit(page, web.origin + '/admin/sources/fixture');
+    const saveButton = page.getByRole('button', { name: '保存', exact: true });
+    const sourceConfig = page.getByLabel('采集配置（JSON）');
+    await page.getByLabel('标签（逗号分隔）').fill(' , ，  ');
+    await expect(saveButton).toBeDisabled();
+    await sourceConfig.fill('[]');
+    await expect(page.getByText('采集配置必须是 JSON 对象。')).toBeVisible();
+    await expect(saveButton).toBeDisabled();
+    await page.getByRole('button', { name: '还原' }).click();
+    await expect(sourceConfig).toHaveValue(JSON.stringify(source.config, null, 2));
+    await page.getByLabel('标签（逗号分隔）').fill('power， LED ,');
     await page.getByLabel('名称', { exact: true }).fill('Unfinished source edit');
     const config = '{"url":"https://edited.example.test/feed","timezone":"+08:00"}';
     await page.getByLabel('采集配置（JSON）').fill(config);
@@ -119,6 +159,9 @@ test('admin configuration keeps edits while operators navigate and inspect data'
     await save.getByRole('button', { name: '确认', exact: true }).click();
     await expect(page.getByRole('button', { name: '保存', exact: true })).toBeDisabled();
     assert.equal(source.name, 'Unfinished source edit');
+    assert.deepEqual(source.tags, ['power', 'LED']);
+    await page.getByLabel('标签（逗号分隔）').fill('power，LED');
+    await expect(saveButton).toBeDisabled();
     assert.equal(source.config.url, 'https://edited.example.test/feed');
     await page.getByLabel('采集配置（JSON）').fill('{"timezone":"+08:00","url":"https://edited.example.test/feed"}');
     await page.getByRole('button', { name: '保存', exact: true }).click();

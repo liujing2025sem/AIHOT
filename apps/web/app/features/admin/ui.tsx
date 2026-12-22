@@ -1,6 +1,7 @@
 // Shared admin building blocks: page frame, cards, stats, badges, tables, buttons, fields and a
 // reason dialog (manual changes always carry a reason for the audit log).
 import { cloneElement, createContext, isValidElement, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import type { AdminAuditEntry } from "@aihot/contracts/admin";
 import { Link, useSearchParams } from "react-router";
 import { Check, Copy, LoaderCircle } from "lucide-react";
 import { Button as LibraryButton } from "../../components/ui/primitives/button";
@@ -92,6 +93,23 @@ export function Time({ at, title }: { at: string | null | undefined; title?: str
     <time dateTime={String(at)} title={title ?? bj(at, true)} className="num whitespace-nowrap" suppressHydrationWarning>
       {ago(at)}
     </time>
+  );
+}
+
+export function ChangeHistory({ entries, empty }: { entries: readonly AdminAuditEntry[]; empty: string }) {
+  return (
+    <Card title="修改记录">
+      {entries.length ? (
+        <ul className="space-y-3 text-[12.5px]">
+          {entries.map((h, i) => (
+            <li key={i}>
+              <div className="text-ink-2"><span className="font-medium">{h.action}</span> · {h.actor} · {bj(h.created_at)}</div>
+              {h.reason && <div className="text-ink-3">{h.reason}</div>}
+            </li>
+          ))}
+        </ul>
+      ) : <Empty>{empty}</Empty>}
+    </Card>
   );
 }
 
