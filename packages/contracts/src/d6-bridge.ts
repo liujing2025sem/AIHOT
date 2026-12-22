@@ -149,18 +149,9 @@ export const d6BridgeLinkSchema = z.object({
   series_link_scope: z.enum([D6_SERIES_BOM_GUARD, 'unmapped']).default(D6_SERIES_BOM_GUARD),
 });
 
-export const d6UpstreamSupplierRecordSchema = universalCoreEnvelopeSchema.extend({
+const d6EvidenceRecord = universalCoreEnvelopeSchema.extend({
   sub_domain: z.literal('D6'),
-  entity_type: z.literal('upstream_spec'),
-  evidence_identity: z.literal('UPSTREAM_SUPPLIER_REF'),
   source_url: z.url(),
-  vendor: z.string().trim().min(1).max(160),
-  category: z.enum(D6_UPSTREAM_EXTENSIBLE_CATEGORIES),
-  model_or_version: z.string().trim().min(1).max(200),
-  lifecycle_stage: z.enum(D6_LIFECYCLE_STAGES),
-  delta_summary_zh: z.string().trim().min(1).max(2000),
-  delta_specs_with_conditions: z.union([z.array(z.string().trim().min(1)).min(1), z.string().trim().min(1)]),
-  caveats_or_limits: z.string().trim().min(1).max(1000),
   source_tier: z.enum(SOURCE_TIERS),
   news_window_bucket: z.string().trim().min(1).max(60).nullable(),
   impacted_chipshow_lanes: z.array(z.string().trim().min(1)).default([]),
@@ -170,21 +161,31 @@ export const d6UpstreamSupplierRecordSchema = universalCoreEnvelopeSchema.extend
   routing_fallback_reason: routingFallbackReasonSchema,
   taste_basis: tasteBasisSchema.optional(),
   commercial_basis: commercialBasisSchema.optional(),
-  linked_chipshow_series: z.array(d1SeriesSchema).max(6).default([]),
-  series_link_scope: z.enum([D6_SERIES_BOM_GUARD, 'unmapped']).default(D6_SERIES_BOM_GUARD),
+  linked_chipshow_series: d6BridgeLinkSchema.shape.linked_chipshow_series,
+  series_link_scope: d6BridgeLinkSchema.shape.series_link_scope,
   calibration_status: z.literal(D6_SCORING_CALIBRATION.calibration_status).default(D6_SCORING_CALIBRATION.calibration_status),
   ext_payload: extPayloadSchema.default({}),
 }).refine(
   row => row.published_at !== null || row.news_window_bucket === null,
   { message: 'news_window_bucket must be null when published_at is null', path: ['news_window_bucket'] },
 );
+
+export const d6UpstreamSupplierRecordSchema = d6EvidenceRecord.safeExtend({
+  entity_type: z.literal('upstream_spec'),
+  evidence_identity: z.literal('UPSTREAM_SUPPLIER_REF'),
+  vendor: z.string().trim().min(1).max(160),
+  category: z.enum(D6_UPSTREAM_EXTENSIBLE_CATEGORIES),
+  model_or_version: z.string().trim().min(1).max(200),
+  lifecycle_stage: z.enum(D6_LIFECYCLE_STAGES),
+  delta_summary_zh: z.string().trim().min(1).max(2000),
+  delta_specs_with_conditions: z.union([z.array(z.string().trim().min(1)).min(1), z.string().trim().min(1)]),
+  caveats_or_limits: z.string().trim().min(1).max(1000),
+});
 export type D6UpstreamSupplierRecord = z.infer<typeof d6UpstreamSupplierRecordSchema>;
 
-export const d6DownstreamAuthorityRecordSchema = universalCoreEnvelopeSchema.extend({
-  sub_domain: z.literal('D6'),
+export const d6DownstreamAuthorityRecordSchema = d6EvidenceRecord.safeExtend({
   entity_type: z.literal('downstream_reg'),
   evidence_identity: z.literal('EXTERNAL_AUTHORITY_REF'),
-  source_url: z.url(),
   sub_track: z.enum(D6_DOWNSTREAM_SUB_TRACKS),
   region: z.enum(D6_REGIONS),
   buyer_roles: z.array(z.string().trim().min(1)).min(1),
@@ -193,23 +194,7 @@ export const d6DownstreamAuthorityRecordSchema = universalCoreEnvelopeSchema.ext
   evidence_quote_en: z.string().trim().min(1).max(240),
   procurement_implication_zh: z.string().trim().min(1).max(2000),
   linked_competitor_gap_ids: z.array(z.string().trim().min(1)).default([]),
-  source_tier: z.enum(SOURCE_TIERS),
-  news_window_bucket: z.string().trim().min(1).max(60).nullable(),
-  impacted_chipshow_lanes: z.array(z.string().trim().min(1)).default([]),
-  taste_score: z.int().min(0).max(100),
-  commercial_score: z.int().min(0).max(100),
-  routing_tier: routingTierSchema,
-  routing_fallback_reason: routingFallbackReasonSchema,
-  taste_basis: tasteBasisSchema.optional(),
-  commercial_basis: commercialBasisSchema.optional(),
-  linked_chipshow_series: z.array(d1SeriesSchema).max(6).default([]),
-  series_link_scope: z.enum([D6_SERIES_BOM_GUARD, 'unmapped']).default(D6_SERIES_BOM_GUARD),
-  calibration_status: z.literal(D6_SCORING_CALIBRATION.calibration_status).default(D6_SCORING_CALIBRATION.calibration_status),
-  ext_payload: extPayloadSchema.default({}),
-}).refine(
-  row => row.published_at !== null || row.news_window_bucket === null,
-  { message: 'news_window_bucket must be null when published_at is null', path: ['news_window_bucket'] },
-);
+});
 export type D6DownstreamAuthorityRecord = z.infer<typeof d6DownstreamAuthorityRecordSchema>;
 
 export function buildD6BridgeMetadata(input: {

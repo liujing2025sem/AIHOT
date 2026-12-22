@@ -52,6 +52,11 @@ test('PublishedGeoOutcomeSchema enforces Chipshow-owned domains and honest null/
   assert.equal(valid.qualifiedInquiriesCount, null);
   assert.deepEqual(valid.citations, []);
   assert.equal(valid.cadHookEnabled, true);
+  const { citations, ...editable } = valid;
+  assert.ok(upsertPublishedGeoOutcomeCommand.safeParse(editable).success);
+  for (const reserved of [{ citations }, { qualifiedInquiriesCount: 3 }, { versionHistory: [] }, { updatedAt: '2026-11-24T10:00:00Z' }]) {
+    assert.equal(upsertPublishedGeoOutcomeCommand.safeParse({ ...editable, ...reserved }).success, false);
+  }
 
   for (const ownUrl of [
     'https://chipshow.com/guide/',
@@ -81,6 +86,9 @@ test('PublishedGeoOutcomeSchema enforces Chipshow-owned domains and honest null/
     checkedAt: '2026-11-24',
   });
   assert.equal(snap.status, 'cited');
+  assert.ok(recordAiCitationCheckCommand.safeParse(snap).success);
+  assert.equal(recordAiCitationCheckCommand.safeParse({ ...snap, id: 'manufactured' }).success, false);
+  assert.ok(AiCitationSnapshotSchema.safeParse({ ...snap, id: 'stored', status: 'unmeasured' }).success);
   assert.equal(
     recordAiCitationCheckCommand.safeParse({
       platform: 'chatgpt',

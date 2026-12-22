@@ -78,7 +78,7 @@ export function formatQualifiedInquiries(count: number | null): string {
 }
 
 export const AiCitationSnapshotSchema = z.object({
-  id: z.string().trim().min(1).max(120).optional(),
+  id: opaqueId.optional(),
   sampleCount: z.int().positive().default(1),
   origin: DataOriginTag.optional(),
   platform: z.enum(AI_CITATION_PLATFORMS),
@@ -91,9 +91,13 @@ export const AiCitationSnapshotSchema = z.object({
 }).strict();
 export type AiCitationSnapshot = z.infer<typeof AiCitationSnapshotSchema>;
 
-export const PublishedGeoOutcomeSchema = z.object({
-  id: z.string().trim().min(1).max(120),
-  draftId: z.string().trim().min(1).max(120),
+export const recordAiCitationCheckCommand = AiCitationSnapshotSchema.omit({ id: true }).extend({
+  status: AiCitationSnapshotSchema.shape.status.exclude(['unmeasured']),
+});
+export type RecordAiCitationCheckCommand = z.infer<typeof recordAiCitationCheckCommand>;
+
+const publicationFields = {
+  draftId: opaqueId,
   draftVersion: z.int().positive(),
   publishedUrl: chipshowOwnedUrlSchema,
   site: z.enum(CHIPSHOW_SITE_CODES),
@@ -104,42 +108,25 @@ export const PublishedGeoOutcomeSchema = z.object({
   cadHookEnabled: z.boolean().default(true),
   targetGeoTopicId: d5GeoTopicIdSchema.nullable().optional(),
   linkedSeries: z.array(z.string().trim().min(1).max(40)).max(8).default([]),
+};
+
+export const PublishedGeoOutcomeSchema = z.strictObject({
+  id: opaqueId,
+  ...publicationFields,
   citations: z.array(AiCitationSnapshotSchema).default([]),
   qualifiedInquiriesCount: z.int().nonnegative().nullable().default(null),
   versionHistory: z.array(z.object({draftVersion:z.int().positive(), publishedAt:z.iso.date(), publishReceiptId:opaqueId.optional()}).strict()).optional(),
   updatedAt: z.iso.datetime({ offset: true }).optional(),
-}).strict();
+});
 export type PublishedGeoOutcome = z.infer<typeof PublishedGeoOutcomeSchema>;
 
-export const upsertPublishedGeoOutcomeCommand = z.object({
-  id: z.string().trim().min(1).max(120).optional(),
-  draftId: z.string().trim().min(1).max(120),
-  draftVersion: z.int().positive(),
-  publishedUrl: chipshowOwnedUrlSchema,
-  site: z.enum(CHIPSHOW_SITE_CODES),
-  publishedAt: z.iso.date(),
-  origin: DataOriginTag.default('production_measured'),
-  publishReceiptId: opaqueId.optional(),
-  whatsappShortcode: z.string().trim().max(64).nullable().optional(),
-  cadHookEnabled: z.boolean().default(true),
-  targetGeoTopicId: d5GeoTopicIdSchema.nullable().optional(),
-  linkedSeries: z.array(z.string().trim().min(1).max(40)).max(8).default([]),
+// Counts, history and citations can be written only by their evidence workflows.
+export const upsertPublishedGeoOutcomeCommand = z.strictObject({
+  id: opaqueId.optional(),
+  ...publicationFields,
   qualifiedInquiriesCount: z.null().optional(),
-}).strict();
+});
 export type UpsertPublishedGeoOutcomeCommand = z.infer<typeof upsertPublishedGeoOutcomeCommand>;
-
-export const recordAiCitationCheckCommand = z.object({
-  sampleCount: z.int().positive().default(1),
-  origin: DataOriginTag.optional(),
-  platform: z.enum(AI_CITATION_PLATFORMS),
-  query: z.string().trim().min(2).max(240),
-  status: z.enum(['cited', 'mentioned', 'absent']),
-  citedUrl: z.url().nullable().optional(),
-  competitorCited: z.string().trim().max(160).nullable().optional(),
-  checkedAt: z.union([z.iso.date(), z.iso.datetime({ offset: true })]),
-  notes: z.string().trim().max(400).optional(),
-}).strict();
-export type RecordAiCitationCheckCommand = z.infer<typeof recordAiCitationCheckCommand>;
 
 type GeoPageMetrics = {
   googleOrganicClicks: number | null;

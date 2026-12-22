@@ -227,12 +227,6 @@ test('Ruling 3 & 12-field Universal Core Envelope: optional basis passthrough, P
   const envelope = extractUniversalCoreEnvelope(upstream);
   for (const field of UNIVERSAL_CORE_ENVELOPE_FIELDS) assert.ok(field in envelope);
 
-  // Reject undated record with non-null news_window_bucket
-  assert.equal(
-    d6UpstreamSupplierRecordSchema.safeParse({ ...upstream, published_at: null, news_window_bucket: 'within_30d_brief_eligible' }).success,
-    false,
-  );
-
   // Downstream EXTERNAL_AUTHORITY_REF record with <= 240 char quote check
   const downstreamBase = {
     record_id: 'DN-001',
@@ -264,6 +258,13 @@ test('Ruling 3 & 12-field Universal Core Envelope: optional basis passthrough, P
     routing_fallback_reason: null,
   };
   assert.ok(d6DownstreamAuthorityRecordSchema.safeParse(downstreamBase).success);
+  for (const [schema, record] of [[d6UpstreamSupplierRecordSchema, upstream], [d6DownstreamAuthorityRecordSchema, downstreamBase]] as const) {
+    const undated = { ...record, published_at: null };
+    const result = schema.safeParse(undated);
+    assert.equal(result.success, false);
+    assert.deepEqual(result.error.issues[0].path, ['news_window_bucket']);
+    assert.equal(schema.safeParse({ ...undated, news_window_bucket: null }).success, true);
+  }
   assert.equal(
     d6DownstreamAuthorityRecordSchema.safeParse({ ...downstreamBase, evidence_quote_en: 'x'.repeat(241) }).success,
     false,
