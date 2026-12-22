@@ -1,4 +1,5 @@
 import type { ChangelogRelease } from "@aihot/contracts/site";
+import { beijingMinute } from "@aihot/contracts/time";
 import { Link } from "react-router";
 import { SITE } from "../site";
 
@@ -52,7 +53,7 @@ export function FeatureRelease({ release, id }: { release: ChangelogRelease; id?
       <header className="border-b border-line bg-accent-softer p-5 lg:p-8">
         <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-ink-4">
           <span className="font-semibold tracking-[0.18em] text-accent">本机工作台更新</span>
-          <time dateTime={`${release.date}T${release.time}+08:00`}>{release.date} · {release.time} 北京时间</time>
+          <time dateTime={beijingMinute(release.date, release.time)}>{release.date} · {release.time} 北京时间</time>
         </div>
         <div aria-hidden="true" className="relative my-5 flex min-h-[210px] items-end overflow-hidden border-y border-accent/20 pb-5 sm:min-h-[220px] sm:items-center sm:pb-0 lg:my-7">
           <DisplayLines />

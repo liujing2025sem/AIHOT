@@ -163,26 +163,15 @@ test("every environment variable the code reads is listed in a template, and eve
 const convertsBeijingTime = (line: string) =>
   /(?<![\d.])8 ?\* ?(?:3_?600|60 ?\* ?60)/.test(line)
   || (line.includes("+08:00") && line.includes("${"))
-  || /(?:timeZone:|AT TIME ZONE) ?["']Asia\/Shanghai/.test(line);
-const CONVERTS_BEIJING_TIME: Record<string, string> = {
-  "packages/contracts/src/time.ts": "the conversions themselves",
-  "packages/backend/src/editorial/analyze.ts": "the score input keeps the form its prompt was tuned on (whole seconds without .000)",
-  "packages/backend/src/editorial/writing.ts": "a beijingDate written out, left to the next change of editorial/",
-  "modules/codex-reset/web/admin-monitor.tsx": "sends a Beijing date and time typed in the admin with its zone, to the minute",
-  "site/changelog/FeatureRelease.tsx": "a changelog entry's Beijing date and time with its zone, to the minute, in dateTime",
-  "clients/decisions/decisions.mjs": "installed as one file away from the repository, so it cannot import time.ts",
-  "clients/watchdog/watchdog.mjs": "installed as one file away from the repository, so it cannot import time.ts",
-};
+  || /(?:timeZone:|tz:|AT TIME ZONE) ?["']Asia\/Shanghai/.test(line);
 
 test("Beijing time is converted only in contracts/time.ts", () => {
   const code = ["*.ts", "*.tsx", "*.mjs", "*.js"].flatMap(tracked).filter((file) => !/(^|\/)tests\/|\.test\.ts$|^reference\//.test(file));
   const lines = (file: string) => readFileSync(path.join(ROOT, file), "utf8").split("\n")
     .map((line, i) => ({ at: `${file}:${i + 1}`, line: line.replace(/\s\/\/.*$/, "") }))
     .filter(({ line }) => !/^\s*(\/\/|\/\*|\*)/.test(line));
-  const found = code.filter((file) => !(file in CONVERTS_BEIJING_TIME)).flatMap((file) => lines(file).filter(({ line }) => convertsBeijingTime(line)).map(({ at }) => at));
-  assert.deepEqual(found, [], "use packages/contracts/src/time.ts, or add the file to CONVERTS_BEIJING_TIME with its reason");
-  const stale = Object.keys(CONVERTS_BEIJING_TIME).filter((file) => existsSync(path.join(ROOT, file)) && !lines(file).some(({ line }) => convertsBeijingTime(line)));
-  assert.deepEqual(stale, [], "converts nothing any more: take it off CONVERTS_BEIJING_TIME");
+  const found = code.filter(file => file !== "packages/contracts/src/time.ts").flatMap((file) => lines(file).filter(({ line }) => convertsBeijingTime(line)).map(({ at }) => at));
+  assert.deepEqual(found, [], "put Beijing clock conversions in packages/contracts/src/time.ts");
 });
 
 // A module can use the engine, but it does not reach into another module; the site composes capabilities.
