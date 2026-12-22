@@ -380,6 +380,24 @@ test('G3 unknown, invalid and future dates do not become news from discovery tim
   assert.equal(evaluateNewsEligibility({...input,publishedAt:'2026-11-02',alreadyPublished:true}).reason,'already_published');
 });
 
+test('news recommendations and briefs use the same release context and preserve known source dates', () => {
+  const body = 'LEDVISION firmware release V9.8. Download the installer.';
+  const title = 'LEDVISION release notes';
+  const publishedAt = '2026-10-14T00:00:00Z';
+  const current = evaluateNewsEligibility({title,bodyText:body,publishedAt,now});
+  assert.deepEqual([current.kind,current.eligible], ['upstream_update',true]);
+  const [card] = plan([], [material({title,body_text:body,published_at:publishedAt})]);
+  assert.equal(card.trigger,'E');
+  assert.equal(card.news?.kind,current.kind);
+  for (const heading of ['LEDVISION installation guide', 'LEDVISION quarterly earnings']) {
+    const [candidate] = plan([q({keywords:['LEDVISION']})], [material({title:heading,body_text:body})]);
+    assert.notEqual(candidate?.trigger, 'E');
+  }
+  const stale = evaluateNewsEligibility({title,bodyText:body,publishedAt:'2021-01-01',now,versionSource:true,
+    versionEvidence:{baselineTitle:'LEDVISION V9.7',observedAt:now}});
+  assert.deepEqual([stale.reason, stale.dateBasis], ['expired','published']);
+});
+
 test('the software release marker can be in the body without turning dates, sizes or operating systems into editions', () => {
   const title = 'LEDVISION release notes';
   const details = 'Updated 2026.10.23. Requires Windows 10.0 and 25.5 MB. Supports 2.5 mm at 59.9 Hz.';

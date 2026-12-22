@@ -118,7 +118,9 @@ export async function editorialMaterials(scope: Selection, db: Db = sql): Promis
     const used = editions.get(row.id)?.some(old => !old.length || versions.every(v => old.includes(v)));
     const prior = history.get(row.id);
     const first = prior?.find(r => r.versions.length);
-    const observed = prior?.find(r => versions.length && versions.every(v => r.versions.includes(v)));
+    // Adding a reference to the baseline edition must not refresh a version already observed.
+    const added = versions.filter(v => !first?.versions.includes(v));
+    const observed = prior?.find(r => added.length && added.every(v => r.versions.includes(v)));
     return { ...row, event_id, already_published: !!used || (event_id !== null && events.has(event_id)),
       baseline_title: first ? first.title : row.previous_title, baseline_body: first ? first.body_text : row.previous_body,
       version_observed_at: observed?.created_at ?? row.version_observed_at };

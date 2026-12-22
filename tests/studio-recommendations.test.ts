@@ -44,6 +44,13 @@ test('fixed software titles use the first proven body version and never refresh 
   const [card] = (await recommendationOverview()).rows;
   assert.equal(card.document.news?.observed_version_at, observed.toISOString());
   assert.equal(card.document.evidence[0].date, null);
+  await sql`UPDATE studio_recommendations
+    SET document=jsonb_set(document, '{news,observed_version_at}', 'null'::jsonb) WHERE article_id=${id}`;
+  await sql`UPDATE articles SET revision=5,updated_at=now() WHERE id=${id}`;
+  await refreshRecommendations(actor);
+  assert.equal((await recommendationOverview()).rows[0].document.news?.observed_version_at, observed.toISOString());
+  await sql`UPDATE articles SET body_text='LEDVISION V9.8. Upgrade from V9.7.' WHERE id=${id}`;
+  assert.equal(new Date((await editorialMaterials({ids:[id]}))[0].version_observed_at!).toISOString(), observed.toISOString());
   await sql`UPDATE article_revisions SET created_at=now()-interval '40 days' WHERE article_id=${id} AND revision=3`;
   assert.equal((await inspectBriefSelection([id])).materials[0].code, 'expired');
   await sql`UPDATE articles SET body_text='LEDVISION V9.7. Updated 2026.10.20. Download size 18.5 MB.' WHERE id=${id}`;

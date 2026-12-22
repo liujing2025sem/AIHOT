@@ -14,7 +14,7 @@ import { createStudioTask } from '../studio/studio.ts';
 import { keywordMatch } from './studio-question-match.ts';
 import { editorialOwnedDomains, pageOwnership } from '../../../../site/editorial-ownership.ts';
 import { editorialSourceIds, editorialVersionSourceIds } from '../../../../site/editorial-sources.ts';
-import { classifyNewsKind, evaluateNewsEligibility, newsCardExpired, newsVersions, versionContext, type NewsKind } from '../../../../industry/news-eligibility.ts';
+import { classifyNewsKind, evaluateNewsEligibility, newsCardExpired, newsVersions, type NewsKind } from '../../../../industry/news-eligibility.ts';
 export { editorialSourceIds } from '../../../../site/editorial-sources.ts';
 
 const invalid=(message:string):never=>{throw Object.assign(new Error(message),{statusCode:400});};
@@ -54,18 +54,17 @@ export function planRecommendations(input:{questions:StudioQuestionRow[];materia
     const change=material.previous_body&&material.body_text&&plain(material.previous_body)!==plain(material.body_text)?changedParagraphs(material.previous_body,material.body_text):null;
     const ranked=questions.map(q=>({q,matches:keywordMatch(q.document,text)})).filter(x=>x.matches>0).sort((a,b)=>b.matches-a.matches||a.q.id.localeCompare(b.q.id));
     const changed=change?ranked.find(x=>x.q.document.existing_url&&keywordMatch(x.q.document,change.full_before+'\n'+change.full_after)>0):undefined;
-    const versionSource=editorialVersionSourceIds.includes(material.source_id),currentVersions=newsVersions(material.title,material.body_text);
-    const previousVersions=newsVersions(material.previous_title??'', material.previous_body);
-    const hasPrevious=!!material.previous_title||!!material.previous_body;
-    const isVersion=(versionSource||versionContext.test(text))&&currentVersions.length>0;
-    const hasVersionChange=hasPrevious&&currentVersions.some(v=>!previousVersions.includes(v));
+    const versionSource=editorialVersionSourceIds.includes(material.source_id);
     // The first revision keeps the baseline even after a later version receives body-only edits.
     const baselineTitle=material.baseline_title??material.previous_title,baselineBody=material.baseline_body??material.previous_body;
     const versionEvidence=baselineTitle&&material.version_observed_at?{baselineTitle,baselineBodyText:baselineBody,observedAt:material.version_observed_at}:undefined;
     const eligibility=evaluateNewsEligibility({title:material.title,bodyText:material.body_text,category:material.category,itemType:material.item_type,publishedAt:material.published_at,now:input.now,
       referenceOnly:material.reference_only,alreadyPublished:material.already_published,backfillReason:material.backfill_reason,versionSource,discoveredAt:material.discovered_at,sourceBaselineAt:material.source_baseline_at,versionEvidence});
+    const currentVersions = eligibility.versions;
+    const previousVersions = newsVersions(material.previous_title ?? '', material.previous_body);
+    const isVersion = currentVersions.length > 0 && (versionSource || currentVersions.some(v => !previousVersions.includes(v)));
     const best=changed?.q??ranked[0]?.q;
-    const trigger:Recommendation['trigger']|null=changed?'A':eligibility.eligible&&isVersion&&(hasVersionChange||!hasPrevious||versionSource)?'E':eligibility.eligible&&(!!best||!!editorialTopic(text))?'D':null;
+    const trigger:Recommendation['trigger']|null=changed?'A':eligibility.eligible&&isVersion?'E':eligibility.eligible&&(!!best||!!editorialTopic(text))?'D':null;
     if(!trigger)continue;
     const eventKey=material.event_id??material.url;
     if(trigger!=='A'){if(seenEvents.has(eventKey))continue;seenEvents.add(eventKey);}
@@ -173,7 +172,7 @@ export async function refreshRecommendations(actor:string){
     for(const candidate of candidates){
       const inserted=await tx`INSERT INTO studio_recommendations(id,input_key,question_id,article_id,article_revision,document,updated_by) VALUES(${`recommendation-${sha256(candidate.key).slice(0,32)}`},${candidate.key},${candidate.question_id},${candidate.article_id},${candidate.article_revision},${tx.json(candidate)},${actor})
         ON CONFLICT(input_key) DO UPDATE SET article_revision=EXCLUDED.article_revision,
-          document=jsonb_set(EXCLUDED.document,'{news,observed_version_at}',COALESCE(studio_recommendations.document#>'{news,observed_version_at}',EXCLUDED.document#>'{news,observed_version_at}','null'::jsonb))||jsonb_build_object('bound_article_ids',COALESCE(studio_recommendations.document->'bound_article_ids','[]'::jsonb)),updated_by=EXCLUDED.updated_by,updated_at=now()
+          document=jsonb_set(EXCLUDED.document,'{news,observed_version_at}',COALESCE(NULLIF(studio_recommendations.document#>'{news,observed_version_at}','null'::jsonb),EXCLUDED.document#>'{news,observed_version_at}','null'::jsonb))||jsonb_build_object('bound_article_ids',COALESCE(studio_recommendations.document->'bound_article_ids','[]'::jsonb)),updated_by=EXCLUDED.updated_by,updated_at=now()
         WHERE EXCLUDED.document->>'trigger'='E' AND studio_recommendations.status IN ('pending','later') AND studio_recommendations.article_id=EXCLUDED.article_id AND studio_recommendations.article_revision<EXCLUDED.article_revision RETURNING xmax=0 AS created`;
       if(inserted[0]?.created)created++;
     }
