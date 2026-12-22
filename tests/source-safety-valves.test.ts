@@ -250,6 +250,16 @@ test("COLLECT_ENABLED=false (and unset) blocks all manual preview/fetch/icon/ext
   process.env.COLLECT_ENABLED = "true";
   assert.equal(config.collectEnabled, true);
 
+  const priorHits = probeHits.length;
+  const previewBody = { id: "draft-probe", kind: "rss", config: { feedUrl: `${base}/feed.xml` } };
+  for (const bad of [{ config:null }, { config:[] }, { kind:"constructor" }, { kind:"external", config:{} }, { participation_mode:"invalid" }]) {
+    const rejected = await app.inject({
+      method: "POST", url: "/api/admin/sources/preview", headers, payload: { ...previewBody, ...bad },
+    });
+    assert.equal(rejected.statusCode, 400, rejected.body);
+  }
+  assert.equal(probeHits.length, priorHits, "a rejected preview cannot fetch a URL");
+
   const liveDraftPreview = await app.inject({
     method: "POST",
     url: "/api/admin/sources/preview",

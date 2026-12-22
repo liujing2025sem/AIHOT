@@ -97,6 +97,12 @@ export interface AdminAudit {
 /** Ordinary collectors may replace one another while retaining a source's identity and history. */
 export const REPLACEABLE_SOURCE_KINDS = ["rss", "web_list", "json_list"] as const;
 export type ReplaceableSourceKind = typeof REPLACEABLE_SOURCE_KINDS[number];
+export const SOURCE_KINDS = [...REPLACEABLE_SOURCE_KINDS, "x_search", "mp_account", "external"] as const;
+export const SOURCE_PARTICIPATION = ["editorial", "hot_signal", "isolated"] as const;
+
+export function isReplaceableSourceKind(kind: string): kind is ReplaceableSourceKind {
+  return REPLACEABLE_SOURCE_KINDS.some(candidate => candidate === kind);
+}
 
 export interface AdminSourceUpdate {
   patch: Partial<Pick<AdminSource, "name" | "enabled" | "interval_minutes" | "tier" | "participation_mode" | "signal_group_id" | "first_party" | "owner_entity_id" | "site_fulltext" | "syndicate_fulltext" | "tags">> & (

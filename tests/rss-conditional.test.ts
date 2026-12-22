@@ -59,7 +59,7 @@ test('RSS first backfill, ordinary window, 304, revision and config edits preser
   await collectSource(id, { force: true });
   assert.equal(requests.at(-1)!.etag, undefined, 'manual recollection bypasses validation');
   const [saved] = await sql`SELECT id,kind,config,cursor FROM sources WHERE id=${id}`;
-  assert.equal((await previewSource(saved as never)).count, 40, 'preview still returns items for an unchanged feed');
+  assert.equal((await previewSource(saved)).count, 40, 'preview still returns items for an unchanged feed');
   assert.equal(requests.at(-1)!.etag, undefined);
   const beforeFailure = await cursor(id);
   version = 3; broken = true;

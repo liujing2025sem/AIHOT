@@ -1,12 +1,13 @@
+import type { SOURCE_KINDS, SOURCE_PARTICIPATION } from "@aihot/contracts/admin";
 import type { MaterialInput } from "../content/materials.ts";
 
 export interface SourceRow {
   id: string;
   name: string;
-  kind: "rss" | "web_list" | "json_list" | "x_search" | "mp_account" | "external";
+  kind: typeof SOURCE_KINDS[number];
   config: Record<string, any>;
   tier: string;
-  participation_mode: "editorial" | "hot_signal" | "isolated";
+  participation_mode: typeof SOURCE_PARTICIPATION[number];
   first_party: boolean;
   interval_minutes: number;
   enabled: boolean;

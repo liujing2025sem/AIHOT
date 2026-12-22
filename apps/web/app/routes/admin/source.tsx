@@ -2,7 +2,7 @@ import { SITE } from "@aihot/site";
 import { useState } from "react";
 import { Link } from "react-router";
 import type { Route } from "./+types/source";
-import { REPLACEABLE_SOURCE_KINDS, type ReplaceableSourceKind, type AdminSource, type AdminSourceDetail, type AdminSourcePreview, type AdminSourceUpdate } from "@aihot/contracts/admin";
+import { REPLACEABLE_SOURCE_KINDS, isReplaceableSourceKind, type AdminSource, type AdminSourceDetail, type AdminSourcePreview, type AdminSourceUpdate } from "@aihot/contracts/admin";
 import { adminGet } from "../../lib/admin.server";
 import { useAdminAction } from "../../features/admin/action";
 import { bj, duration, num } from "../../features/admin/format";
@@ -36,10 +36,6 @@ function draftOf(s: AdminSource): Draft {
   };
 }
 
-function replaceable(kind: string): kind is ReplaceableSourceKind {
-  return REPLACEABLE_SOURCE_KINDS.some(candidate => candidate === kind);
-}
-
 function sourcePatch(s: AdminSource, draft: Draft, data: Pick<AdminSource, "config" | "tags">): AdminSourceUpdate["patch"] {
   const { kind, config: _config, ...rest } = draft;
   const values = { ...rest, tags: data.tags, signal_group_id: draft.signal_group_id || null, owner_entity_id: draft.owner_entity_id || null };
@@ -48,7 +44,7 @@ function sourcePatch(s: AdminSource, draft: Draft, data: Pick<AdminSource, "conf
     if (JSON.stringify(values[key]) === JSON.stringify(s[key])) delete changed[key];
   }
   if (kind !== s.kind) {
-    if (!replaceable(kind)) throw new Error("采集方式不支持替换");
+    if (!isReplaceableSourceKind(kind)) throw new Error("采集方式不支持替换");
     return { ...changed, kind, config: data.config };
   }
   return JSON.stringify(data.config) === JSON.stringify(s.config) ? changed : { ...changed, config: data.config };
@@ -90,7 +86,7 @@ export default function SourceDetail({ loaderData }: Route.ComponentProps) {
             busy={isPending("preview")} disabled={!patch}
             onClick={async () => {
               if (!data) return;
-              const r = changes && replaceable(draft.kind)
+              const r = changes && isReplaceableSourceKind(draft.kind)
                 ? await run<AdminSourcePreview>("POST", "/api/admin/sources/preview", { id: s.id, kind: draft.kind, config: data.config, participation_mode: draft.participation_mode }, { label: "preview", revalidate: false })
                 : await run<AdminSourcePreview>("POST", `${base}/preview`, undefined, { label: "preview", revalidate: false });
               if (r) setPreview(r);
@@ -149,7 +145,7 @@ export default function SourceDetail({ loaderData }: Route.ComponentProps) {
               <Field label="名称">
                 <Input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
               </Field>
-              {replaceable(s.kind) && (
+              {isReplaceableSourceKind(s.kind) && (
                 <Field label="采集方式" hint="调整后保留信源与历史内容；请填写对应的完整配置并预览">
                   <Select value={draft.kind} onChange={(e) => { setDraft({ ...draft, kind: e.target.value }); setPreview(null); }}>
                     {REPLACEABLE_SOURCE_KINDS.map(kind => <option key={kind} value={kind}>{KIND_LABEL[kind]}</option>)}
