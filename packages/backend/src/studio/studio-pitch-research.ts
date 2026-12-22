@@ -11,7 +11,7 @@ import { fetchDetail } from '../sources/web-list.ts';
 import { assertCollectEnabled } from '../sources/valve.ts';
 import type { SourceRow } from '../sources/types.ts';
 import { extractStudioMaterial, studioMaterial } from './studio.ts';
-import {credential} from '../config.ts';
+import { config } from '../config.ts';
 import {guardedFetch,requireOk,type GuardedFetchOptions,type GuardedResponse} from '../lib/http-fetch.ts';
 import {isBlockedAddress,normalizeUrl} from '../lib/url.ts';
 import { redactPitch, type searchPitchMaterials } from './studio-pitch-evidence.ts';
@@ -80,7 +80,7 @@ function robots(text:string){
 export async function discoverPitchEvidence(questions:readonly Question[],importPage:ImportPage,fetchPage:FetchPage=guardedFetch):Promise<ResearchResult>{
   const report:ResearchReport={state:'unavailable',queries:[],imported:0,failures:[]};
   if(!questions.length)return {article_ids:[],report};
-  if(credential('collectors','COLLECT_ENABLED')!=='true'){
+  if (!config.collectEnabled) {
     report.failures.push({url:'',reason:'自动采集尚未启用，已保留命题和现有资料。'});
     return {article_ids:[],report};
   }

@@ -1,8 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { closeSync, mkdtempSync, openSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
+import { readFileSync } from 'node:fs';
 import { parseEnv } from 'node:util';
 import { test } from 'node:test';
 import { migrationPlan } from '../scripts/migration-safety.ts';
@@ -14,24 +12,18 @@ const tables = [
 ];
 const migrations = tables.map((table,i) => 'database/migrations/' + String(107+i).padStart(4,'0') + '_' + table + '.sql');
 
-test('T6 complete baseline diff including pending files, create-only DDL, external defaults', t => {
-  const dir = mkdtempSync(path.join(tmpdir(),'wavec-diff-'));
-  t.after(() => rmSync(dir,{recursive:true}));
-  const output = path.join(dir,'names');
-  const git = (...args:string[]) => {
-    const fd = openSync(output,'w');
-    try { execFileSync('git',args,{stdio:['ignore',fd,'inherit']}); }
-    finally { closeSync(fd); }
-    return readFileSync(output,'utf8').split(/\r?\n/).filter(Boolean);
-  };
-  const files = new Set([...git('diff','--no-renames','d8a8f03','--name-only'),
-    ...git('ls-files','--others','--exclude-standard')]);
-  const baseline = new Set(git('ls-tree','-r','--name-only','d8a8f03'));
-  for (const file of files) {
-    assert.ok(!baseline.has(file),'Changed baseline path: '+file);
+test('T6 Wave C added only approved paths and never edited the previous release', () => {
+  // This is a historical acceptance check. Include both delivered phases, not every later release.
+  const changes = execFileSync('git', ['diff','--name-status','--no-renames','d8a8f03','4283b5e'], { encoding: 'utf8' });
+  for (const row of changes.trim().split(/\r?\n/)) {
+    const [status, file] = row.split('\t');
+    assert.equal(status, 'A', row);
     assert.ok(migrations.includes(file) || /^packages\/backend\/src\/(?:geo-gate|interlock|kb-ingest)\/[\w-]+\.ts$/.test(file)
       || /^tests\/wave-c-[\w.-]+\.ts$/.test(file),file);
   }
+});
+
+test('T6 current Wave C DDL remains create-only and all external actions default off', () => {
   for (const [i,name] of migrations.entries()) {
     const ddl = readFileSync(name,'utf8');
     assert.equal(migrationPlan(ddl).kind,'transaction');
@@ -47,10 +39,9 @@ test('T6 complete baseline diff including pending files, create-only DDL, extern
   for (const key of [...off,'STUDIO_DELIVERY_MODE']) delete (env as NodeJS.ProcessEnv)[key];
   const script = [
     "import {config} from './packages/backend/src/config.ts';",
-    "import {feishuInternalEnabled} from './packages/backend/src/notify/feishu.ts';",
     "import assert from 'node:assert/strict';",
     "assert.deepEqual([config.collectEnabled,config.modelCallsEnabled,config.wpDraftPushEnabled,",
-    "config.feishuContentPushEnabled,feishuInternalEnabled(),config.indexNowSubmitEnabled,config.studioDeliveryMode],",
+    "config.feishuContentPushEnabled,config.feishuInternalEnabled,config.indexNowSubmitEnabled,config.studioDeliveryMode],",
     "[false,false,false,false,false,false,'manual']);",
   ].join('\n');
   execFileSync(process.execPath,['--input-type=module','-e',script],{env,stdio:['ignore','inherit','inherit']});

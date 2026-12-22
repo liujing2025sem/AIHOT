@@ -7,6 +7,7 @@
 // Delivery goes through sendAlert (alert webhook or ops chat, internal-chat fallback; off unless FEISHU_INTERNAL_ENABLED).
 import { addDays, beijingAt, beijingDate, beijingDay, beijingStamp, isValidDate } from "@aihot/contracts/time";
 import { ALERTS, EDITION_TIMES } from "@aihot/site";
+import { config } from "../config.ts";
 import { audit } from "../audit.ts";
 import { sql } from "../db.ts";
 import { agentHandoffs, closeAgentWake, wakeAgent } from "../notify/agent.ts";
@@ -21,9 +22,6 @@ import { SOURCE_PROBLEMS, sourceHealth } from "../sources/health.ts";
 
 const REPEAT_MS: Record<Exclude<Level, "later">, number> = { now: 3600_000, today: 24 * 3600_000 };
 
-// Valves default off: read at call time, only an explicit "true" turns them on.
-const collecting = () => process.env.COLLECT_ENABLED === "true";
-const modelsOn = () => process.env.MODEL_CALLS_ENABLED === "true";
 /**
  * How long the site may go without a new article before it counts as stalled (ALERT_QUIET_MINUTES, else
  * the site's own setting; small source lists are quieter). At most a day: the check looks one day back.
@@ -65,7 +63,7 @@ export async function collectFindings(now = Date.now(), open?: AlertState): Prom
 // Content flow, judged by outcome: whatever broke (worker, egress proxy, models, queues), readers see
 // a site that stops changing. Its persisted backlog survives worker restarts and paused valves.
 async function contentCollection(now: number, open: AlertState): Promise<Finding[]> {
-  if (!collecting() && !open["content.collect"]) return [];
+  if (!config.collectEnabled && !open["content.collect"]) return [];
   const [last] = await sql<{ at: Date | null }[]>`SELECT max(a.discovered_at) AS at FROM articles a
     JOIN sources s ON s.id = a.source_id WHERE s.participation_mode = 'editorial' AND a.discovered_at > now() - interval '1 day'`;
   if (last?.at && now - last.at.getTime() <= QUIET_MINUTES * 60_000) return [];
@@ -85,7 +83,7 @@ async function contentCollection(now: number, open: AlertState): Promise<Finding
 }
 
 /** Processing is checked while collection and models run, and while either of its incidents is open. */
-const watchingProcessing = (open: AlertState) => (collecting() && modelsOn()) || !!open["content.grouping"] || !!open["content.process"];
+const watchingProcessing = (open: AlertState) => (config.collectEnabled && config.modelCallsEnabled) || !!open["content.grouping"] || !!open["content.process"];
 
 async function selectedGrouping(now: number, open: AlertState): Promise<Finding[]> {
   if (!watchingProcessing(open)) return [];
@@ -207,7 +205,7 @@ async function moduleAlerts(now: number): Promise<Finding[]> {
  * the weekly report: being slow, or too new to have a rhythm, is nothing anyone can fix, and may never end.
  */
 async function sourceFollowUps(now: number): Promise<Finding[]> {
-  if (!collecting()) return [];
+  if (!config.collectEnabled) return [];
   return (await sourceHealth(now)).flatMap(group => SOURCE_PROBLEMS.flatMap(p => group[p.problem].map((s): Finding => ({
     key: `sources.${p.problem}.${s.id}`, level: "later", title: `${group.name}信源「${s.name}」${p.title}`,
     detail: `${s.id}：${p.describe(s)}；${p.action}`, observedAt: p.observedAt(s) ?? undefined,
@@ -353,7 +351,7 @@ async function alertState(): Promise<AlertState> {
 }
 
 async function dailyReportFindings(now: number, open: AlertState): Promise<Finding[]> {
-  if (!collecting() || !modelsOn()) return [];
+  if (!config.collectEnabled || !config.modelCallsEnabled) return [];
   const today = beijingDate(now);
   const [activity] = await sql<{ first_report: string | null; first_attempt: Date | null }[]>`
     SELECT (SELECT min(key) FROM reports WHERE kind = 'daily') AS first_report,

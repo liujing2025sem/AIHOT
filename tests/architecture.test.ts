@@ -237,6 +237,12 @@ const COMPOSE = "docker-compose.yml";
 const DEPLOYMENT = [COMPOSE, "deploy/Caddyfile"].filter((file) => existsSync(path.join(ROOT, file)));
 const tracked = (pattern: string) => execFileSync("git", ["ls-files", "--", pattern], { cwd: ROOT, encoding: "utf8" }).split("\n").filter(Boolean);
 
+test("collection, model and internal notification gates are read through effective configuration", () => {
+  const paths = production().filter(p => p.file !== BACKEND + "/config.ts" &&
+    /(?:process\.env(?:\.|\[['"])|credential\([^,\n]+,\s*['"])(?:COLLECT_ENABLED|MODEL_CALLS_ENABLED|FEISHU_INTERNAL_ENABLED)\b/.test(p.text));
+  assert.deepEqual(paths.map(p => p.file), []);
+});
+
 test("every environment variable the code reads is listed in a template, and every listed one is read", () => {
   const listed = new Set(tracked("*.env.example").flatMap((file) => assigned(file, /^#?\s*([A-Z][A-Z0-9_]+)=/gm)));
   const preset = new Set([

@@ -1,9 +1,9 @@
 // Webhook acceptance and the agent taking ownership are separate facts. Persist the event before sending:
 // without a documented receiver idempotency contract, a timeout or a crashed sender cannot be retried safely.
-import { credential } from "../config.ts";
+import { config, credential } from "../config.ts";
 import { audit } from "../audit.ts";
 import { sql } from "../db.ts";
-import { feishuInternalEnabled, type Finding } from "./feishu.ts";
+import type { Finding } from "./feishu.ts";
 
 type Handoff = { eventId: string; title: string; since: string; status: "unknown" | "received" | "refused" | "claimed" | "pending";
   attemptedAt?: string; response?: number; run?: string };
@@ -12,7 +12,7 @@ const stateKey = (key: string) => `agent.wake.${key}`;
 export async function wakeAgent(f: Finding, now = Date.now(), knownUnsent = true): Promise<void> {
   const url = credential("integrations", "AGENT_WEBHOOK_URL");
   const token = credential("integrations", "AGENT_WEBHOOK_KEY");
-  if (!url || !token || !feishuInternalEnabled()) return;
+  if (!url || !token || !config.feishuInternalEnabled) return;
   const since = f.since!.toISOString();
   const eventId = `${f.key}:${since}`;
   const key = stateKey(f.key);

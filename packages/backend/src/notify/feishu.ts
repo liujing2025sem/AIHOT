@@ -11,8 +11,6 @@ import { sql } from "../db.ts";
 
 const API = "https://open.feishu.cn/open-apis";
 
-export const feishuInternalEnabled = () => process.env.FEISHU_INTERNAL_ENABLED === "true";
-
 let tokenCache: { token: string; expires: number } | null = null;
 
 async function tenantToken(): Promise<string> {
@@ -115,7 +113,7 @@ export function formatRecovery(title: string, since: Date, now: number): { title
 export async function sendAlert(title: string, lines: string[]): Promise<"sent" | "disabled"> {
   // Production needs no label; any other environment that has sending on says which one it is.
   const text = `${config.environmentName === "production" ? "" : `【${config.environmentName}】`}${title}\n${lines.join("\n")}`;
-  if (!feishuInternalEnabled()) {
+  if (!config.feishuInternalEnabled) {
     console.log(JSON.stringify({ level: "warn", msg: "alert (not sent: FEISHU_INTERNAL_ENABLED is off)", title, lines }));
     return "disabled";
   }
@@ -209,7 +207,7 @@ async function screenshotFor(fb: { id: number; screenshot_key: string | null; cr
  * the reason in forward_error, and the forwarding sweep (operations/feedback.ts) tries it again.
  */
 export async function forwardFeedbackToFeishu(id: number): Promise<"sent" | "disabled"> {
-  if (!feishuInternalEnabled()) return "disabled";
+  if (!config.feishuInternalEnabled) return "disabled";
   const chat = credential("integrations", "FEISHU_INTERNAL_CHAT_ID");
   if (!chat) return "disabled";
   const [fb] = await sql<{ id: number; content: string; email: string | null; note: string | null; page_url: string | null; screenshot_key: string | null; created_at: Date }[]>`
