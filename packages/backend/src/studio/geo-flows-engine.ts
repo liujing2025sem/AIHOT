@@ -50,15 +50,16 @@ function containsName(text: string, alias: string) {
   }
   return false;
 }
-// A source URL alone is not a name in the visible answer. Keep Markdown link labels.
+// Keep link labels and balance brackets within an address. A trailing ')' ends the Markdown
+// link, but the brackets in search?brand[0]=Chipshow are part of the address.
+const address = /(?:\b(?:https?:\/\/|www\.)|(?<![\w.-])(?:[a-z0-9-]+\.)+[a-z]{2,}(?::\d+)?[/?#])(?:[^\s<>"\[\]()。，；！？：、）]|\([^\s()]*\)|\[[^\s\[\]]*\])*/gi;
+const hostName = /(?<![\w.-])(?:[a-z0-9-]+\.)+([a-z]{2}|com|org|net|edu|gov|info|biz|tech|store|shop|online|test)\b/gi;
 export function mentions(answer: Pick<Answer, 'text'>, aliases: string[]) {
-  // Balance parentheses within a URL, stopping at the closing Markdown delimiter.
-  // Without a scheme, www or a path, require a recognizable host suffix. List numbers and
-  // abbreviations such as "1.Chipshow" and "e.g.CHIPSHOW" are ordinary prose.
-  const prose = answer.text
-    .replace(/\b(?:https?:\/\/|www\.)(?:[^\s<>"\]()。，；！？：、）]|\([^\s()]*\))+/gi, ' ')
-    .replace(/(?<![\w.-])(?:[a-z0-9-]+\.)+[a-z]{2,}(?::\d+)?[/?#](?:[^\s<>"\]()。，；！？：、）]|\([^\s()]*\))*/gi, ' ')
-    .replace(/(?<![\w.-])(?:[a-z0-9-]+\.)+(?:com|org|net|edu|gov|eu|cn|co|info|biz|io|ai|tech|store|shop|online|test)\b/gi, ' ');
+  const prose = answer.text.replace(address, ' ').replace(hostName, (host, suffix: string, index: number, text: string) => {
+    // An adjacent sentence or country qualifier can look like a suffix ("Brand.It ships", "Brand.US office").
+    const qualifier = /^(?:It|US|UK)$/.test(suffix) && /^\s+\p{Ll}/u.test(text.slice(index + host.length));
+    return qualifier ? host : ' ';
+  });
   return aliases.some(a => containsName(prose, a));
 }
 export function claimResults(answer: Answer, evidence: RawEvidence) {

@@ -162,6 +162,7 @@ export type ReconciledGeoOutcome = PublishedGeoOutcomeView & GeoPageMetrics;
 
 export type GeoOutcomesSummary = {
   googleOrganicClicksTotal?: number | null;
+  clickConflict?: boolean;
   googleOrganicClicksByPage?: Record<string, number>;
   registeredCount: number;
   versionDriftCount: number;
@@ -196,6 +197,8 @@ export function summarizeGeoOutcomes(
   let unmeasuredInquiryPages = 0;
   let inquirySum = 0;
   const clicksByPage = new Map<string,number>();
+  let reference: GscPageClickObservation | undefined;
+  let clickConflict = false;
   const inquiryPages = new Map<string,number | null>();
 
   for (const item of outcomes) {
@@ -216,8 +219,11 @@ export function summarizeGeoOutcomes(
     const checks = checksByPage.get(page);
     if (checks) checks.push(...item.citations);
     else checksByPage.set(page,[...item.citations]);
+    if (item.clickConflict) clickConflict = true;
     const observation = item.clickObservation;
     if (observation?.granularity === 'page_total') {
+      reference ??= observation;
+      if (!sameGscScope(reference, observation)) clickConflict = true;
       const key = JSON.stringify([item.site, url, observation.windowStart, observation.windowEnd]);
       clicksByPage.set(key, observation.clicks);
     }
@@ -237,7 +243,8 @@ export function summarizeGeoOutcomes(
   return {
     ...(outcomes.length ? {
       citationChecksByStatus, citationSampleCount,
-      googleOrganicClicksTotal: clicksByPage.size ? [...clicksByPage.values()].reduce((sum, clicks) => sum + clicks, 0) : null,
+      ...(clickConflict && { clickConflict: true }),
+      googleOrganicClicksTotal: !clickConflict && clicksByPage.size ? [...clicksByPage.values()].reduce((sum, clicks) => sum + clicks, 0) : null,
       googleOrganicClicksByPage: Object.fromEntries(clicksByPage),
     } : {}),
     registeredCount: outcomes.length,

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import type { GscPageClickObservation } from '@aihot/contracts/studio-geo-revenue';
 import { test } from 'node:test';
 import {
   canonicalUrl,
@@ -139,7 +140,8 @@ test('visible names survive list punctuation and Markdown, source addresses neve
     '[Chip Show](https://example.org)', '推荐齐普。', '参考 https://example.org/灯箱。Chipshow']) {
     assert.equal(mentions({ text }, aliases), true, text);
   }
-  for (const text of ['Chipshow.Com', 'See Chipshow.Eu for specs', 'Chipshow.Net', 'https://www.chipshow.com/guide_(2026)/chipshow-led', 'chipshow.com:443/chipshow',
+  for (const text of ['Source: chipshow.de', 'chipshow.us', 'chipshow.co.uk', 'Chipshow.fr',
+    'https://example.org/search?vendor[0]=chipshow', 'example.org/items?makers[]=Chipshow', 'Chipshow.Com', 'See Chipshow.Eu for specs', 'Chipshow.Net', 'https://www.chipshow.com/guide_(2026)/chipshow-led', 'chipshow.com:443/chipshow',
     'https://example.org/Chipshow', '[Source](https://chipshow.com/a)', 'chipshow.com', 'MyChipshowSign']) {
     assert.equal(mentions({ text }, aliases), false, text);
   }
@@ -424,17 +426,22 @@ test('different GSC properties never turn a change of measurement into a traffic
   after.id = 'second';
   after.input.windowStart = second + 'T00:00:00Z';
   after.input.windowEnd = second + 'T12:00:00Z';
-  const clicks = (date:string, count:number, property:string) => ({
+  const clicks = (date:string, count:number, property:string): GscPageClickObservation => ({
     property, canonicalUrl:url, site:'global', origin:'production_measured', timezone:'UTC', sourceSystem:'gsc',
     granularity:'page_total', clicks:count, windowStart:date, windowEnd:date, observedAt:date, sourceBatch:'test',
-  } as const);
-  const status = (property:string) => deriveOperations({
+  });
+  const status = (property:string, extra:GscPageClickObservation[] = []) => deriveOperations({
     site:'global', asOf:after.input.windowEnd, run:after, flow:score(after), audits:[], liveAudits:[], pages:[],
     money:moneyLine(after.input.windowEnd,null), diff:null,
-    trends:{ baseline:before, runs:[after,before], evidence, clicks:[clicks(first,50,'sc-domain:chipshow.com'), clicks(second,3,property)] },
+    trends:{ baseline:before, runs:[after,before], evidence, clicks:[clicks(first,50,'sc-domain:chipshow.com'), clicks(second,3,property), ...extra] },
   }).lamps.find(l => l.id === 'search')!.state;
   assert.equal(status('sc-domain:chipshow.com'), 'YELLOW');
   assert.equal(status(new URL(url).origin + '/'), 'GRAY');
+  for (const r of [before, after]) r.plan.targets.push({ conceptId:'c0', url:url + '/second' });
+  const prefix = new URL(url).origin + '/';
+  const other = [first,second].map(day => ({ ...clicks(day, 10, prefix), canonicalUrl: url + '/second' }));
+  assert.equal(status('sc-domain:chipshow.com', other), 'GRAY', 'even identical per-page scopes cannot mix resources');
+  assert.equal(status('sc-domain:chipshow.com', other.map(c => ({ ...c, property:'sc-domain:chipshow.com' }))), 'YELLOW');
 });
 
 test('two confirmed drops generate both the red light and its comparison action', () => {

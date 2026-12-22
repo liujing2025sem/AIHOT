@@ -98,6 +98,17 @@ test('PG17 reconciles page windows, citation evidence and sales coverage under c
   await ok('/gsc-clicks', {...observation, id:'model-clicks', canonicalUrl:modelUrl, clicks:5});
   assert.equal((await get(fixture)).summary.googleOrganicClicksTotal, 17);
   assert.equal((await get({...fixture, canonicalUrl:modelUrl})).summary.googleOrganicClicksTotal, 5);
+  const mixedProperty = { ...observation, id:'page-other-property', canonicalUrl:modelUrl, property:'https://www.chipshow.com/' };
+  await sql`UPDATE settings SET value=value || ${sql.json([mixedProperty])}::jsonb WHERE key=${GEO_PAGE_CLICKS_SETTINGS_KEY}`;
+  const partial = await get(fixture);
+  assert.equal(partial.summary.googleOrganicClicksTotal, null, 'a conflict leaves no misleading partial sum');
+  assert.equal(partial.outcomes.find(o => o.id === created.id)?.googleOrganicClicks, 12);
+  await sql`UPDATE settings SET value=value - (jsonb_array_length(value) - 1) WHERE key=${GEO_PAGE_CLICKS_SETTINGS_KEY}`;
+  await sql`UPDATE settings SET value=(SELECT jsonb_agg(CASE WHEN c->>'id'='model-clicks'
+    THEN jsonb_set(c,'{property}','"https://www.chipshow.com/"') ELSE c END) FROM jsonb_array_elements(value) c)
+    WHERE key=${GEO_PAGE_CLICKS_SETTINGS_KEY}`;
+  assert.equal((await get(fixture)).summary.googleOrganicClicksTotal, null, 'different scopes remain individually visible');
+  assert.equal((await get({...fixture, canonicalUrl:modelUrl})).summary.googleOrganicClicksTotal, 5);
   const scope = {...fixture, site:registration.site, canonicalUrl:modelUrl};
   const board = await app.inject('/api/admin/studio/seo-geo?' + new URLSearchParams({view:'outcomes', ...scope}));
   assert.equal(board.statusCode,200,board.body);

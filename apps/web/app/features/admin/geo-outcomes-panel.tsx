@@ -440,7 +440,8 @@ export function GeoOutcomesPanel({ panel, draftOptions, command }: Props) {
         </form>
       </details>
       <div className="grid gap-3 sm:grid-cols-3">
-        <Stat label="Google 页面点击（GSC 页级去重）" value={summary.googleOrganicClicksTotal ?? '未测'} hint={panel.window ? panel.window.windowStart + ' 至 ' + panel.window.windowEnd : '尚无观测窗口'} />
+        <Stat label="Google 页面点击（GSC 页级去重）" value={summary.clickConflict ? '核对来源' : summary.googleOrganicClicksTotal ?? '未测'}
+          hint={summary.clickConflict ? '统计资源或时区不一致，请分开查看各页。' : panel.window ? panel.window.windowStart + ' 至 ' + panel.window.windowEnd : '尚无观测窗口'} />
         <Stat
           label="AI 搜索引用（4 平台）"
           value={citationValue}

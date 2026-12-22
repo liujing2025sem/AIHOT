@@ -233,13 +233,16 @@ export function monitorTrends(
   if (!targets.size) return;
   const before = observations(baseline), after = observations(run);
   let from = 0, to = 0;
+  let reference: GscPageClickObservation | undefined;
   for (const key of targets) {
     const left = pageClickEvidence(before.get(key) ?? []), right = pageClickEvidence(after.get(key) ?? []);
-    if (left.conflict || right.conflict || (left.total && right.total && !sameGscScope(left.total, right.total))) {
+    const expected = reference ?? left.total;
+    if (left.conflict || right.conflict || (expected && [left.total, right.total].some(c => c && !sameGscScope(expected, c)))) {
       lamps[1]!.reason = 'GSC 资源或时区不一致，请核对两期来源';
       return;
     }
     if (!left.total || !right.total) return;
+    reference ??= left.total;
     from += left.total.clicks;
     to += right.total.clicks;
   }

@@ -333,7 +333,7 @@ function AuditHistory({ data, current }: { data: Overview; current: AuditView })
   const [, set] = useSearchParams();
   const [previous, choose] = useState('');
   const options = data.audits.filter(a => a.id !== current.id && a.pageKind === current.pageKind &&
-    geoPageKey(a.targetUrl) === geoPageKey(current.targetUrl) && a.observedAt < current.observedAt);
+    geoPageKey(a.targetUrl) === geoPageKey(current.targetUrl) && Date.parse(a.observedAt) < Date.parse(current.observedAt));
   const prior = options.find(a => a.id === previous) ?? options[0];
   return <section className="geo-section">
     <div className="geo-form-grid">
