@@ -206,6 +206,10 @@ test('upsert, version drift alert, citation snapshots, concurrent writes, and va
       await assert.rejects(upsertPublishedGeoOutcome(sql, { ...baseInput, whatsappShortcode: badShortcode }, actor), { statusCode: 400 });
     }
 
+    await sql`UPDATE studio_tasks SET request=request||'{"writing":{"site":"unishineled.com"}}'::jsonb WHERE id=${id}`;
+    await assert.rejects(upsertPublishedGeoOutcome(sql, baseInput, actor), { statusCode: 400 });
+    await sql`UPDATE studio_tasks SET request=request-'writing' WHERE id=${id}`;
+
     // Register published URL for v1 approved draft.
     const created = await upsertPublishedGeoOutcome(sql, baseInput, actor);
     assert.equal(created.draftId, id);

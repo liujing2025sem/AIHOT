@@ -445,6 +445,9 @@ test('manual package binds approved content and adopted cover; candidate uploads
  assert.equal(media.revision,0);assert.equal(media.confirmed,false);
  await assert.rejects(confirmStudioDelivery(row.id,{version:draft.version,revision:0},actor),/审稿/);
  assert.equal((await app.inject(`/api/admin/studio/drafts/${row.id}/covers`)).statusCode,401);
+ for (const alt_en of ['詳細な写真', 'AIHOT display', 'Unishine cabinet']) {
+   await assert.rejects(uploadStudioCover(row.id,{version:draft.version,revision:0,fileName:'cover.png',dataUrl,alt_en},actor),{statusCode:400});
+ }
  media=(await uploadStudioCover(row.id,{version:draft.version,revision:0,fileName:'cover.png',dataUrl,alt_en:'LED cabinet drawing',caption_en:'Layout for source review.'},actor))!;
  assert.equal(media.selectedHash,null,'upload is only a candidate');assert.equal(media.confirmed,false);
  assert.equal((await studioDraft(row.id))!.version,draft.version);

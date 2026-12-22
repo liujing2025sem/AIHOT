@@ -1,4 +1,5 @@
 // Versioned JSON passed between Studio and the handoff CLI.
+import { editorialOwnedDomains } from '@aihot/site/editorial-ownership';
 import { z } from 'zod';
 import { CATEGORIES } from '@aihot/industry/taxonomy';
 import type { NewsEligibility } from '@aihot/industry/news-eligibility';
@@ -87,7 +88,7 @@ export const packetShapeSchema = z.object({
   methods: z.object({ status: z.enum(['connected','not_configured','unavailable']), ruleIds: z.array(z.string()), text: z.string(), provenance: z.record(z.string(),z.unknown()), reason: z.string().optional() }).optional(),
   // Older packets and neutral manufacturer news omit this; cwd never selects a brand.
   writing: z.object({
-    site: z.enum(['chipshow.com', 'chipshowledusa.com', 'chipshow.eu', 'unishineled.com']),
+    site: z.enum(editorialOwnedDomains),
     target_url: z.url(), page_type: z.string().min(1), reader_task: z.string().min(1).optional(),
   }).strict().optional(),
 }).strict();

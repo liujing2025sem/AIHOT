@@ -1,3 +1,4 @@
+import { publicCopyIssue } from '@aihot/site/editorial';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -47,7 +48,8 @@ export async function studioCovers(id: string) {
   });
 }
 async function current(id: string, input: z.infer<typeof versionSchema>, tx: Db) {
-  const [draft] = await tx`SELECT version,status FROM studio_drafts WHERE id=${id} FOR UPDATE`;
+  const [draft] = await tx`SELECT d.version, d.status, t.request#>>'{writing,site}' AS site
+    FROM studio_drafts d JOIN studio_tasks t ON t.id=d.task_id WHERE d.id=${id} FOR UPDATE OF d`;
   if (!draft) return null;
   const state = await storedStudioCovers(id, tx);
   if (draft.version !== input.version || state.revision !== input.revision) {
@@ -83,7 +85,6 @@ export async function uploadStudioCover(id: string, input: unknown, actor: strin
   const b = uploadSchema.parse(input);
   const match = /^data:image\/(?:png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(b.dataUrl);
   if (!match) return invalid('请上传 PNG、JPG 或 WebP 图片。');
-  if (/[\u3400-\u9fff]/.test(b.alt_en + b.caption_en)) return invalid('公开封面的 ALT 与图注请使用英文。');
   const raw = Buffer.from(match[1], 'base64');
   if (!raw.length || raw.length > 4 * 1024 * 1024) return invalid('封面图片最大 4 MB。');
   let normalized: { data: Buffer; info: OutputInfo };
@@ -98,6 +99,8 @@ export async function uploadStudioCover(id: string, input: unknown, actor: strin
     const loaded = await current(id, b, tx);
     if (!loaded) return null;
     const { draft, state } = loaded;
+    if (publicCopyIssue(b.alt_en + '\n' + b.caption_en, 'en', draft.site))
+      return invalid('公开封面请使用英文，ALT 与图注须符合目标站点的品牌要求。');
     const candidateId=hash(JSON.stringify([digest,b.alt_en,b.caption_en]));
     const cover: Cover = { hash: candidateId, contentHash: digest, fileName: path.basename(b.fileName.replaceAll('\\', '/')),
       alt_en: b.alt_en, caption_en: b.caption_en, width: normalized.info.width, height: normalized.info.height };

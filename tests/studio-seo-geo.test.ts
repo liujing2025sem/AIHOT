@@ -205,6 +205,15 @@ test('read-only board reconciles real attempts, drafts, WordPress push receipts 
       await sql`INSERT INTO receipt_attempts(receipt_id,attempt,service,status,cost,currency,cost_basis)
         VALUES(${receipt.id},1,'fixture','received',${cost},'USD',${basis})`;
     }
+    await sql`UPDATE studio_tasks SET request=request||'{"writing":{"site":"unishineled.com"}}'::jsonb WHERE id=${linked}`;
+    const outside = await getSeoGeoCommandBoard({view:'preflight',draftId:id});
+    assert.ok('draftAudits' in outside);
+    assert.deepEqual([...outside.draftAudits], []);
+    assert.deepEqual([...outside.draftOptions], []);
+    assert.equal(outside.selectedDraftPersonaInput, null);
+    await assert.rejects(recordStudioPersonaPreflight({draftId:id, personaId:'us-sign-integrator', rating:2,
+      rationale:'Independent site', buyerReactionText:'Check details.'},actor), {statusCode:400});
+    await sql`UPDATE studio_tasks SET request=request-'writing' WHERE id=${linked}`;
     const board = await getSeoGeoCommandBoard(), {allStudio,draftLinkedStudio,orphanStudio,nonStudioPipeline} = board.receiptLedger;
     assert.deepEqual(board.drafts,{totalCount:1,draftCount:0,inReviewCount:0,approvedCount:1,wordpressShadowDeliveredCount:1});
     assert.deepEqual(board.social,{totalCount:1,linkedinCount:1,facebookCount:0,approvedCount:1,enCount:1,zhCount:0});

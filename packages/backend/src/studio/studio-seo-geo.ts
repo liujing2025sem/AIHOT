@@ -15,7 +15,7 @@ import { sql, type Tx } from '../db.ts';
 import { newUuid, sha256 } from '../lib/ids.ts';
 import { demandProfiles, DemandCsvError } from './studio-demand.ts';
 import { demandCsvFields, demandCsvOptions, parseDemandCsv, piiCode } from './studio-demand-csv.ts';
-import { listPublishedGeoOutcomes } from './studio-geo-outcomes.ts';
+import { chipshowDrafts, listPublishedGeoOutcomes } from './studio-geo-outcomes.ts';
 import { asRecord, asString, extractStructuredEvidence, type PreflightDraftRow } from './studio-geo-evidence.ts';
 export {
   CorruptedGeoOutcomesError, deletePublishedGeoOutcome, GEO_CITATIONS_SETTINGS_KEY, GEO_OUTCOMES_SETTINGS_KEY,
@@ -171,7 +171,7 @@ async function draftAudits(tx: Tx) {
       coalesce(nullif(t.request#>>'{editorial_plan,existing_url}',''), t.request#>>'{pitch,existing_url}', '') AS "existingUrl",
       (d.document->>'brief' IS NOT NULL) AS "isNewsBrief",
       coalesce(nullif(d.document->'evidence','null'),'[]') AS evidence, coalesce(nullif(d.document->'figures','null'),'[]') AS figures
-    FROM studio_drafts d JOIN studio_tasks t ON t.id=d.task_id ORDER BY d.updated_at DESC, d.id LIMIT 50`;
+    FROM ${chipshowDrafts(tx)} ORDER BY d.updated_at DESC, d.id LIMIT 50`;
   return rows.map(row => {
     const { draftId, taskId, version, status, titleEn, titleZh } = row, updatedAt = row.updatedAt.toISOString();
     return { draftId, taskId, version, status, titleEn, titleZh, updatedAt, ...evaluateSeoGeoReadiness({...row, updatedAt}) };
@@ -206,7 +206,7 @@ export async function recordStudioPersonaPreflight(input: unknown, actor: string
     || (/aihot|unishine|hemao|禾茂/i.test([draftId, ...fields].join('\n').normalize('NFKC')) && '请删除其他品牌或内部品牌名称');
   if (issue) throw Object.assign(new Error(issue), {statusCode: 400});
   return sql.begin(async tx => {
-    const [draft] = await tx`SELECT id FROM studio_drafts WHERE id=${draftId} FOR SHARE`;
+    const [draft] = await tx`SELECT d.id FROM ${chipshowDrafts(tx)} WHERE d.id=${draftId} FOR SHARE OF d,t`;
     if (!draft) throw Object.assign(new Error('稿件不存在'), {statusCode: 400});
     const after = { personaId, rating, rationale, buyerReactionPreview: buyerReactionText.slice(0, 180) };
     await audit(actor, preflightAction, 'studio-draft:' + draftId, null, null, after, {db: tx});
@@ -215,8 +215,8 @@ export async function recordStudioPersonaPreflight(input: unknown, actor: string
 }
 
 const listDraftOptions = (tx: Tx) => tx<DraftOption[]>`
-  SELECT id AS "draftId", document->>'title_en' AS "titleEn", document->>'title_zh' AS "titleZh", version, status
-  FROM studio_drafts ORDER BY updated_at DESC, id LIMIT 100`;
+  SELECT d.id AS "draftId", d.document->>'title_en' AS "titleEn", d.document->>'title_zh' AS "titleZh", d.version, d.status
+  FROM ${chipshowDrafts(tx)} ORDER BY d.updated_at DESC, d.id LIMIT 100`;
 
 function normalizeCatalogJurisdiction(
   rawJurisdiction: string | null,
@@ -369,8 +369,7 @@ async function preflightPanel(tx: Tx, outcomes: readonly PublishedGeoOutcomeView
       coalesce(nullif(d.document->'evidence_identities','null'),'[]') AS "evidenceIdentitiesRaw",
       coalesce(t.request, '{}'::jsonb) AS "taskRequest",
       CASE WHEN jsonb_typeof(r.document->'catalog_refs') = 'array' THEN r.document->'catalog_refs' ELSE NULL END AS "recommendationCatalogRefs"
-    FROM studio_drafts d
-    LEFT JOIN studio_tasks t ON t.id = d.task_id
+    FROM ${chipshowDrafts(tx)}
     LEFT JOIN studio_recommendations r ON r.id = nullif(t.request#>>'{editorial_plan,card_id}', '')
     WHERE d.id=${selectedId}` : [];
   const selected = selectedRow ? {
@@ -467,14 +466,15 @@ export async function getSeoGeoCommandBoard({view = 'all', draftId, window = '30
     const [drafts] = await tx<SeoGeoBoardResponse['drafts'][]>`
       SELECT count(*)::int AS "totalCount", count(*) FILTER (WHERE status='draft')::int AS "draftCount",
         count(*) FILTER (WHERE status='in_review')::int AS "inReviewCount", count(*) FILTER (WHERE status='approved')::int AS "approvedCount",
-        (SELECT count(DISTINCT d.id)::int FROM studio_drafts d JOIN audit_log l ON l.subject='studio-draft:'||d.id
-          AND l.action='studio.draft.wordpress' AND l.after->>'state'='pushed') AS "wordpressShadowDeliveredCount" FROM studio_drafts`;
+        count(*) FILTER (WHERE EXISTS (SELECT 1 FROM audit_log l WHERE l.subject='studio-draft:'||d.id
+          AND l.action='studio.draft.wordpress' AND l.after->>'state'='pushed'))::int AS "wordpressShadowDeliveredCount" FROM ${chipshowDrafts(tx)}`;
     const [social] = await tx<SeoGeoBoardResponse['social'][]>`
       SELECT count(*)::int AS "totalCount", count(*) FILTER (WHERE status='approved')::int AS "approvedCount",
         count(*) FILTER (WHERE document->>'platform'='linkedin')::int AS "linkedinCount",
         count(*) FILTER (WHERE document->>'platform'='facebook')::int AS "facebookCount",
         count(*) FILTER (WHERE document->>'language'='en')::int AS "enCount",
-        count(*) FILTER (WHERE document->>'language'='zh')::int AS "zhCount" FROM studio_social_drafts`;
+        count(*) FILTER (WHERE document->>'language'='zh')::int AS "zhCount" FROM studio_social_drafts
+      WHERE draft_id IN (SELECT d.id FROM ${chipshowDrafts(tx)})`;
     const outcomesPanel = await listPublishedGeoOutcomes(tx, scope);
     const common = {
       demand: {...profiles.totals, roleCount: new Set(profiles.groups.map(g => g.role).filter(r => r !== '未知')).size, batchCount: batches.n},

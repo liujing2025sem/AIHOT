@@ -1,4 +1,6 @@
 /** User decisions, 2026-11-01. Publishing placement is separate from product fact ownership. */
+import { independentWritingSite } from './editorial-ownership.ts';
+
 export const editorialDirection = {
   version: 'chipshow-blog/2026-11-03',
   publication_site: 'chipshow.com', placement: 'blog', public_language: 'en', review_language: 'zh',
@@ -20,7 +22,7 @@ export function editorialTopic(text: string): string | null {
 }
 
 export const chipshowInternalBrand = /\b(?:aihot|unishine|unishineled|hemao)\b|禾茂/i;
-const unishineInternalBrand = /\b(?:aihot|hemao)\b|禾茂/i;
+const unishineInternalBrand = /\b(?:aihot|hemao|chipshow|chipshowledusa)\b|禾茂|齐普/i;
 
 // Keep offsets in UTF-16 code units for the editor, including emoji before the match.
 // A source path may use the publisher's alphabet. Never mask its label or following text.
@@ -30,7 +32,7 @@ export function englishScriptMatch(text: string) {
 }
 
 function copyProblem(text: string, locale: string, site?: string) {
-  const brand = (site === 'unishineled.com' ? unishineInternalBrand : chipshowInternalBrand).exec(text);
+  const brand = (site === independentWritingSite ? unishineInternalBrand : chipshowInternalBrand).exec(text);
   if (brand) return { code: 'PUBLIC_BRAND_LEAK', hit: brand };
   if (!/^en(?:-|$)/i.test(locale)) return;
   const script = englishScriptMatch(text);

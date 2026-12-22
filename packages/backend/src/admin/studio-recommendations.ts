@@ -12,7 +12,7 @@ import { editorialMaterials, type PlanningMaterial } from '../studio/studio-mate
 export type { PlanningMaterial } from '../studio/studio-materials.ts';
 import { createStudioTask } from '../studio/studio.ts';
 import { keywordMatch } from './studio-question-match.ts';
-import { editorialOwnedDomains, pageOwnership } from '../../../../site/editorial-ownership.ts';
+import { editorialOwnedDomains, pageOwnership } from '@aihot/site/editorial-ownership';
 import { editorialSourceIds, editorialVersionSourceIds } from '../../../../site/editorial-sources.ts';
 import { classifyNewsKind, evaluateNewsEligibility, newsCardExpired, newsVersions, type NewsKind } from '../../../../industry/news-eligibility.ts';
 export { editorialSourceIds } from '../../../../site/editorial-sources.ts';

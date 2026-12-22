@@ -1,3 +1,4 @@
+import { independentWritingSite } from '@aihot/site/editorial-ownership';
 import type {ProjectCard} from '@aihot/contracts/studio-geo-revenue';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
@@ -208,7 +209,7 @@ async function prepareStudioTask(
     ...(lockedPlan ? { editorial_plan: lockedPlan } : {}),
     ...(body.project_context ? { project_context: body.project_context } : {}),
     ...(normalizedProjectMaterials?.length ? { project_materials: normalizedProjectMaterials } : {}),
-    ...(profile.lastImportedAt && body.writing?.site !== 'unishineled.com' ? { reader_profile: { ...profile, descriptions: profile.descriptions.slice(0, 20) } } : {}),
+    ...(profile.lastImportedAt && body.writing?.site !== independentWritingSite ? { reader_profile: { ...profile, descriptions: profile.descriptions.slice(0, 20) } } : {}),
     scope: 'LOCAL_AGENT_HANDOFF_NOT_AUTOMATED_AIHOT_PIPELINE', ...(!body.writing || body.writing.site === 'chipshow.com' ? { editorial_policy: editorialDirection } : {}),
     articles: rows.map(snapshot),
     draft_article_ids: body.pitch ? [body.pitch.primary_article_id] : ids,
@@ -718,7 +719,7 @@ export async function exportStudioDraft(id: string, format: string, version?: nu
     if (issue) invalid(issue);
     if (format === 'docx') return { type: studioDocxType, extension: 'docx', body: buildStudioDocx(markdown, 'en', undefined, approved.site) };
     if (format === 'json') return { type: 'application/json', extension: 'json', body: JSON.stringify({ id, version: row.version, publication }, null, 2) };
-    if (format === 'html') return { type: 'text/html; charset=utf-8', extension: 'html', body: `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Chipshow · Reviewed English draft</title><style>body{max-width:850px;margin:48px auto;padding:20px;font:16px/1.8 system-ui;color:#263238}a{color:#176b75}img{max-width:100%}</style><article>${renderReviewedBody(markdown)}</article></html>` };
+    if (format === 'html') return { type: 'text/html; charset=utf-8', extension: 'html', body: `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${approved.site === independentWritingSite ? 'Unishine' : 'Chipshow'} · Reviewed English draft</title><style>body{max-width:850px;margin:48px auto;padding:20px;font:16px/1.8 system-ui;color:#263238}a{color:#176b75}img{max-width:100%}</style><article>${renderReviewedBody(markdown)}</article></html>` };
     return { type: 'text/markdown; charset=utf-8', extension: 'md', body: markdown };
   });
 }

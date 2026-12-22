@@ -1,3 +1,4 @@
+import { independentWritingSite } from '@aihot/site/editorial-ownership';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { CATEGORIES } from '@aihot/industry/taxonomy';
@@ -63,9 +64,13 @@ export function wordpressSettings(requireDraftValve = true) {
   }
   return { ready: false as const, message: '请让维护人检查 WordPress 的 HTTPS 站点、用户名和应用密码配置。' };
 }
+export function requireWordPressSite(base: URL, site?: string) {
+  const host = base.hostname.replace(/^www\./, '');
+  if (site ? host !== site : host === independentWritingSite)
+    throw new Conflict('稿件写作站与 WordPress 目标站不一致，请核对站点后再推送。');
+}
+
 export const studioWordPressSlug = (id: string) => 'aihot-studio-' + createHash('sha256').update(id).digest('hex').slice(0, 24);
-const slugOf = studioWordPressSlug;
-const settings = wordpressSettings;
 const subjectOf = (id: string) => `studio-draft:${id}`;
 
 export async function studioWordPressReceipt(id: string, db: Tx | typeof sql = sql) {
@@ -73,25 +78,24 @@ export async function studioWordPressReceipt(id: string, db: Tx | typeof sql = s
     WHERE subject=${subjectOf(id)} AND action=${auditAction} ORDER BY id DESC LIMIT 1`;
   return entry?.after;
 }
-const latest = studioWordPressReceipt;
 function receiptView(receipt: Receipt, target: Settings, draftId: string) {
   const postId = 'postId' in receipt ? receipt.postId : undefined;
   const editUrl = postId && receipt.site === target.base.href
     ? new URL(`wp-admin/post.php?post=${postId}&action=edit`, target.base).href
     : null;
   const { site: _site, ...result } = receipt;
-  return { ...result, editUrl, recoveryKey: !postId && (receipt.state === 'pending' || receipt.state === 'unknown') ? slugOf(draftId) : null };
+  return { ...result, editUrl, recoveryKey: !postId && (receipt.state === 'pending' || receipt.state === 'unknown') ? studioWordPressSlug(draftId) : null };
 }
 export async function studioWordPressDetail(id: string, db: Tx | typeof sql = sql) {
   const delivery = studioDeliveryCapabilities();
-  const target = settings(false);
+  const target = wordpressSettings(false);
   const [[draft], [approval], [synced], receipt] = await Promise.all([
     db<{ version: number }[]>`SELECT version FROM studio_drafts WHERE id=${id}`,
     db<{ after: { version?: number } }[]>`SELECT after FROM audit_log WHERE subject=${`studio-draft:${id}`}
       AND action='studio.draft.approve' ORDER BY id DESC LIMIT 1`,
     db<{ after: Receipt }[]>`SELECT after FROM audit_log WHERE subject=${subjectOf(id)}
       AND action=${auditAction} AND after->>'state'='pushed' AND after ? 'expected' ORDER BY id DESC LIMIT 1`,
-    target.ready ? latest(id, db) : null,
+    target.ready ? studioWordPressReceipt(id, db) : null,
   ]);
   const versions = { currentVersion: draft?.version ?? null, approvedVersion: approval?.after.version ?? null,
     syncedVersion: target.ready && synced?.after.site === target.base.href ? synced.after.version : null };
@@ -119,8 +123,7 @@ function matchesExpected(post: z.infer<typeof postSchema>, expected: NonNullable
     (expected.featured_media === undefined || post.featured_media === expected.featured_media);
 }
 const termsSchema = z.array(z.object({ id: idSchema, slug: z.string() }));
-const client = wordpressClient;
-type Request = ReturnType<typeof client>;
+type Request = ReturnType<typeof wordpressClient>;
 const mediaKey: Record<Push['section'], string> = {
   'components-ics': 'WP_FEATURED_MEDIA_COMPONENTS_CONTROL',
   'control-software': 'WP_FEATURED_MEDIA_COMPONENTS_CONTROL',
@@ -150,8 +153,7 @@ export async function resolveWordPressPlacement(request: Request, input: Pick<Pu
     media: media?.data,
   };
 }
-const resolvePlacement = resolveWordPressPlacement;
-type Placement = Awaited<ReturnType<typeof resolvePlacement>>;
+type Placement = Awaited<ReturnType<typeof resolveWordPressPlacement>>;
 
 async function readPost(request: Request, postId: number) {
   try {
@@ -173,13 +175,13 @@ async function recoverDraft(request: Request, slug: string) {
 export async function pushStudioWordPressDraft(id: string, raw: unknown, actor: string) {
   const { recoverOnly, ...input } = pushSchema.parse(raw);
   if (!recoverOnly) requireStudioWordPressWrite();
-  const configured = settings(!recoverOnly);
+  const configured = wordpressSettings(!recoverOnly);
   if (!configured.ready) invalid(configured.message);
   const target: Settings = configured;
   const site = target.base.href;
   const version = input.version;
   const receiptBase = { site, ...input };
-  const slug = slugOf(id);
+  const slug = studioWordPressSlug(id);
   const save = (tx: Tx, before: Receipt | undefined, after: Receipt) =>
     audit(actor, auditAction, subjectOf(id), null, before, after, { db: tx });
   async function unconfirmed(tx: Tx, before: Receipt, error?: WordPressError) {
@@ -258,8 +260,8 @@ export async function pushStudioWordPressDraft(id: string, raw: unknown, actor: 
       // Recovery is a read of the saved attempt. It must also work after an editor saves a newer, unapproved draft.
       const [draft] = await tx<{ id: string; version: number; status: string }[]>`SELECT id,version,status FROM studio_drafts WHERE id=${id} FOR UPDATE`;
       if (!draft) return { kind: 'done' as const, result: null };
-      const before = await latest(id, tx);
-      const request = client(target);
+      const before = await studioWordPressReceipt(id, tx);
+      const request = wordpressClient(target);
       if (before && before.state !== 'not_sent' && before.site !== site) throw new Conflict('此稿已绑定另一 WordPress 站点，请让维护人核对站点配置。');
       if (before && (recoverOnly || before.state === 'unknown' || before.state === 'pending')) {
         const knownId = 'postId' in before ? before.postId : undefined;
@@ -280,7 +282,7 @@ export async function pushStudioWordPressDraft(id: string, raw: unknown, actor: 
           try {
             const publication = await lockStudioPublication(id, before.version, tx);
             if (publication && !publication.draft.figures?.length && !publication.packet.brief) {
-              const placement = await resolvePlacement(request, before);
+              const placement = await resolveWordPressPlacement(request, before);
               const ready = await preflight(request, publication, post.id);
               expected = { title: publicStudioTitle(publication.title), content_sha256: contentHash(ready.content),
                 categories: [placement.category], tags: placement.tags, featured_media: placement.media,
@@ -302,8 +304,9 @@ export async function pushStudioWordPressDraft(id: string, raw: unknown, actor: 
       if (recoverOnly) return { kind: 'done' as const, result: before ? receiptView(before, target, id) : null };
       const publication = await lockStudioPublication(id, version, tx);
       if (!publication) return { kind: 'done' as const, result: null };
+      requireWordPressSite(target.base, publication.packet.writing?.site);
       if (!before || before.state === 'not_sent') {
-        const placement = await resolvePlacement(request, input);
+        const placement = await resolveWordPressPlacement(request, input);
         const reservation: Receipt = { ...receiptBase, state: 'pending' };
         // Commit this before the first POST. A crash or failed DB commit after the POST must not allow another create.
         await save(tx, before, reservation);
@@ -313,7 +316,7 @@ export async function pushStudioWordPressDraft(id: string, raw: unknown, actor: 
       const postId = knownId ?? await recoverDraft(request, slug);
       if (!postId) return { kind: 'done' as const, result: receiptView(before, target, id) };
       let placement;
-      try { placement = await resolvePlacement(request, input); }
+      try { placement = await resolveWordPressPlacement(request, input); }
       catch (error) {
         if (!(error instanceof WordPressError)) throw error;
         return { kind: 'done' as const, result: await unconfirmed(tx, before, error) };
@@ -337,18 +340,21 @@ export async function pushStudioWordPressDraft(id: string, raw: unknown, actor: 
 
     const second = await sql.begin(async tx => {
       let publication;
-      try { publication = await lockStudioPublication(id, version, tx); }
+      try {
+        publication = await lockStudioPublication(id, version, tx);
+        if (publication) requireWordPressSite(target.base, publication.packet.writing?.site);
+      }
       catch (error) {
         if (!(error instanceof Conflict) && !(error instanceof Error && 'statusCode' in error && error.statusCode === 400)) throw error;
         // No POST was issued in this phase. A corrected/approved version may safely start again.
-        const current = await latest(id, tx);
+        const current = await studioWordPressReceipt(id, tx);
         if (current?.state === 'pending') await save(tx, current, { ...receiptBase, state: 'not_sent' });
         return { error };
       }
       if (!publication) return { result: null };
-      const current = await latest(id, tx);
+      const current = await studioWordPressReceipt(id, tx);
       if (!current || current.state !== 'pending') return { result: current ? receiptView(current, target, id) : null };
-      try { return { result: await write(tx, first.reservation, client(target), publication, first.placement) }; }
+      try { return { result: await write(tx, first.reservation, wordpressClient(target), publication, first.placement) }; }
       catch (error) {
         if (!(error instanceof DraftPreflightFailure)) throw error;
         // The preflight contains only local checks and authenticated reads. No post/media write was attempted.

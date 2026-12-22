@@ -1,3 +1,4 @@
+import { independentWritingSite } from '@aihot/site/editorial-ownership';
 import { chipshowInternalBrand } from '@aihot/site/editorial';
 import { publishedReceipts, publicationPrefix, type PublicReceipt } from './studio-receipts.ts';
 import { geoPageKey } from '@aihot/contracts/geo-url';
@@ -58,6 +59,12 @@ const citationsListSchema = z.array(storedCitationSchema);
 const EMAIL_RE = /[\p{L}\p{N}._%+-]+\s*@\s*[\p{L}\p{N}.-]+/u;
 const PHONE_RE = /(?<![a-z0-9])(?:\+|00)?\d(?:[\s().\-\u2010-\u2015]*\d){6,}(?![a-z0-9])/iu;
 const UUID_RE = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
+
+// Legacy packets without an explicit writing target still belong to this workbench.
+export function chipshowDrafts(db: Db) {
+  return db`studio_drafts d JOIN studio_tasks t ON t.id=d.task_id
+    AND t.request#>>'{writing,site}' IS DISTINCT FROM ${independentWritingSite}`;
+}
 
 type DraftMeta = {
   id: string;
@@ -198,7 +205,7 @@ export async function readGeoOutcomeProjection(db:Db,site:NonNullable<GeoOutcome
     SELECT r FROM evidence e CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(e.value)='array' THEN e.value ELSE '[]'::jsonb END) r
     WHERE e.key=${GEO_OUTCOMES_SETTINGS_KEY} AND r->>'site'=${site} AND r->>'origin'='production_measured'
   ), docs AS (
-    SELECT id,version,status,document->>'title_en' AS "titleEn",document->>'title_zh' AS "titleZh" FROM studio_drafts WHERE id IN (SELECT r->>'draftId' FROM selected)
+    SELECT d.id,d.version,d.status,d.document->>'title_en' AS "titleEn",d.document->>'title_zh' AS "titleZh" FROM ${chipshowDrafts(db)} WHERE d.id IN (SELECT r->>'draftId' FROM selected)
   ), receipts AS (
     ${publishedReceipts({ latest: db`SELECT ${publicationPrefix}::text||(r->>'publishReceiptId') FROM selected
       UNION ALL SELECT ${publicationPrefix}::text||(v->>'publishReceiptId') FROM selected
@@ -269,8 +276,8 @@ export async function listPublishedGeoOutcomes(db: Db = sql, scope?: GeoOutcomes
 
   const draftIds = [...new Set(selected.map(o => o.draftId))];
   const drafts = projection?.drafts ?? (draftIds.length ? await db<DraftMeta[]>`
-    SELECT id, version, status, document->>'title_en' AS "titleEn", document->>'title_zh' AS "titleZh"
-    FROM studio_drafts WHERE id IN ${db(draftIds)}` : []);
+    SELECT d.id, d.version, d.status, d.document->>'title_en' AS "titleEn", d.document->>'title_zh' AS "titleZh"
+    FROM ${chipshowDrafts(db)} WHERE d.id IN ${db(draftIds)}` : []);
   const draftById = new Map(drafts.map(d => [d.id, d]));
   const subjects = selected.flatMap(o => o.publishReceiptId ? [publicationPrefix + o.publishReceiptId] : []);
   const receipts = projection?.receipts ?? (subjects.length ? await db<PublicReceipt[]>`
@@ -351,8 +358,8 @@ export async function upsertPublishedGeoOutcome(
   return inTx(db, async tx => {
     await tx`SELECT pg_advisory_xact_lock(hashtext('studio.geo_outcomes'))`;
     const [draft] = await tx<DraftMeta[]>`
-      SELECT id, version, status, document->>'title_en' AS "titleEn", document->>'title_zh' AS "titleZh"
-      FROM studio_drafts WHERE id = ${parsed.draftId} FOR SHARE`;
+      SELECT d.id, d.version, d.status, d.document->>'title_en' AS "titleEn", d.document->>'title_zh' AS "titleZh"
+      FROM ${chipshowDrafts(tx)} WHERE d.id = ${parsed.draftId} FOR SHARE OF d,t`;
     if (!draft) throw Object.assign(new Error('稿件不存在'), { statusCode: 400 });
     if (parsed.draftVersion > draft.version) {
       throw Object.assign(

@@ -5,7 +5,7 @@ import { responseSchema, safeId, type Packet, type EditorialDraft } from '@aihot
 import { sha256 } from '../lib/ids.ts';
 import { MAX_DRAFT_FIGURES, storedFigureSpec } from '@aihot/contracts/studio-pitch';
 import { packetSchema, storedDraft } from './studio-handoff.ts';
-import { resolveWordPressPlacement, studioWordPressReceipt, studioWordPressSlug, wordpressClient, wordpressSettings, WordPressError } from './studio-wordpress.ts';
+import { requireWordPressSite, resolveWordPressPlacement, studioWordPressReceipt, studioWordPressSlug, wordpressClient, wordpressSettings, WordPressError } from './studio-wordpress.ts';
 import { audit, Conflict } from '../audit.ts';
 import { sql, type Db, type Tx } from '../db.ts';
 import { enqueue, QUEUES, type JobData } from '../jobs/queue.ts';
@@ -150,6 +150,7 @@ async function publishDraft({ id, input, actor, visibility, reviewId }: {
     const before = await latest(reviewId, visibility === 'public' ? receiptAction : privateAction, tx);
     if (before?.site && before.site !== target.base.href) throw new Conflict('此稿已绑定另一 WordPress 站点。');
     const packet = row.packet, draft = row.draft;
+    requireWordPressSite(target.base, packet.writing?.site);
     const upgrade = studioUpgradeContext(packet);
     const deliveryKind = upgrade ? 'update' as const : packet.brief ? 'brief' as const : input.kind;
     if (before?.status === 'published' && before.version === row.version && before.kind === deliveryKind && before.section === input.section) return view(before);
@@ -330,6 +331,7 @@ async function actOnReview(id: string, action: Action, actor: string, auditActio
       }
       const row = before.draft_id ? await loadDraft(tx, before.draft_id) : null;
       if (!row) return invalid('找不到纠错所需的原稿素材。');
+      requireWordPressSite(target.base, row.packet.writing?.site);
       const existing = before.existing_url;
       const copy = preparePublicationCopy({ draft: { ...row.draft, title_en: action.title ?? current.title.raw, body_en: content },
         packet: row.packet, html: true, correction: true,

@@ -60,6 +60,11 @@ test('one-click publication retains manual draft state, reads back, corrects and
   assert.equal(posts.size,0);
   await setStudioPublishingSettings({mode:'one_click',enabled:true},actor);
   process.env.WP_DRAFT_PUSH_ENABLED='false'; // The explicit one-click setting is its switch; this older valve is for the draft-only path.
+  const writing = { site:'unishineled.com', target_url:'https://unishineled.com/guide', page_type:'guide' };
+  await sql`UPDATE studio_tasks SET request=request||${sql.json({writing})} WHERE id=${task.id}`;
+  await assert.rejects(publishStudioDraft(id,{version:1,kind:'guide',section:'components-ics'},actor), {code:'conflict'});
+  assert.equal(posts.size, 0);
+  await sql`UPDATE studio_tasks SET request=request-'writing' WHERE id=${task.id}`;
   const published=await publishStudioDraft(id,{version:1,kind:'guide',section:'components-ics'},actor);
   assert.equal(published!.status,'published',JSON.stringify(published!.issues));
   assert.equal(posts.size,1,'lost create acknowledgement is reconciled before creating again');

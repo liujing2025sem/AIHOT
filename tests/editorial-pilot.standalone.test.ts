@@ -18,9 +18,10 @@ test('the English gate checks visible copy and keeps the explicitly requested wr
   }
   assert.doesNotThrow(() => validateResponse(packet, withBody('[Source](https://example.org/资料)')));
   assert.throws(() => validateResponse(packet, withBody('[Source](https://example.org/资料)未审')), /公开英文稿/);
-  assert.doesNotThrow(() => validateResponse({ ...packet,
-    writing: { site:'unishineled.com', target_url:'https://unishineled.com/guide/', page_type:'article' },
-  }, withBody('Unishine guide')));
+  const independent: Packet = { ...packet,
+    writing: { site:'unishineled.com', target_url:'https://unishineled.com/guide/', page_type:'article' } };
+  assert.doesNotThrow(() => validateResponse(independent, withBody('Unishine guide')));
+  assert.throws(() => validateResponse(independent, withBody('Chipshow guide')), /公开英文稿/);
 });
 
 test('a changed source snapshot or a stale version cannot inherit a handoff result', () => {
