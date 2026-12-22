@@ -23,7 +23,6 @@ import {
   saveRun,
   saveAudit,
   updateConfig,
-  deleteRun,
   setBaseline,
 } from '@aihot/backend/studio/geo-v4-store';
 import { createAudit, overview, readRun } from '@aihot/backend/studio/geo-v4-service';

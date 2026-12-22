@@ -164,7 +164,7 @@ function DeriveForm({ blogs, initialDraft, onCreated }: { blogs: Blog[]; initial
   const [platform, setPlatform] = useState<SocialDocument['platform']>('facebook');
   const [language, setLanguage] = useState<SocialDocument['language']>('en');
   const [blogUrl, setBlogUrl] = useState('');
-  const { run, busy, getLastOutcome } = useAdminAction();
+  const { run, busy } = useAdminAction();
   const available = blogs.some(blog => blog.id === draftId);
   return <Card title="选择已批准的 Blog" className="max-w-4xl">
     <p className="mb-4 text-sm leading-7 text-ink-3">选稿后可进入交付页下载成品包。官网发布后，填入实际网址即可从原稿段落派生社媒初稿，各语言分别审核后由运营发布。</p>

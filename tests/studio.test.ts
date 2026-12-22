@@ -1153,7 +1153,7 @@ test('bound source snapshot remains the review target when live material changes
 });
 
 
-test('pitch preparation uses redacted questions and exact source quotes, resumes duplicates, and permits only evidenced conservative drafting',async t=>{
+test('pitch preparation uses redacted questions and exact source quotes, resumes duplicates, and permits only evidenced conservative drafting',async()=>{
  const noResearch:typeof discoverPitchEvidence=async()=>({article_ids:[],report:{state:'unavailable',queries:[],imported:0,failures:[{url:'',reason:'Synthetic fixture has no external network'}]}});
  const dir=await mkdtemp(path.join(tmpdir(),'studio-pitch-'));
  const oldDir=config.credentialsDir, oldEnabled=config.modelCallsEnabled,oldReasoning=process.env.LLM_REASONING_TOKENS;

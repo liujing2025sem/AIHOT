@@ -22,7 +22,6 @@ import { createCommercialKbReader } from '@aihot/backend/studio/commercial-kb';
 import { registerAdminStudioSeoGeo } from '../apps/api/src/routes/admin-studio-seo-geo.ts';
 
 const suffix = tag();
-const actor = `test:e2e-oregon:${suffix}`;
 const app = Fastify({ logger: false });
 registerAdminAuth(app);
 registerAdmin(app);

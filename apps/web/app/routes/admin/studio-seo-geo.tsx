@@ -4,7 +4,7 @@ import { useState, type ReactNode } from 'react';
 import { ArrowUpRight, Cable } from 'lucide-react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import {
-  CHIPSHOW_CRM_WIN_BASELINE, CHIPSHOW_STRATEGIC_LANES, SEO_GEO_RUBRIC, type DraftPreflightSources, type CostBucket, type DraftAudit, type GscRow,
+  CHIPSHOW_STRATEGIC_LANES, SEO_GEO_RUBRIC, type DraftPreflightSources, type CostBucket, type DraftAudit, type GscRow,
   type OrphanReceiptCategory, type SearchBatch, type SeedCounts, type ScopedSeoGeoBoard, type SeoGeoBoardResponse, type SignalKind,
   type SignalRow, type StrategicLaneKey,
 } from '@aihot/contracts/studio-seo-geo';

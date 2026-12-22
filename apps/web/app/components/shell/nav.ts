@@ -2,7 +2,7 @@
 // and the site's modules'.
 import type { NavItem, Tab, TabKey } from "../../modules";
 export type { NavItem, Tab, TabKey } from "../../modules";
-import { NAV, subjectAfter, withSubject } from "@aihot/site";
+import { NAV, withSubject } from "@aihot/site";
 import { webModules } from "../../site-modules";
 import {
   IconBolt, IconBookmark, IconDoc, IconFlame, IconGrid, IconHeart, IconHistory, IconList, IconMessage, IconPlug, IconUser,

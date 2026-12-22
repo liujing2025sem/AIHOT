@@ -4,9 +4,6 @@ import { X } from "lucide-react";
 import { cn } from "../../../lib/cn";
 
 export const Dialog = DialogPrimitive.Root;
-export const DialogTrigger = DialogPrimitive.Trigger;
-export const DialogClose = DialogPrimitive.Close;
-export const DialogPortal = DialogPrimitive.Portal;
 
 export function DialogContent({ className, children, side, showClose = true, ...props }: ComponentProps<typeof DialogPrimitive.Content> & { side?: "left" | "right"; showClose?: boolean }) {
   return (
@@ -30,10 +27,6 @@ export function DialogTitle({ className, ...props }: ComponentProps<typeof Dialo
 
 export function DialogDescription({ className, ...props }: ComponentProps<typeof DialogPrimitive.Description>) {
   return <DialogPrimitive.Description {...props} className={cn("mt-2 text-sm leading-relaxed text-ink-3", className)} />;
-}
-
-export function DialogHeader({ className, ...props }: ComponentProps<"div">) {
-  return <div {...props} className={cn("mb-5", className)} />;
 }
 
 export function DialogFooter({ className, ...props }: ComponentProps<"div">) {

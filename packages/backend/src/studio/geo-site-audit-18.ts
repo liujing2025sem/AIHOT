@@ -9,7 +9,6 @@ import {
   type PageKind,
   type RawEvidence,
   type Rule,
-  type Site,
 } from '@aihot/contracts/geo-v4';
 import { geoPageKey } from '@aihot/contracts/geo-url';
 

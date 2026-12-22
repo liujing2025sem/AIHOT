@@ -9,7 +9,6 @@ import {
   type Audit,
   type Fact,
   type Plan,
-  type Rule,
   type Run,
   type Site,
 } from '@aihot/contracts/geo-v4';
