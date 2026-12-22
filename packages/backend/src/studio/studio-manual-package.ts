@@ -40,6 +40,7 @@ export async function exportStudioManualPackage(id: string, input: unknown) {
     const files: Record<string, Buffer> = {};
     if (selected) files['cover.png'] = await readStudioCover(selected.contentHash);
     const preview = await previewStudioDraftMedia(publication.packet, publication.draft);
+    const notices = [...publication.figureIssues, ...preview.issues];
     const figures = preview.figures.filter(figure => figure.role === 'informative').map((figure, index) => {
       const name = `figures/figure-${index + 1}.png`;
       const data = Buffer.from(figure.src.slice(figure.src.indexOf(',') + 1), 'base64');
@@ -59,13 +60,13 @@ export async function exportStudioManualPackage(id: string, input: unknown) {
     files['seo.json'] = Buffer.from(JSON.stringify({ title: publication.title, meta_description: publication.meta_description,
       keyword_hypothesis: publication.draft.keyword_hypothesis, target_site: publication.target_site,
       existing_url: upgrade?.target_existing_url ?? null, cover: selected ? { file: 'cover.png', alt_en: selected.alt_en, caption_en: selected.caption_en } : null, figures }, null, 2));
-    files['操作说明.txt'] = Buffer.from(`这份交付包对应已批准正文版本 ${b.version} 和已确认封面。\n\narticle.html 用于完整预览。content.html 为英文正文，article.md 为 Markdown。SEO 标题、描述、封面 ALT 与图注见 seo.json。封面和配图需要由运营上传。\n\n下载不会发布文章，也不会标记已经送达。${upgrade ? `\n此稿用于更新已有页面：${upgrade.target_existing_url}。请核对原网址，避免另建重复页面。原页覆盖仍须用户确认。\n` : ''}${selected ? '' : '\n本包未采用封面。\n'}${preview.issues.map(issue => '\n配图提示：' + issue.message).join('')}\n`);
+    files['操作说明.txt'] = Buffer.from(`这份交付包对应已批准正文版本 ${b.version} 和已确认封面。\n\narticle.html 用于完整预览。content.html 为英文正文，article.md 为 Markdown。SEO 标题、描述、封面 ALT 与图注见 seo.json。封面和配图需要由运营上传。\n\n下载不会发布文章，也不会标记已经送达。${upgrade ? `\n此稿用于更新已有页面：${upgrade.target_existing_url}。请核对原网址，避免另建重复页面。原页覆盖仍须用户确认。\n` : ''}${selected ? '' : '\n本包未采用封面。\n'}${notices.map(issue => '\n配图提示：' + issue.message).join('')}\n`);
     files['delivery.json'] = Buffer.from(JSON.stringify({ draft_id: id, version: b.version, cover_revision: covers.revision,
       confirmed_at: covers.confirmation!.at, state: 'manual_upload_required', published: false,
       files: Object.entries(fileInventory(files)).map(([file, entry]) => ({file, ...entry})),
       source_urls: publication.packet.articles.map(article => article.binding.url),
       upgrade: upgrade ? { target_url: upgrade.target_existing_url, target_post_id: upgrade.target_post_id, notice: upgrade.notice } : null,
-      figure_notices: preview.issues }, null, 2));
+      figure_notices: notices }, null, 2));
     return { type: 'application/zip', extension: `v${b.version}.zip`, body: zipDraftFiles(files) };
   });
   if (confirmed === 'cmax-4k') {

@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { CATEGORIES } from '@aihot/industry/taxonomy';
 import { responseSchema, safeId, type Packet, type EditorialDraft } from '@aihot/contracts/studio-handoff';
 import { sha256 } from '../lib/ids.ts';
-import { storedFigureSpec } from '@aihot/contracts/studio-pitch';
+import { MAX_DRAFT_FIGURES, storedFigureSpec } from '@aihot/contracts/studio-pitch';
 import { packetSchema, storedDraft } from './studio-handoff.ts';
 import { resolveWordPressPlacement, studioWordPressReceipt, studioWordPressSlug, wordpressClient, wordpressSettings, WordPressError } from './studio-wordpress.ts';
 import { audit, Conflict } from '../audit.ts';
@@ -36,7 +36,7 @@ function settingsValue(raw: unknown) {
 const draftInput = z.object({
   version: z.number().int().positive(), kind: kind.default('guide'), section,
   // Keep the direct publishing API's copy limits separate from stored draft metadata.
-  figures: z.array(storedFigureSpec.extend({ alt_en: z.string().max(300), caption_en: z.string().max(500) })).max(3).optional(),
+  figures: z.array(storedFigureSpec.extend({ alt_en: z.string().max(300), caption_en: z.string().max(500) })).max(MAX_DRAFT_FIGURES).optional(),
   confirm_update: z.object({ target_post_id: z.number().int().positive(), baseline_sha256: z.string().regex(/^[a-f0-9]{64}$/) }).strict().optional(),
 }).strict();
 const materialInput = z.object({
@@ -122,7 +122,7 @@ async function loadDraft(db: Db, id: string) {
   const [row] = await db<{ version: number; document: unknown; request: unknown }[]>`SELECT d.version,d.document,t.request
     FROM studio_drafts d JOIN studio_tasks t ON t.id=d.task_id WHERE d.id=${id} FOR SHARE OF d,t`;
   if (!row) return null;
-  return { version: row.version, draft: storedDraft.parse(row.document), packet: packetSchema.parse(row.request) };
+  return { version: row.version, ...storedDraft.parse(row.document), packet: packetSchema.parse(row.request) };
 }
 
 export async function publishStudioDraft(id: string, raw: unknown, actor: string) {
@@ -163,7 +163,7 @@ async function publishDraft({ id, input, actor, visibility, reviewId }: {
     const shadow = !!upgrade && visibility === 'public' && !input.confirm_update;
     const status: Visibility = copy.retained < .6 || shadow ? 'draft' : visibility === 'public' ? 'publish' : 'private';
     const receipt: Receipt = { ...fresh(reviewId, { ...input, kind: deliveryKind }, visibility), created_at: before?.created_at ?? new Date().toISOString(),
-      site: target.base.href, draft_id: id, version: row.version, title: copy.title, content: copy.html, issues: copy.issues, existing_url: existingUrl,
+      site: target.base.href, draft_id: id, version: row.version, title: copy.title, content: copy.html, issues: [...copy.issues, ...row.figureIssues], existing_url: existingUrl,
       ...(upgrade ? { delivery: status === 'draft' ? 'shadow_draft' : 'live',
         target_existing_url: upgrade.target_existing_url, baseline_sha256: upgrade.baseline_sha256, notice: upgrade.notice } : {}) };
     if (copy.retained < .6) receipt.issues.push(issue('low_retention', '清理后正文不足原稿 60%，仅保留为草稿。'));
@@ -210,7 +210,7 @@ async function publishDraft({ id, input, actor, visibility, reviewId }: {
       const publishedHashes=published.flatMap(r=>(r.after.figures??[]).map(f=>f.hash));
       const media = updatePatch ? { content: updatePatch.content, featured: undefined, issues: [], figures: [] } : await wpFigures(request, {
         ...input, kind: deliveryKind, specs: input.figures ?? draft.figures ?? [], packet, draft, title: copy.title, content: copy.html, slug, parent: postId,
-        publishedHashes,
+        publishedHashes, allowFallback: visibility === 'public' && reviewId !== id && !row.figureIssues.length,
       });
       receipt.issues.push(...media.issues);
       receipt.figures=media.figures;

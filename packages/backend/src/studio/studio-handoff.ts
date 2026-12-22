@@ -2,7 +2,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
-import { storedFigureSpec } from '@aihot/contracts/studio-pitch';
+import { MAX_DRAFT_FIGURES, storedFigureSpec, type FigureSpec } from '@aihot/contracts/studio-pitch';
 import { packetShapeSchema, responseSchema, type Packet, type Response } from '@aihot/contracts/studio-handoff';
 import { editorialDirectionText, assertPublicEnglish } from '../../../../site/editorial.ts';
 import { sha256 } from '../lib/ids.ts';
@@ -13,8 +13,24 @@ import { writingPolicyBundle, type WritingPolicyPhase } from './writing-policy-b
 export const storedDraft = responseSchema.shape.drafts.element.extend({
   camos: z.unknown().optional(), editorial_gate: z.unknown().optional(),
   review_sync: z.unknown().optional(), revision_request: z.unknown().optional(),
-  figures: z.array(storedFigureSpec).max(3).optional(),
-}).transform(({ camos, editorial_gate, review_sync, revision_request, ...draft }) => draft);
+  figures: z.unknown().optional(),
+}).transform(({ camos, editorial_gate, review_sync, revision_request, ...record }) => {
+  const figures: FigureSpec[] = [];
+  const figureIssues: { code: string; message: string }[] = [];
+  const raw = record.figures;
+  if (Array.isArray(raw)) {
+    for (const [i, value] of raw.slice(0, MAX_DRAFT_FIGURES).entries()) {
+      const result = storedFigureSpec.safeParse(value);
+      if (result.success) figures.push(result.data);
+      else figureIssues.push({ code: 'figure_missing', message: '第 ' + (i + 1) + ' 张图的记录不完整，请核对原图。' });
+    }
+  }
+  if (raw !== undefined && (!Array.isArray(raw) || raw.length > MAX_DRAFT_FIGURES))
+    figureIssues.push({ code: 'figure_missing', message: '原始图稿清单异常，超出支持范围的图位未交付。' });
+  // Preserve property order for queued revision fingerprints. Never write this filtered view back into the slots.
+  const draft = { ...record, figures: Array.isArray(raw) ? figures : undefined };
+  return { draft, figureIssues };
+});
 
 // Check the source snapshot and the relationships between fields after parsing the handoff format.
 export const packetSchema = packetShapeSchema.superRefine((packet, ctx) => {

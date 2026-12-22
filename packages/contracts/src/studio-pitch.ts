@@ -35,6 +35,7 @@ export const editOperationSchema=z.object({op:z.enum(['keep','revise','insert_af
 export const editPlanSchema=z.object({conclusion:z.enum(['upgrade','no_change']),coverage:z.array(z.object({id:z.string(),status:z.enum(['page_good','page_weak','direct','calc','engineer','missing']),page_paragraphs:z.array(z.string()),reason:z.string().max(500).default('')})),edits:z.array(editOperationSchema).max(12),titles:pitchPlanObject.shape.titles,hooks:pitchPlanObject.shape.hooks,engineer_questions:pitchPlanObject.shape.engineer_questions});
 export const pageUpdatePlanSchema=editPlanSchema.omit({titles:true,hooks:true});
 // Existing editor attachments can cite up to 30 facts. A generated fragment may select at most six.
+export const MAX_DRAFT_FIGURES = 3;
 export const storedFigureSpec = z.object({
   template: z.enum(['grid-sizer', 'bar-compare', 'layer-stack', 'signal-flow']),
   params: z.record(z.string(), z.json()), alt_en: z.string(), caption_en: z.string(),

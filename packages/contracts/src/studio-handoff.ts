@@ -2,7 +2,7 @@
 import { z } from 'zod';
 import { CATEGORIES } from '@aihot/industry/taxonomy';
 import type { NewsEligibility } from '@aihot/industry/news-eligibility';
-import { pitchSchema, figureSpecSchema } from './studio-pitch.ts';
+import { pitchSchema, figureSpecSchema, MAX_DRAFT_FIGURES } from './studio-pitch.ts';
 import { catalogRefSchema } from './source-catalog.ts';
 import { studioInterlockReview } from './studio-interlock.ts';
 import { boundProjectMaterialSchema, projectContextInputSchema } from './studio-geo-revenue.ts';
@@ -64,7 +64,7 @@ export const briefGenerationSchema = z.discriminatedUnion('decision', [
     in_5_seconds: z.array(z.object({ event_key: safeId, text_en: plain.max(250) }).strict()).length(3),
     items: z.array(generatedItem).min(5).max(12),
     questions_zh: z.array(z.string().max(1000)).max(30), keyword_hypothesis: plain.max(2000), meta_description_en: plain.max(2000),
-    camos_rule_ids: z.array(z.string()).optional(), figures: z.array(figureSpecSchema).max(3).optional(),
+    camos_rule_ids: z.array(z.string()).optional(), figures: z.array(figureSpecSchema).max(MAX_DRAFT_FIGURES).optional(),
   }).strict(),
 ]);
 export type GeneratedBrief = Extract<z.infer<typeof briefGenerationSchema>, { decision: 'draft' }>;
@@ -102,7 +102,7 @@ export const responseSchema = z.object({
     interlock: studioInterlockReview.optional(),
     news_status: z.enum(['reported','unconfirmed','confirmed','denied','corrected']).optional(),
     camos_rule_ids: z.array(z.string().min(1)).optional(),
-    figures: z.array(figureSpecSchema).max(3).optional().catch(undefined),
+    figures: z.array(figureSpecSchema).max(MAX_DRAFT_FIGURES).optional().catch(undefined),
     brief: briefMetadataSchema.optional(),
     source: sourceBinding, title_zh: z.string().min(1), review_zh: z.string().min(1), title_en: z.string().min(1), body_en: z.string().min(1),
     evidence: z.array(z.object({ claim: z.string().min(1), quote: z.string().min(1).max(350) }).strict()).min(1),

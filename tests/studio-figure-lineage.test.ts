@@ -12,7 +12,7 @@ import { closeDb, sql } from '@aihot/backend/db';
 import { Conflict } from '@aihot/backend/audit';
 import { selectStudioFigure } from '@aihot/backend/studio/studio-figure-lineage';
 import { studioDraftWithReport } from '@aihot/backend/studio/studio-ledger';
-import { reviewStudioDraft, saveStudioDraft } from '@aihot/backend/studio/studio';
+import { reviewStudioDraft, saveStudioDraft, studioDraftFigures } from '@aihot/backend/studio/studio';
 import { bindArtifactMedia, registerMediaLineageAsset } from '@aihot/backend/kb-ingest/media-lineage';
 import './setup.ts';
 
@@ -61,6 +61,31 @@ async function candidate(artifactId: string, color: string, ocr: boolean) {
   const file = path.join(jpgDir, derivativeSha256 + '.jpg');
   return { ref: { artifactId, assetId, sourceSha256, derivativeSha256 }, file, bytes, asset };
 }
+
+test('a bad old figure cannot obstruct a text edit or move an adopted slot with extension metadata', async () => {
+  const { id, artifactId, document } = await fixture();
+  const asset = await candidate(artifactId, 'silver', true);
+  const figures = [
+    { template:'retired-unknown', alt_en:'Old caption' },
+    { template:'signal-flow', params:{ source:'HDMI', grid:[8,4], ports:4, backup:true },
+      alt_en:'Display connection', caption_en:'', editor_note:'retain-for-correlation' },
+  ];
+  await sql`UPDATE studio_drafts SET document=jsonb_set(document,'{figures}',${sql.json(figures)}) WHERE id=${id}`;
+  await selectStudioFigure(id, { version:1, figureIndex:1, ...asset.ref }, actor);
+  const view = await studioDraftWithReport(id);
+  assert.equal(view?.version, 2);
+  const preview = await studioDraftFigures(id);
+  assert.equal(preview?.figures.length, 1);
+  assert.ok(preview?.issues.some(issue => issue.code === 'figure_missing'));
+  await saveStudioDraft(id, { ...document, title_zh:'保留原图位', version:2 }, actor);
+  const edited = await studioDraftWithReport(id);
+  assert.deepEqual(edited?.document.figures, figures);
+  assert.equal(edited?.deliverables.figures.items[0]?.figureIndex, 1);
+  assert.equal(edited?.deliverables.figures.items[0]?.state, 'bound');
+  await sql`UPDATE studio_drafts SET document=jsonb_set(document,'{figures}','null') WHERE id=${id}`;
+  assert.equal((await studioDraftWithReport(id))?.version, 3);
+  assert.ok((await studioDraftFigures(id))?.issues.some(issue => issue.code === 'figure_missing'));
+});
 
 test('switching a single adopted figure keeps the other slot and reads a coherent draft version', async t => {
   const { id, artifactId } = await fixture();

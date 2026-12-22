@@ -224,7 +224,7 @@ export async function pushStudioWordPressDraft(id: string, raw: unknown, actor: 
       const expected = { title: publicStudioTitle(publication.title), content_sha256: contentHash(media.content),
         categories: [placement.category], tags: placement.tags, featured_media: featured,
         metaDescription: publication.meta_description.replace(/\s+/g, ' ').trim() };
-      Object.assign(base, { figures: media.figures, issues: media.issues, expected });
+      Object.assign(base, { figures: media.figures, issues: [...publication.figureIssues, ...media.issues], expected });
       receipt = { ...base, expected, state: 'unknown', postId };
       // Commit the exact outgoing identity before the POST, independently of the draft lock transaction.
       // If the process/DB acknowledgement is lost after WordPress commits, recovery can still prove this version.
