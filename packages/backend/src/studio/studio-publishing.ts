@@ -15,7 +15,7 @@ import { preparePublicationCopy, sameWordPressHtml, type PublicationIssue } from
 import { equivalentPage, wpFigures, wpMeta, wpPreviousRevision, wpRead, wpReserve, wpRetry,
   wpUpdateTarget, wpVerify, wpWrite, type Visibility, type PublishedFigure } from './studio-publishing-wordpress.ts';
 import { checkedUpdatePatch, publicStudioTitle, studioUpgradeContext, updateBaselineHash } from './studio-upgrade.ts';
-import { receiptAction, publicationPrefix } from './studio-receipts.ts';
+import { receiptAction, publicationPrefix, publicationAttribution } from './studio-receipts.ts';
 import { ManualDeliveryError, requireStudioWordPressWrite } from './studio-delivery.ts';
 
 const settingKey = 'studio.publishing';
@@ -67,7 +67,7 @@ type Review = {
   delivery?: 'shadow_draft' | 'live'; target_post_id?: number; target_existing_url?: string;
   baseline_sha256?: string | null; notice?: string;
 };
-type Receipt = Review & { site: string | null; visibility: 'public' | 'private_test'; existing_url?: string; wp_status?: string };
+type Receipt = Review & { source_ids?: string[]; site: string | null; visibility: 'public' | 'private_test'; existing_url?: string; wp_status?: string };
 const subject = (id: string) => publicationPrefix + id;
 const invalid = (message: string): never => { throw Object.assign(new Error(message), { statusCode: 400 }); };
 const issue = (code: string, message: string): PublicationIssue => ({ code, message });
@@ -77,7 +77,7 @@ const targetSettings = (): Target => {
   if (!target.ready) return invalid(target.message);
   return target;
 };
-const view = ({ site: _site, visibility: _visibility, existing_url: _existing, wp_status: _status, ...row }: Receipt): Review => row;
+const view = ({ site: _site, visibility: _visibility, existing_url: _existing, wp_status: _status, source_ids: _sources, ...row }: Receipt): Review => row;
 
 export async function getStudioPublishingSettings(db: Db = sql) {
   const [row] = await db<{ value: unknown }[]>`SELECT value FROM settings WHERE key=${settingKey}`;
@@ -163,6 +163,7 @@ async function publishDraft({ id, input, actor, visibility, reviewId }: {
     const shadow = !!upgrade && visibility === 'public' && !input.confirm_update;
     const status: Visibility = copy.retained < .6 || shadow ? 'draft' : visibility === 'public' ? 'publish' : 'private';
     const receipt: Receipt = { ...fresh(reviewId, { ...input, kind: deliveryKind }, visibility), created_at: before?.created_at ?? new Date().toISOString(),
+      source_ids: publicationAttribution(packet, draft).sourceIds,
       site: target.base.href, draft_id: id, version: row.version, title: copy.title, content: copy.html, issues: [...copy.issues, ...row.figureIssues], existing_url: existingUrl,
       ...(upgrade ? { delivery: status === 'draft' ? 'shadow_draft' : 'live',
         target_existing_url: upgrade.target_existing_url, baseline_sha256: upgrade.baseline_sha256, notice: upgrade.notice } : {}) };
@@ -438,14 +439,13 @@ export async function runStudioMaterialPublication(job: JobData['studio.publish'
         return save(sql, job.actor, { ...finished, status: 'skipped',
           issues: [issue('no_story', '选中素材没有形成适合上线的稿件。')] });
       }
-      const evidence = result.data.draft.evidence.filter(e => packet.articles.some(a => a.title.includes(e.quote) || a.body_text?.includes(e.quote)));
-      const primary = packet.articles.find(a => evidence.some(e => a.title.includes(e.quote) || a.body_text?.includes(e.quote)));
+      const { primary, evidence, decisions } = publicationAttribution(packet, result.data.draft);
       if (!primary) return invalid('成稿没有匹配原文的证据。');
-      const draft: EditorialDraft = { ...result.data.draft, evidence, source: primary.binding,
+      const draft: EditorialDraft = { ...result.data.draft, evidence, source: primary,
         camos_rule_ids: result.data.draft.camos_rule_ids?.filter(id => packet.methods?.ruleIds.includes(id)) };
       const response = responseSchema.parse({ task_id: packet.task_id, run_id: 'one-click-' + job.id,
         producer: { agent_id: 'studio-one-click', model: 'default', input_files: ['selected source snapshots'] },
-        decisions: packet.articles.map(a => ({ article_id: a.binding.article_id, decision: 'KEEP', reason_zh: '用于本次一键采编的原文素材' })), drafts: [draft] });
+        decisions, drafts: [draft] });
       const document = { ...draft, camos: packet.methods ? { status: packet.methods.status,
         ruleIds: draft.camos_rule_ids ?? [], suppliedRuleIds: packet.methods.ruleIds,
         usageEvidence: 'DECLARED_BY_WRITER_NOT_SEMANTICALLY_VERIFIED', provenance: z.json().parse(packet.methods.provenance) } : null };
@@ -453,7 +453,7 @@ export async function runStudioMaterialPublication(job: JobData['studio.publish'
       const id = draftId;
       await sql.begin(async (tx: Tx) => {
         await tx`INSERT INTO studio_drafts (id,task_id,article_id,document,updated_by)
-          VALUES (${id},${packet.task_id},${primary.binding.article_id},${tx.json(document)},${job.actor})`;
+          VALUES (${id},${packet.task_id},${primary.article_id},${tx.json(document)},${job.actor})`;
         await tx`UPDATE studio_tasks SET state='received',response=${tx.json(response)},response_hash=${sha256(JSON.stringify(response))},received_at=now() WHERE id=${packet.task_id}`;
         await audit(job.actor, 'studio.task.receive', 'studio-task:' + packet.task_id, null, null, { drafts: 1 }, { db: tx });
         await save(tx, job.actor, { ...finished, draft_id: id, version: 1 });

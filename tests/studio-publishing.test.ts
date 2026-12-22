@@ -7,6 +7,7 @@ import { audit } from '@aihot/backend/audit';
 import { createStudioTask, exportStudioTask, reviewStudioDraft, studioDraft, studioDraftFigures } from '@aihot/backend/studio/studio';
 import { stopBoss } from '@aihot/backend/jobs/queue';
 import { getStudioPublishingSettings, setStudioPublishingSettings, publishStudioDraft, listStudioPublishingReviews, actOnStudioPublishingReview, enqueueStudioMaterialPublication, runStudioMaterialPublication } from '@aihot/backend/studio/studio-publishing';
+import { editorialMaterials } from '@aihot/backend/studio/studio-materials';
 import { preparePublicationCopy } from '@aihot/backend/studio/studio-publishing-content';
 import { fragmentSchema } from '../scripts/editorial-pitch-lib.ts';
 import { checkedUpdatePatch, publicStudioTitle, studioUpgradeContext, updateBaselineHash } from '@aihot/backend/studio/studio-upgrade';
@@ -90,12 +91,24 @@ test('one-click publication retains manual draft state, reads back, corrects and
   assert.equal(posts.get(privatePost!.postId!)!.status,'draft');
   // The same input response is saved as an unapproved draft by the background material path.
   Object.assign(process.env,{LLM_BASE_URL:'https://llm.example.test/v1',LLM_API_KEY:'fixture-key',LLM_MODEL:'test-flash'});
-  const queued=await enqueueStudioMaterialPublication({article_ids:[article],kind:'article',section:'components-ics'},actor);
-  await runStudioMaterialPublication({id:queued.id,actor,article_ids:[article],kind:'article',section:'components-ics'});
+  const unused = 'alternate-' + suffix;
+  await sql`INSERT INTO articles(id,source_id,identity_key,url,title,discovered_at,timeline_at,body_status,body_text)
+    VALUES(${unused},${source},${unused},${'https://source.example.test/'+unused},'Alternative',now(),now(),'ok','Unrelated alternative.')`;
+  const selection = [article, unused];
+  const queued=await enqueueStudioMaterialPublication({article_ids:selection,kind:'article',section:'components-ics'},actor);
+  await runStudioMaterialPublication({id:queued.id,actor,article_ids:selection,kind:'article',section:'components-ics'});
   assert.equal(modelCalls,1);
   const materialResult=(await listStudioPublishingReviews()).rows.find(r=>r.id===queued.id)!;
   assert.equal(materialResult.status,'published',JSON.stringify(materialResult.issues));
-  await runStudioMaterialPublication({id:queued.id,actor,article_ids:[article],kind:'article',section:'components-ics'});
+  const [saved] = await sql`SELECT t.response FROM studio_drafts d JOIN studio_tasks t ON t.id=d.task_id
+    WHERE d.id=${materialResult.draft_id}`;
+  const decisions = saved.response.decisions.map((d:{article_id:string;decision:string}) => [d.article_id, d.decision]);
+  assert.deepEqual(Object.fromEntries(decisions), { [article]: 'KEEP', [unused]: 'SKIP' });
+  assert.deepEqual((await editorialMaterials({ids:selection})).map(row => row.already_published), [true,false]);
+  await sql`UPDATE studio_drafts SET document=jsonb_set(document,'{body_en}',to_jsonb(${'https://source.example.test/' + unused}::text))
+    WHERE id=${materialResult.draft_id}`;
+  assert.equal((await editorialMaterials({ids:[unused]}))[0].already_published,false,'later edits cannot rewrite release history');
+  await runStudioMaterialPublication({id:queued.id,actor,article_ids:selection,kind:'article',section:'components-ics'});
   assert.equal(modelCalls,1,'completed work is not regenerated');
   // Wrong readback is demoted automatically.
   badRead=true;

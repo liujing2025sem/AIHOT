@@ -1,3 +1,4 @@
+import { publicationAttribution } from './studio-receipts.ts';
 import {readFileSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';
 import {z} from 'zod';
@@ -379,7 +380,13 @@ export async function generatePitchFragments(id:string,actor:string,options:{fra
   const cited=plan.facts.filter(f=>done.some(d=>d.used_facts.includes(f.id))&&f.article_id&&f.quote);
   if(!cited.length){const quote=shortQuote(primary.body_text??'',primary.body_text??'');if(quote)cited.push({id:'page-context',kind:'page',statement:'Existing page retained.',quote,attribution:'Chipshow page',article_id:primary.binding.article_id});}
   const body=assembled.html_en;
-  const response={task_id:task!.id,run_id:`fragments-${task!.id}`,producer:{agent_id:'studio-fragment-worker',model:'default',input_files:['confirmed fragment plan','bounded fact table','studio-pitch-fragment.md']},decisions:packet.articles.map(a=>({article_id:a.binding.article_id,decision:'KEEP',reason_zh:a.binding.article_id===primary.binding.article_id?'按已确认的编辑计划保留旧页并补足买家问题':'为改动片段提供已核对的逐字证据'})),drafts:[{news_status:'reported',source:primary.binding,title_zh:`[UPDATE] ${packet.pitch!.question}`,title_en:`[UPDATE] ${packet.pitch!.selected_title}`,body_en:body,review_zh:done.map(d=>d.zh_review).join('\n\n'),evidence:cited.map(f=>({claim:f.statement,quote:f.quote})),questions_zh:prep.engineer_questions?.map(q=>q.question)??[],keyword_hypothesis:prep.question_en??prep.question,meta_description_en:packet.pitch!.selected_title,camos_rule_ids:plan.method_rule_ids,figures:done.flatMap(f=>f.figure?[{...f.figure,fact_ids:f.figure.fact_ids??f.used_facts}]:[]).slice(0,3)}]};
+  const composed = {news_status:'reported',source:primary.binding,title_zh:`[UPDATE] ${packet.pitch!.question}`,title_en:`[UPDATE] ${packet.pitch!.selected_title}`,body_en:body,review_zh:done.map(d=>d.zh_review).join('\n\n'),evidence:cited.map(f=>({claim:f.statement,quote:f.quote})),questions_zh:prep.engineer_questions?.map(q=>q.question)??[],keyword_hypothesis:prep.question_en??prep.question,meta_description_en:packet.pitch!.selected_title,camos_rule_ids:plan.method_rule_ids,figures:done.flatMap(f=>f.figure?[{...f.figure,fact_ids:f.figure.fact_ids??f.used_facts}]:[]).slice(0,3)};
+  const { decisions } = publicationAttribution(packet, composed);
+  const response = {
+    task_id:task!.id, run_id:`fragments-${task!.id}`,
+    producer:{agent_id:'studio-fragment-worker',model:'default',input_files:['confirmed fragment plan','bounded fact table','studio-pitch-fragment.md']},
+    decisions, drafts:[composed],
+  };
   const received=await receiveStudioTask(task!.id,response,actor);
   const [draft]=await sql`SELECT id FROM studio_drafts WHERE task_id=${task!.id} ORDER BY created_at DESC LIMIT 1`;
   prep.assembled={html_en:assembled.html_en,diff:assembled.diff,zh_review:response.drafts[0].review_zh,draft_id:draft?.id??null,gate:received?.gate??{blocked:false},elapsed_ms:Math.round(performance.now()-start)};

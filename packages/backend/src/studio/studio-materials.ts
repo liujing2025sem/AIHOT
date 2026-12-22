@@ -1,5 +1,5 @@
 import { reportingMembership } from '../publication/scope.ts';
-import { publishedReceipts } from './studio-receipts.ts';
+import { publicationAttribution, publishedReceipts } from './studio-receipts.ts';
 import { newsVersions } from '../../../../industry/news-eligibility.ts';
 import { editorialVersionSourceIds } from '../../../../site/editorial-sources.ts';
 import { sql, type Db } from '../db.ts';
@@ -33,20 +33,30 @@ function eventKey(eventId: string | null, versions: string[]) {
   return eventId && versions.length ? eventId + ':version:' + versions.join(',') : eventId;
 }
 
-// A multi-draft handoff may contain other unpublished drafts. Only a one-click composition
-// commits all its KEEP decisions to one story. For a brief, the selected items are authoritative.
+// New receipts freeze the credits at publication. Only historical multi-source drafts
+// with no recorded credits need reconstruction from their bound evidence.
 async function reportedCoverage(db: Db) {
+  const history = publishedReceipts('history');
+  const legacy = await db<{
+    id: string; packet: Parameters<typeof publicationAttribution>[0]; draft: Parameters<typeof publicationAttribution>[1];
+  }[]>`SELECT d.id, t.request AS packet, d.document AS draft
+    FROM studio_drafts d JOIN studio_tasks t ON t.id=d.task_id
+    WHERE d.id IN (SELECT draft FROM (${history}) r WHERE source_ids IS NULL)
+      AND jsonb_array_length(t.request->'articles') > 1
+      AND d.document->'brief' IS NULL AND d.document->'source' IS NOT NULL
+      AND d.document->'evidence' IS NOT NULL AND d.document->'body_en' IS NOT NULL`;
+  const recovered = Object.fromEntries(legacy.map(r => [r.id, publicationAttribution(r.packet, r.draft).sourceIds]));
   const records = await db<UsedSource[]>`WITH released AS (
-      SELECT DISTINCT draft FROM (${publishedReceipts('history')}) r
+      SELECT DISTINCT draft, source_ids FROM (${history}) r
     ), used AS (
       SELECT source.article_id, t.request FROM released
       JOIN studio_drafts d ON d.id=released.draft JOIN studio_tasks t ON t.id=d.task_id
-      CROSS JOIN LATERAL jsonb_array_elements_text(CASE
-        WHEN d.document#>'{brief,items}' IS NOT NULL
+      CROSS JOIN LATERAL jsonb_array_elements_text(coalesce(released.source_ids, ${db.json(recovered)}::jsonb->d.id,
+        CASE WHEN d.document#>'{brief,items}' IS NOT NULL
           THEN jsonb_path_query_array(d.document,'$.brief.items[*].sources[*].article_id')
         WHEN t.response#>>'{producer,agent_id}'='studio-one-click'
           THEN jsonb_path_query_array(t.response,'$.decisions[*] ? (@.decision == "KEEP").article_id')
-        ELSE jsonb_build_array(coalesce(d.document->'source'->>'article_id',d.article_id)) END
+        ELSE jsonb_build_array(coalesce(d.document#>>'{source,article_id}',d.article_id)) END)
       ) source(article_id)
     )
     SELECT used.article_id, frozen.event_id, live.fact_id::text, original.title, original.body_text
@@ -55,7 +65,7 @@ async function reportedCoverage(db: Db) {
       SELECT e->>'event_id' AS event_id FROM jsonb_array_elements(used.request#>'{brief,events}') e
       WHERE e->>'article_id'=used.article_id LIMIT 1
     ) frozen ON true
-    LEFT JOIN LATERAL (${reportingMembership(db`used.article_id`)}) live ON frozen.event_id IS NULL
+    LEFT JOIN LATERAL (${reportingMembership(db`used.article_id`)}) live ON frozen.event_id IS NULL OR frozen.event_id LIKE 'story-%'
     LEFT JOIN LATERAL (
       SELECT x->>'title' AS title, x->>'body_text' AS body_text FROM jsonb_array_elements(used.request->'articles') x
       WHERE x#>>'{binding,article_id}'=used.article_id LIMIT 1
@@ -64,8 +74,8 @@ async function reportedCoverage(db: Db) {
   const editions = new Map<string, string[][]>();
   for (const row of records) {
     const versions = row.title ? newsVersions(row.title, row.body_text) : [];
-    const event = row.event_id ?? eventKey(row.fact_id && 'fact-' + row.fact_id, versions);
-    if (event) events.add(event);
+    if (row.event_id) events.add(row.event_id);
+    if (row.fact_id) events.add(eventKey('fact-' + row.fact_id, versions)!);
     const history = editions.get(row.article_id) ?? [];
     history.push(versions);
     editions.set(row.article_id, history);

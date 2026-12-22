@@ -91,6 +91,39 @@ test('coverage follows actually released sources and live reporting memberships 
   assert.ok(corrected.every(r => r.event_id === null));
 });
 
+test('historical coverage credits cited articles, retains old story links and excludes unused candidates', async () => {
+  const ids = ['primary', 'quoted', 'linked', 'unrelated', 'link', 'same', 'frag-a', 'frag-b', 'frag-main'];
+  for (const id of ids) await material(id);
+  const [fact] = await sql`INSERT INTO facts(public_id,title) VALUES(${'attached-' + suffix},'Current event') RETURNING id`;
+  await sql`INSERT INTO fact_articles(fact_id,article_id,role)
+    VALUES (${fact.id},'primary','primary'),(${fact.id},'same','report')`;
+  const articles = ids.map(article_id => ({
+    binding: { article_id, url: 'https://example.com/' + article_id }, title: 'Shared title',
+    body_text: article_id === 'quoted' ? 'The quoted detail' : 'Shared phrase',
+  }));
+  for (const id of ['primary', 'frag-main']) {
+    const fragments = id === 'frag-main';
+    const request = { articles, ...(fragments
+      ? { pitch: { fragments_plan: { facts: [{ id: 'a', article_id: 'frag-a' }, { id: 'b', article_id: 'frag-b' }],
+          fragments: [{ used_facts: ['b'] }] } } }
+      : { brief: { events: [{ article_id: id, event_id: 'story-old' }] } }) };
+    const document = { source: { article_id: id }, body_en: fragments ? 'Update' : '[Link](https://example.com/linked)',
+      evidence: [{ quote: fragments ? 'Shared phrase' : 'The quoted detail' }] };
+    const response = { producer: { agent_id: fragments ? 'studio-fragment-worker' : 'studio-one-click' },
+      decisions: ids.map(article_id => ({ article_id, decision:'KEEP' })) };
+    await sql`INSERT INTO studio_tasks(id,request,state,response,created_by)
+      VALUES (${id},${sql.json(request)},'received',${sql.json(response)},${actor})`;
+    await sql`INSERT INTO studio_drafts(id,task_id,article_id,document,updated_by)
+      VALUES(${id},${id},${id},${sql.json(document)},${actor})`;
+    const after = { draft_id:id, status:'published', visibility:'public', wp_status:'publish' };
+    await sql`INSERT INTO audit_log(actor,action,subject,after)
+      VALUES(${actor},'studio.publishing.receipt',${'studio-publication:' + id},${sql.json(after)})`;
+  }
+  const result = await editorialMaterials({ ids });
+  assert.deepEqual(result.filter(r => r.already_published).map(r => r.id),
+    ['primary', 'quoted', 'linked', 'same', 'frag-b', 'frag-main']);
+});
+
 test('recommendations and brief inspection agree on public coverage, body versions and non-mention facts', async () => {
   await setRecommendationCapacity({ weekly_limit: 10, lookback_days: 30 }, actor);
   const version = await material('software-version', 'LEDVISION release version V9.8');
