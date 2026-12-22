@@ -7,7 +7,7 @@ import { config } from '../packages/backend/src/config.ts';
 import { probe,targetSchema } from '../packages/backend/src/studio/live-url-sentinel.ts';
 
 const {values}=parseArgs({options:{targets:{type:'string'},roster:{type:'string',default:join(config.supervisionRoot, 'live_16pages_reconciliation_v2.json')},
-  manifest:{type:'string',default:'D:/CHIPSHOW_ANALYTICS/outputs/s3_wave17_20261201/templates/wave17_e8_manifest.json'},
+  manifest:{type:'string',default:join(config.analyticsRoot, 'outputs/s3_wave17_20261201/templates/wave17_e8_manifest.json')},
   output:{type:'string',default:join(config.supervisionRoot, 'live_sentinel_snapshot.json')}}});
 const json=async(path:string)=>JSON.parse(await readFile(path,'utf8'));
 const targets=z.array(targetSchema).nonempty().parse(values.targets ? await json(values.targets) : [

@@ -40,6 +40,7 @@ export const isProduction = env.NODE_ENV === "production";
 const credentialsDir = env.AIHOT_CREDENTIALS_DIR || DEPLOYMENT.credentialsDir;
 
 const dataDir = str("AIHOT_DATA_DIR", path.join(REPO_ROOT, ".data"));
+const analyticsRoot = process.platform === "win32" ? "D:/CHIPSHOW_ANALYTICS" : path.resolve(REPO_ROOT, dataDir);
 
 export const config = {
   databaseUrl: str("DATABASE_URL", "postgres://127.0.0.1:5432/aihot"),
@@ -67,8 +68,8 @@ export const config = {
   credentialsDir: credentialsDir ? path.resolve(REPO_ROOT, credentialsDir) : null,
   dataDir,
   // Retain the installed Windows collector's output directory, also used by the daily scripts.
-  supervisionRoot: path.resolve(REPO_ROOT, str("STUDIO_SUPERVISION_ROOT",
-    process.platform === "win32" ? "D:/CHIPSHOW_ANALYTICS/supervision_v1" : path.join(dataDir, "supervision_v1"))),
+  supervisionRoot: path.resolve(REPO_ROOT, str("STUDIO_SUPERVISION_ROOT", path.join(analyticsRoot, "supervision_v1"))),
+  analyticsRoot,
   // Name of this deployment in alerts ("production" sends them without a prefix).
   environmentName: str("AIHOT_ENVIRONMENT", isProduction ? "production" : "development"),
   // External-action valves: off unless the environment turns them on.

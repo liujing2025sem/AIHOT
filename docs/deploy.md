@@ -93,7 +93,7 @@ docker compose run --rm setup && docker compose up -d
 
 #### 每日访问快照（2026 年 12 月）
 
-监测接口和每日任务共用 `STUDIO_SUPERVISION_ROOT`。已有 Windows 安装沿用原采集目录，其他系统默认在 `AIHOT_DATA_DIR` 的 `supervision_v1` 下。根目录相对仓库解析。跨机器部署时两端应指向同一批文件，API 仅需读取权限。脚本显式指定的输出路径优先。
+监测接口和每日任务共用 `STUDIO_SUPERVISION_ROOT`。已有 Windows 安装沿用原采集目录，其他系统默认在 `AIHOT_DATA_DIR` 的 `supervision_v1` 下。根目录相对仓库解析。跨机器部署时两端应指向同一批文件，API 仅需读取权限。脚本显式指定的输出路径优先。核对计划页面时可通过 `--manifest` 传入清单。默认清单仍取 Windows 原分析目录或其他平台数据目录下的 `outputs/s3_wave17_20261201/templates/wave17_e8_manifest.json`。
 
 只接受 `daily/YYYY-MM-DD/live_sentinel_snapshot.json` 的线上实测记录。保存后复读已存内容，不重新读取可能已变的当天文件。要采用补测结果，需用新请求号明确修订原期次。读取失败不影响已存期次。
 

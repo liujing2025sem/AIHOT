@@ -24,7 +24,7 @@ flowchart LR
 ## 几条不变的规则
 
 - [采编与监测权威来源](adr/0002-editorial-ownership.md) 和 [治理任务池](maintenance.md) 记录跨模块改动的所有人、验收入口及待决定事项。
-- CI 中的 `tests/architecture.test.ts` 用 TypeScript/JSX 语法树检查运行时导入环。涵盖工作区包、相对路径、静态字符串的动态导入与转导出。类型依赖不计入执行环，仍受跨层限制。禁止用动态加载隐藏反向依赖。
+- 运行 `npm run check:architecture` 可在未启动数据库时检查导入、配置、数据写入和网页边界。`node scripts/architecture.ts` 输出按文件列出的站内依赖和环路径。运行时、类型、重导出与静态可解的动态导入均计入依赖，构建器生成的虚拟路由不属于仓库文件。`npm test` 还会用真实迁移后的测试库核对表与列。
 
 - **一个公开读取层**：网页、RSS、API、MCP、站点地图、分享图读的都是 `packages/backend/src/publication/`。公开范围、精选席位（机器出口每条新闻只出一条）与事实证据条件只在 `publication/scope.ts` 定义；新增出口也遵循当前的撤回和全文许可。已出刊报告保留当期写作，但引用是否可公开、来源名和引用时间仍按当前资料判断；撤回也要移除依赖该引用的导读与封面。
 - **缓存不延长旧内容的寿命**：可变内容按响应的 `Cache-Control` 到期重新验证，站点地图的进程、磁盘与 HTTP 缓存共用同一个截止时间，不能在发送时重新计时；MCP 的 HTTP 响应使用 `no-store`。自建代理或 CDN 同样要遵守，配置要求见 [部署](deploy.md#配域名和-https) 的“配域名和 HTTPS”。
@@ -38,7 +38,7 @@ flowchart LR
 - **规则由所属模块维护**：后台调用内容、事件、通知与恢复模块，不直接改写它们的状态；业务模块不反过来依赖后台。人工修改、公开结果与恢复所需记录一起提交。
 - **跨进程接口共享类型**：后台接口以 `packages/contracts/src/admin.ts` 为准，任务载荷以 `jobs/queue.ts` 的 `JobData` 为准，发送方和接收方一起检查。前端仍只通过 HTTP 访问后端。
 
-这些模块边界由 `tests/architecture.test.ts` 检查；调整边界时同时更新约定与检查。站点身份和每一步的模型从 `site/` 读，行业分类和提示词从 `industry/` 读，代码里不写死某个站的值。
+这些模块边界由 `tests/architecture.standalone.test.ts` 检查。调整边界时同时更新约定与检查。站点身份和每一步的模型从 `site/` 读，行业分类和提示词从 `industry/` 读，代码里不写死某个站的值。
 
 ## 目录
 
