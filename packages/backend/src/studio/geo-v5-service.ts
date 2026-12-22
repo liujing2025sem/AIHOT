@@ -19,7 +19,7 @@ import { buildFourPartRemediations, evaluateGscRichResultPreflight } from './geo
 import { evaluate18 } from './geo-site-audit-18.ts';
 import { checkContent } from './geo-content-policy.ts';
 import { compileRewritePlan, registerMultiChannelDistribution, runEeatSelfCheck } from './geo-rewriter-and-distribution.ts';
-import { renderReviewedBody } from './studio-reviewed-html.ts';
+import { publicHtmlText, renderReviewedBody } from './studio-reviewed-html.ts';
 
 const readOnly = 'isolation level repeatable read read only';
 const channelKey = (site: Site) => 'studio.geo.v4.channels.' + site;
@@ -224,7 +224,7 @@ export function previewGeoRewrite(db: Sql, site: Site, input: RewritePreviewWrit
   const { mode, title, hero, candidate, source, locale, sourceLocale, canonicalUrl, hreflang, query, impressions, clicks } = input;
   const markdown = title ? '# ' + title + '\n\n' + candidate : candidate;
   const rendered = renderReviewedBody(markdown);
-  const issue = publicCopyIssue([markdown, hero, rendered, load(rendered, {}, false).root().text()].join('\n'), locale);
+  const issue = publicCopyIssue([markdown, hero, publicHtmlText(load(rendered, {}, false))].join('\n'), locale);
   if (issue) throw new GeoProblem(422, issue);
   if (canonicalUrl) requireSiteUrl(canonicalUrl, site);
   const page = { site, hreflang, locale };

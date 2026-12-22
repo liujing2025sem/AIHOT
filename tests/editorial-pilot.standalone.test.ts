@@ -13,10 +13,11 @@ const response: Response = { task_id: 'pilot-task', run_id: 'run-a', producer: {
 test('the English gate checks visible copy and keeps the explicitly requested writing site', () => {
   const article = response.drafts[0];
   const withBody = (body_en: string) => ({ ...response, drafts: [{ ...article, body_en: body_en + ' ' + source.url }] });
-  for (const prose of ['User-facing Hemao copy', 'Unishine guide', '제조사', 'サンプル']) {
+  for (const prose of ['User-facing Hemao copy', 'Unishine guide', '제조사', 'サンプル', 'He<strong>mao</strong> guide', 'AI**HOT**', 'Display &#x5c4f;']) {
     assert.throws(() => validateResponse(packet, withBody(prose)), /公开英文稿/);
   }
   assert.doesNotThrow(() => validateResponse(packet, withBody('[Source](https://example.org/资料)')));
+  assert.doesNotThrow(() => validateResponse(packet, withBody('[Source](https://example.org/item(1)/资料)')));
   assert.throws(() => validateResponse(packet, withBody('[Source](https://example.org/资料)未审')), /公开英文稿/);
   const independent: Packet = { ...packet,
     writing: { site:'unishineled.com', target_url:'https://unishineled.com/guide/', page_type:'article' } };

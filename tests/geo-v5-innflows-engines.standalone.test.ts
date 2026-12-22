@@ -226,6 +226,8 @@ test('EEAT catches CJK in English fields, including encoded copy, without bannin
     { body: '<img alt="齐普箱体">' }])
     assert.ok(runEeatSelfCheck({ ...copy, ...change, locale: 'en-US' }).issues.some(i => i.code === 'CJK'));
   assert.ok(runEeatSelfCheck({ ...copy, locale: 'ja', body: 'パネル' }).passed);
+  assert.ok(runEeatSelfCheck({ ...copy, body: '[Source](https://example.org/source(2)/原厂说明)' }).passed);
+  assert.ok(runEeatSelfCheck({ ...copy, body: '[Source](https://example.org/原厂说明)未审' }).issues.some(i=>i.code==='CJK'));
 });
 
 test('obsolete voltage is detected across formatting and Unicode variants without flagging 1110 V or 120 V', () => {

@@ -24,10 +24,13 @@ export function editorialTopic(text: string): string | null {
 export const chipshowInternalBrand = /\b(?:aihot|unishine|unishineled|hemao)\b|禾茂/i;
 const unishineInternalBrand = /\b(?:aihot|hemao|chipshow|chipshowledusa)\b|禾茂|齐普/i;
 
+// Include paired path parentheses, but leave Markdown's closing delimiter outside the URL.
+export const sourceUrlPattern = /https?:\/\/(?:[^\s<>()"']|\([^\s<>()"']*\))+/gi;
+
 // Keep offsets in UTF-16 code units for the editor, including emoji before the match.
 // A source path may use the publisher's alphabet. Never mask its label or following text.
 export function englishScriptMatch(text: string) {
-  const visible = text.replace(/https?:\/\/[^\s<>)"']+/gi, url => ' '.repeat(url.length));
+  const visible = text.replace(sourceUrlPattern, url => ' '.repeat(url.length));
   return /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]+/u.exec(visible);
 }
 
@@ -45,21 +48,31 @@ export function publicCopyIssue(text: string, locale: string, site?: string) {
 
 type PublicEnglish = { title_en: string; body_en: string; meta_description_en: string };
 
-export function publicEnglishFindings(draft: PublicEnglish, site?: string) {
+export function publicEnglishFindings(draft: PublicEnglish, site?: string, render?: (source: string) => string | undefined) {
   return (['title_en', 'body_en', 'meta_description_en'] as const).flatMap(field => {
-    const problem = copyProblem(draft[field], 'en', site);
+    const raw = copyProblem(draft[field], 'en', site);
+    const visible = !raw && field === 'body_en' ? render?.(draft.body_en) : undefined;
+    const problem = raw ?? (visible && copyProblem(visible, 'en', site));
     if (!problem) return [];
     const { hit, code } = problem;
     const reason = code === 'CJK' ? '含中文、日文或韩文，请改为英文' : '含内部或其他站点品牌，请核实目标站';
+    if (!raw) {
+      // The editor requires an exact source span. Point to the original Markdown line,
+      // or the whole field if only the combined blocks reproduce the rendered token.
+      const line = [...draft.body_en.matchAll(/[^\r\n]+/g)].find(m => render?.(m[0])?.includes(hit[0]));
+      const start = line?.index ?? 0, quote = line?.[0] ?? draft.body_en;
+      return [{ field, start, end: start + quote.length, quote, reason: '渲染后的正文“' + hit[0] + '”' + reason }];
+    }
     return [{ field, start: hit.index, end: hit.index + hit[0].length, quote: hit[0], reason }];
   });
 }
 
-export function assertPublicEnglish(draft: PublicEnglish, site?: string) {
-  const issue = publicEnglishFindings(draft, site)[0];
+export function assertPublicEnglish(draft: PublicEnglish, site?: string, render?: (source: string) => string | undefined) {
+  const issue = publicEnglishFindings(draft, site, render)[0];
   if (!issue) return;
   const { field, start, end, reason, quote } = issue;
-  throw Object.assign(new Error(`公开英文稿 ${field} 的字符 ${start}–${end} “${quote}”${reason}。`), { statusCode: 400 });
+  const location = `的字符 ${start}–${end} “${quote.slice(0, 100)}”`;
+  throw Object.assign(new Error(`公开英文稿 ${field} ${location}${reason}。`), { statusCode: 400 });
 }
 
 export function editorialDirectionText() {

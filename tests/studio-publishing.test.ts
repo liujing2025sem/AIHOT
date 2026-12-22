@@ -45,7 +45,14 @@ test('one-click publication retains manual draft state, reads back, corrects and
     if(!url.pathname.startsWith('/wp-json/'))return new Response('<article>Published</article>');
     if(url.pathname.endsWith('/categories'))return json([{id: url.searchParams.get('slug')==='industry-news'?72:29,slug:url.searchParams.get('slug')}]);
     if(url.pathname.endsWith('/tags'))return json([{id:8,slug:'consumer-display'}]);
-    if(url.pathname.endsWith('/media')&&init?.body instanceof FormData){const mid=mediaNext++;mediaIds.push(mid);return json({id:mid,slug:init.body.get('slug'),source_url:'https://wp.example.test/uploads/'+mid+'.png',alt_text:init.body.get('alt_text'),caption:{raw:init.body.get('caption')}});}
+    if (url.pathname.endsWith('/media') && init?.body instanceof FormData) {
+      const mid=mediaNext++, file=init.body.get('file');
+      assert.ok(file instanceof File);
+      assert.doesNotMatch(file.name,/aihot/i);
+      mediaIds.push(mid);
+      return json({ id:mid, slug:init.body.get('slug'), source_url:'https://wp.example.test/uploads/'+file.name,
+        alt_text:init.body.get('alt_text'), caption:{raw:init.body.get('caption')} });
+    }
     const rev=/\/posts\/(\d+)\/revisions$/.exec(url.pathname);if(rev)return json((revisions.get(Number(rev[1]))??[]).map((p,i)=>({...p,id:1000+i,parent:p.id,slug:p.id+'-revision-'+i})).reverse());
     const match=/\/posts\/(\d+)$/.exec(url.pathname);const postId=match?Number(match[1]):undefined;
     if(!init?.body){assert.equal(init?.method,'POST');assert.equal(new Headers(init?.headers).get('X-HTTP-Method-Override'),'GET','authenticated reads avoid the observed stale CDN cache');if(postId!==undefined){const p=posts.get(postId)!;return json(badRead&&p.status==='publish'?{...p,content:{raw:'Mismatched remote content'}}:p);}return json([...posts.values()].filter(p=>p.slug===url.searchParams.get('slug')));}
@@ -76,8 +83,10 @@ test('one-click publication retains manual draft state, reads back, corrects and
   assert.ok(published!.figures?.[0].score?.total);
   assert.equal(published!.figures?.[0].hash, preview!.figures[0].hash, 'publish the diagram the editor previewed');
   assert.equal(published!.figures?.[0].alt_en, preview!.figures[0].alt_en);
+  await sql`UPDATE studio_drafts SET document=jsonb_set(document, '{meta_description_en}', '"内部待改摘要"') WHERE id=${id}`;
   const corrected=await actOnStudioPublishingReview(id,{action:'correct',title:'Corrected MiP guide',reason:'attribution'},actor);
   assert.equal(corrected!.title,'Corrected MiP guide');
+  await sql`UPDATE studio_drafts SET document=jsonb_set(document, '{meta_description_en}', to_jsonb(${document.meta_description_en}::text)) WHERE id=${id}`;
   await actOnStudioPublishingReview(id,{action:'unpublish',reason:'other'},actor);
   assert.equal(posts.get(p.id)!.status,'draft');
   assert.equal((await listStudioPublishingReviews()).weekly.reasons.length,2);
@@ -188,6 +197,11 @@ test('five automatic filters remove content, keep WARN optional and preserve aut
   assert.throws(() => preparePublicationCopy({
     draft:{...draft, body_en:'<p>Check the He<strong>mao</strong> guide.</p>'}, packet, html:true, correction:true,
   }), /公开英文稿/);
+  const image = '<img src="https://wp.example.test/uploads/aihot-studio-1234567890abcdef12345678-figure-1-aa.png" alt="LED cabinet">';
+  const correction = (body_en: string) => preparePublicationCopy({ draft:{...draft, body_en}, packet, html:true, correction:true });
+  assert.match(correction('<p>Corrected text</p>'+image).html, /figure-1-aa.png/);
+  assert.throws(() => correction(image.replace('LED cabinet','AIHOT display')), /公开英文稿/);
+  assert.throws(() => correction('<p><a href="https://unishineled.com/">Source</a></p>'), /公开英文稿/);
   const clean=preparePublicationCopy({draft,packet});
   assert.match(clean.html,/Buyers can compare/);assert.doesNotMatch(clean.html,/buyer@example|inferior|api_key|long copied/);
   assert.ok(clean.issues.some(i=>i.code==='privacy'));assert.ok(clean.issues.some(i=>i.code==='copy'));

@@ -1,3 +1,4 @@
+import { englishScriptMatch } from '@aihot/site/editorial';
 import { load } from 'cheerio';
 import { z } from 'zod';
 import { chipshowSiteForHostname } from '@aihot/contracts/chipshow-sites';
@@ -60,7 +61,7 @@ export function runEeatSelfCheck(input: z.input<typeof eeatSelfCheckInputSchema>
   const lead = body.split(/\n/)[0];
   const hero = visible([data.title, data.hero, ...headings, lead, ...(body.match(/^#{1,2}\s+.+/gm) ?? [])].join('\n'));
   const text = visible([data.title, data.hero, body, ...labels].join('\n'));
-  if (/^en(?:-|$)/i.test(locale) && /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(text))
+  if (/^en(?:-|$)/i.test(locale) && englishScriptMatch(text))
     issues.push({ code: 'CJK', field: 'copy', detail: '英文公开文案含中日韩文字。' });
   if (/\b110[\s-]*(?:v(?:ac|dc|olts?)?)\b/i.test(text))
     issues.push({ code: 'OBSOLETE_VOLTAGE', field: 'copy', detail: '请核对该市场的场地供电与型号输入。' });

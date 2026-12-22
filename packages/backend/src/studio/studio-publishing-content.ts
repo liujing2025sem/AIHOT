@@ -1,4 +1,5 @@
 import { assertPublicEnglish } from '@aihot/site/editorial';
+import { publicHtmlText } from './studio-reviewed-html.ts';
 import { isIP } from 'node:net';
 import { load } from 'cheerio';
 import { marked } from 'marked';
@@ -182,7 +183,7 @@ function htmlText(html: string, keepImages: boolean) {
     $('a,em,strong,span,p,li,blockquote,h1,h2,h3,h4,h5,h6,figure,figcaption').each((_i, el) => {
       if (!$(el).text().trim() && !$(el).find('img,hr,table').length && !$(el).is('a[id],span[id]')) $(el).remove();
     });
-    return { html: $.html().trim(), visible: $.root().text() };
+    return { html: $.html().trim(), visible: publicHtmlText($) };
   } };
 }
 
@@ -272,6 +273,6 @@ export function preparePublicationCopy(input: {
     if (description && !/^unconfirmed report[.:]/i.test(description)) description = 'Unconfirmed report. ' + description;
   }
   if (!title && html) title = 'Industry update';
-  assertPublicEnglish({ title_en: title, meta_description_en: description, body_en: html + '\n' + visible }, packet.writing?.site);
+  assertPublicEnglish({ title_en: title, meta_description_en: description, body_en: visible }, packet.writing?.site);
   return { title, description, html, retained, issues: [...notes.values()] };
 }

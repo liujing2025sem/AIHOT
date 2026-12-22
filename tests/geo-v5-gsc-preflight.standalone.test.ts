@@ -103,6 +103,8 @@ test('DOCX contains styled headings, text, table, sources and metadata in OOXML 
   assert.doesNotThrow(() => buildStudioDocx('Unishine guide', 'en', undefined, 'unishineled.com'));
   assert.throws(() => buildStudioDocx('Hemao guide', 'en', undefined, 'unishineled.com'), /PUBLIC_BRAND_LEAK/);
   assert.doesNotThrow(() => buildStudioDocx('[Source](https://example.org/原厂说明)'));
+  assert.doesNotThrow(() => buildStudioDocx('[Source](https://example.org/notes(2026)/原厂说明)'));
+  assert.throws(() => buildStudioDocx('**He**mao guide'), /PUBLIC_BRAND_LEAK/);
   assert.throws(() => buildStudioDocx('[原厂说明](https://example.org/source)'), /CJK/);
   assert.doesNotThrow(() => buildStudioDocx('日本語の仕様', 'ja'));
 });

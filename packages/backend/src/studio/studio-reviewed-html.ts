@@ -1,3 +1,4 @@
+import { load, type CheerioAPI } from 'cheerio';
 import sanitizeHtml from 'sanitize-html';
 import { Marked } from 'marked';
 
@@ -26,4 +27,19 @@ export function sanitizeReviewedHtml(html: string) {
 
 export function renderReviewedBody(source: string) {
   return sanitizeReviewedHtml(reviewedMarkdown.parse(unindentHtml(source), { async: false }));
+}
+
+// Inspect what readers see, including link destinations and accessible labels. A legacy
+// image filename is a storage key. It is never a caption or the displayed source.
+export function publicHtmlText($: CheerioAPI) {
+  const root = $.root().clone();
+  root.find('p,br,li,div,section,footer,h1,h2,h3,h4,h5,h6,tr,td,th,figcaption').before('\n').after('\n');
+  const labels = root.find('[alt],[title],[aria-label],a[href]').toArray().flatMap(el =>
+    ['alt','title','aria-label','href'].map(attr => $(el).attr(attr)).filter(Boolean));
+  return [root.text(), ...labels].join('\n');
+}
+
+export function renderedBodyText(markdown: string) {
+  if (!/[<*&_~\x60]/.test(markdown)) return;
+  return publicHtmlText(load(renderReviewedBody(markdown), {}, false));
 }

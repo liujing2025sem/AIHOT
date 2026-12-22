@@ -28,7 +28,7 @@ import { enqueue, ensureQueue, QUEUES } from '../jobs/queue.ts';
 import { failedReceiptId, failureKind } from '../providers/receipts.ts';
 import { publicStudioTitle, studioUpgradeContext } from './studio-upgrade.ts';
 import { buildStudioDocx, studioDocxType } from './studio-docx.ts';
-import { renderReviewedBody } from './studio-reviewed-html.ts';
+import { renderReviewedBody, renderedBodyText } from './studio-reviewed-html.ts';
 import { previewStudioDraftMedia } from './studio-draft-media.ts';
 import { buildEditorialIssues, validateEditorialConfirmations } from './editorial-issues.ts';
 import { responseSchema, type Packet, type EditorialDraft, type GateReport, type EditorialIssues, type EditorialConfirmation } from '@aihot/contracts/studio-handoff';
@@ -143,7 +143,7 @@ async function currentDraftGate(packet: Packet, draft: z.infer<typeof draftSchem
   const gate=evaluateDraft(packet,draft,{reviewLanguage:chineseStale?'en':undefined,publishedTexts:history.flatMap(r=>[r.en,r.zh]).filter(Boolean),newTopic:!!topic&&!history.some(r=>editorialTopic(`${r.en}\n${r.zh}`)===topic)});
   const findings=[...gate.findings];
   if(!draft.brief&&!draft.body_en.includes(draft.source.url)&&!(packet.pitch?.fragments_plan&&packet.pitch.output_type==='update'))findings.push({ruleId:'D1',severity:'BLOCK',field:'body_en',start:0,end:Math.min(300,draft.body_en.length),quote:draft.body_en.slice(0,300),reason:'英文稿缺少绑定原文链接；可以继续保存，交付前须补回出处。'});
-  for (const issue of publicEnglishFindings(draft, packet.writing?.site))
+  for (const issue of publicEnglishFindings(draft, packet.writing?.site, renderedBodyText))
     findings.push({ ruleId: 'D1', severity: 'BLOCK', ...issue });
   return {...gate,findings,blocked:findings.some(f=>f.severity==='BLOCK')};
 }

@@ -848,7 +848,9 @@ for (const { geoKey: site, canonicalHost } of Object.values(CHIPSHOW_SITES)) {
     assert.equal(result.candidate, candidate);
     assert.equal(result.original, null);
     assert.ok(!('exports' in reply.json()));
-    for (const bad of ['AIHOT', '日本語']) {
+    const linked = await post(path, { ...body, candidate: candidate + '\n\n[Source](https://example.org/notes(1)/原文)' });
+    assert.equal(linked.statusCode, 200, linked.body);
+    for (const bad of ['AIHOT', '日本語', 'He**mao**', '[Source](https://example.org/原文)未审']) {
       const invalid = await post(path, { ...body, candidate: bad });
       assert.equal(invalid.statusCode, 422, invalid.body);
       assert.match(invalid.body, /PUBLIC_BRAND_LEAK|CJK/);

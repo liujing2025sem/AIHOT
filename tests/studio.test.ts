@@ -1067,6 +1067,13 @@ test('public copy review keeps URL offsets and gives an internal brand the same 
   assert.equal(hit.start,body_en.indexOf('Hemao'));
   assert.equal(body_en.slice(hit.start,hit.end),hit.quote);
   assert.equal(hit.severity,'BLOCK');
+  await saveStudioDraft(item.id,{...response.drafts[0],version:saved.version,
+    body_en:'Check He**mao**. '+response.drafts[0].body_en},actor);
+  const rendered=(await studioDraft(row.id))!;
+  const mark = rendered.gate.findings.find(f=>f.field==='body_en' && f.ruleId==='D1' && f.severity==='BLOCK');
+  assert.ok(mark);
+  assert.match(mark.quote, /He\*\*mao\*\*/);
+  assert.equal(rendered.document.body_en.slice(mark.start,mark.end),mark.quote);
 });
 
 test('Chinese text is rejected at receive; private English edits persist but approval and export stay blocked',async()=>{

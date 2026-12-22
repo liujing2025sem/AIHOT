@@ -333,7 +333,7 @@ async function actOnReview(id: string, action: Action, actor: string, auditActio
       if (!row) return invalid('找不到纠错所需的原稿素材。');
       requireWordPressSite(target.base, row.packet.writing?.site);
       const existing = before.existing_url;
-      const copy = preparePublicationCopy({ draft: { ...row.draft, title_en: action.title ?? current.title.raw, body_en: content },
+      const copy = preparePublicationCopy({ draft: { ...row.draft, title_en: action.title ?? current.title.raw, body_en: content, meta_description_en: '' },
         packet: row.packet, html: true, correction: true,
         existingUrl: existing ? row.packet.articles.find(a => equivalentPage(a.binding.url, existing))?.binding.url : undefined });
       const changedBody = action.content !== undefined || !!action.replace;

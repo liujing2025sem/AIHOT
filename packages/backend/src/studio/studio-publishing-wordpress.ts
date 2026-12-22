@@ -153,7 +153,8 @@ async function wpMedia(request: Request, args: { slug: string; png: Buffer; alt:
   };
   const upload = async () => {
     const form = new FormData();
-    form.set('file', new Blob([new Uint8Array(args.png)], { type: 'image/png' }), args.slug + '.png');
+    // Keep the original lookup slug so retries can recover a prior upload.
+    form.set('file', new Blob([new Uint8Array(args.png)], { type: 'image/png' }), args.slug.replace(/^aihot-/, '') + '.png');
     form.set('slug', args.slug);
     form.set('alt_text', args.alt);
     form.set('caption', args.caption);
