@@ -15,7 +15,7 @@ import { emit } from "../modules.ts";
 import {
   bodyModeOf, channelOf, displayTags, isIndexable, isPoolEligible, isSelectable, isIndependentSelectedSource, mayRedistribute, publicSourceName, type SourceFacts,
 } from "./rules.ts";
-import { foldableSelectionCondition, latestCompositeCondition, ownFactEvidenceCondition } from "./scope.ts";
+import { foldableSelectionCondition, ownFactEvidenceCondition, reportingMembership } from "./scope.ts";
 
 interface ArticleRow {
   id: string;
@@ -251,10 +251,7 @@ export async function publishArticleTx(tx: Tx, articleId: string, options: Publi
     FROM analyses WHERE article_id = ${articleId} ORDER BY input_revision DESC, id DESC LIMIT 1`;
   const [override] = await tx<OverrideRow[]>`SELECT fields, visibility FROM editorial_overrides WHERE article_id = ${articleId}`;
   const [membership] = await tx<{ fact_id: number; story_id: number | null }[]>`
-    SELECT fa.fact_id, f.story_id FROM fact_articles fa JOIN facts f ON f.id = fa.fact_id
-    LEFT JOIN stories s ON s.id = f.story_id
-    WHERE fa.article_id = ${articleId} AND NOT ${latestCompositeCondition(sql`${articleId}`)} AND fa.role IN ('primary', 'report') AND (s.id IS NULL OR s.merged_into IS NULL)
-    ORDER BY (fa.role = 'primary') DESC, fa.created_at LIMIT 1`;
+    ${reportingMembership(sql`${articleId}`)}`;
   const [previous] = await tx<PublicationRow[]>`SELECT * FROM publications WHERE article_id = ${articleId}`;
   // The seats of this article's facts (before and after) are settled in this transaction: take the
   // facts' locks first, in a fixed order, so two reports of one fact never settle it at once.

@@ -15,10 +15,10 @@ import { preparePublicationCopy, sameWordPressHtml, type PublicationIssue } from
 import { equivalentPage, wpFigures, wpMeta, wpPreviousRevision, wpRead, wpReserve, wpRetry,
   wpUpdateTarget, wpVerify, wpWrite, type Visibility, type PublishedFigure } from './studio-publishing-wordpress.ts';
 import { checkedUpdatePatch, publicStudioTitle, studioUpgradeContext, updateBaselineHash } from './studio-upgrade.ts';
+import { receiptAction, publicationPrefix } from './studio-receipts.ts';
 import { ManualDeliveryError, requireStudioWordPressWrite } from './studio-delivery.ts';
 
 const settingKey = 'studio.publishing';
-const receiptAction = 'studio.publishing.receipt';
 const privateAction = 'studio.publishing.private_test';
 const reasonSchema = z.enum(['number', 'attribution', 'outdated', 'tone', 'other']);
 const kind = z.enum(['brief', 'article', 'guide', 'update']);
@@ -68,7 +68,7 @@ type Review = {
   baseline_sha256?: string | null; notice?: string;
 };
 type Receipt = Review & { site: string | null; visibility: 'public' | 'private_test'; existing_url?: string; wp_status?: string };
-const subject = (id: string) => 'studio-publication:' + id;
+const subject = (id: string) => publicationPrefix + id;
 const invalid = (message: string): never => { throw Object.assign(new Error(message), { statusCode: 400 }); };
 const issue = (code: string, message: string): PublicationIssue => ({ code, message });
 const targetSettings = (): Target => {

@@ -1,3 +1,4 @@
+import { publishedReceipts, publicationPrefix, type PublicReceipt } from './studio-receipts.ts';
 import { geoPageKey } from '@aihot/contracts/geo-url';
 import { z } from 'zod';
 import {
@@ -188,7 +189,7 @@ function observationForPage(o: PageRegistration, click: GscPageClickObservation)
   return samePage(o, {...click, publishedUrl:click.canonicalUrl});
 }
 
-type ProjectionInput={settings:{key:string;value:unknown}[];drafts:DraftMeta[];receipts:{id:string;draft:string;version:string;url:string}[]};
+type ProjectionInput={settings:{key:string;value:unknown}[];drafts:DraftMeta[];receipts:PublicReceipt[]};
 /** A single statement gives the GEO overview one consistent set of registrations and their publication evidence. */
 export async function readGeoOutcomeProjection(db:Db,site:NonNullable<GeoOutcomesFilter['site']>) {
   const [projection]=await db<ProjectionInput[]>`WITH evidence AS MATERIALIZED (
@@ -198,14 +199,10 @@ export async function readGeoOutcomeProjection(db:Db,site:NonNullable<GeoOutcome
     WHERE e.key=${GEO_OUTCOMES_SETTINGS_KEY} AND r->>'site'=${site} AND r->>'origin'='production_measured'
   ), docs AS (
     SELECT id,version,status,document->>'title_en' AS "titleEn",document->>'title_zh' AS "titleZh" FROM studio_drafts WHERE id IN (SELECT r->>'draftId' FROM selected)
-  ), latest AS (
-    SELECT DISTINCT ON(subject) after AS r FROM audit_log WHERE action='studio.publishing.receipt'
-    AND subject IN (SELECT 'studio-publication:'||(r->>'publishReceiptId') FROM selected
-      UNION ALL SELECT 'studio-publication:'||(v->>'publishReceiptId') FROM selected
-      CROSS JOIN LATERAL jsonb_array_elements(r->'versionHistory') v) ORDER BY subject,id DESC
   ), receipts AS (
-    SELECT r->>'id' AS id,r->>'draft_id' AS draft,r->>'version' AS version,r->>'url' AS url FROM latest
-    WHERE r->>'status'='published' AND r->>'visibility'='public' AND r->>'url' IS NOT NULL
+    ${publishedReceipts({ latest: db`SELECT ${publicationPrefix}::text||(r->>'publishReceiptId') FROM selected
+      UNION ALL SELECT ${publicationPrefix}::text||(v->>'publishReceiptId') FROM selected
+      CROSS JOIN LATERAL jsonb_array_elements(r->'versionHistory') v` })}
   ) SELECT coalesce((SELECT jsonb_agg(e) FROM evidence e),'[]') AS settings,
     coalesce((SELECT jsonb_agg(d) FROM docs d),'[]') AS drafts,coalesce((SELECT jsonb_agg(p) FROM receipts p),'[]') AS receipts`;
   const raw=decodeOutcomeSettings(projection!.settings);
@@ -275,12 +272,9 @@ export async function listPublishedGeoOutcomes(db: Db = sql, scope?: GeoOutcomes
     SELECT id, version, status, document->>'title_en' AS "titleEn", document->>'title_zh' AS "titleZh"
     FROM studio_drafts WHERE id IN ${db(draftIds)}` : []);
   const draftById = new Map(drafts.map(d => [d.id, d]));
-  const subjects = selected.flatMap(o => o.publishReceiptId ? ['studio-publication:' + o.publishReceiptId] : []);
-  const receipts = projection?.receipts ?? (subjects.length ? await db<{id:string; draft:string; version:string; url:string}[]>`
-    SELECT r->>'id' AS id, r->>'draft_id' AS draft, r->>'version' AS version, r->>'url' AS url
-    FROM (SELECT DISTINCT ON(subject) after AS r FROM audit_log WHERE action='studio.publishing.receipt'
-      AND subject IN ${db(subjects)} ORDER BY subject,id DESC) latest
-    WHERE r->>'status'='published' AND r->>'visibility'='public' AND r->>'url' IS NOT NULL` : []);
+  const subjects = selected.flatMap(o => o.publishReceiptId ? [publicationPrefix + o.publishReceiptId] : []);
+  const receipts = projection?.receipts ?? (subjects.length ? await db<PublicReceipt[]>`
+    ${publishedReceipts({ latest: db`SELECT unnest(${db.array(subjects)}::text[])` })}` : []);
 
   const receiptById = new Map(receipts.map(r => [r.id, r]));
   // Confirmations retain storage order across all sibling registrations of a page.

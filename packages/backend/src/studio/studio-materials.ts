@@ -1,4 +1,5 @@
-import { z } from 'zod';
+import { reportingMembership } from '../publication/scope.ts';
+import { publishedReceipts } from './studio-receipts.ts';
 import { newsVersions } from '../../../../industry/news-eligibility.ts';
 import { editorialVersionSourceIds } from '../../../../site/editorial-sources.ts';
 import { sql, type Db } from '../db.ts';
@@ -23,36 +24,51 @@ type Selection = { urls?: string[] } & (
   | { sources: string[]; lastScan: string | null; scanAt: string; days: number }
 );
 
-const binding = z.object({ article_id: z.string().min(1) });
-const publication = z.object({
-  primary_id: z.string(),
-  items: z.array(z.object({ sources: z.array(binding) })).nullable(),
-  articles: z.array(z.object({ binding, title: z.string(), body_text: z.string().nullish() })).nullable(),
-  events: z.array(z.object({ event_id: z.string().nullable() })).nullable(),
-});
+type UsedSource = {
+  article_id: string; event_id: string | null; fact_id: string | null;
+  title: string | null; body_text: string | null;
+};
 
-// "Ever reported" is historical. A push, a private test or a public grouping is not a release.
+function eventKey(eventId: string | null, versions: string[]) {
+  return eventId && versions.length ? eventId + ':version:' + versions.join(',') : eventId;
+}
+
+// A multi-draft handoff may contain other unpublished drafts. Only a one-click composition
+// commits all its KEEP decisions to one story. For a brief, the selected items are authoritative.
 async function reportedCoverage(db: Db) {
-  const records = await db`SELECT coalesce(d.document->'source'->>'article_id',d.article_id) AS primary_id,
-      d.document#>'{brief,items}' AS items,t.request->'articles' AS articles,t.request#>'{brief,events}' AS events
-    FROM studio_drafts d JOIN studio_tasks t ON t.id=d.task_id
-    WHERE EXISTS (SELECT 1 FROM audit_log l WHERE l.action='studio.publishing.receipt'
-      AND l.after->>'draft_id'=d.id AND l.after->>'status'='published'
-      AND l.after->>'visibility'='public' AND l.after->>'wp_status'='publish')`;
+  const records = await db<UsedSource[]>`WITH released AS (
+      SELECT DISTINCT draft FROM (${publishedReceipts('history')}) r
+    ), used AS (
+      SELECT source.article_id, t.request FROM released
+      JOIN studio_drafts d ON d.id=released.draft JOIN studio_tasks t ON t.id=d.task_id
+      CROSS JOIN LATERAL jsonb_array_elements_text(CASE
+        WHEN d.document#>'{brief,items}' IS NOT NULL
+          THEN jsonb_path_query_array(d.document,'$.brief.items[*].sources[*].article_id')
+        WHEN t.response#>>'{producer,agent_id}'='studio-one-click'
+          THEN jsonb_path_query_array(t.response,'$.decisions[*] ? (@.decision == "KEEP").article_id')
+        ELSE jsonb_build_array(coalesce(d.document->'source'->>'article_id',d.article_id)) END
+      ) source(article_id)
+    )
+    SELECT used.article_id, frozen.event_id, live.fact_id::text, original.title, original.body_text
+    FROM used JOIN articles a ON a.id=used.article_id
+    LEFT JOIN LATERAL (
+      SELECT e->>'event_id' AS event_id FROM jsonb_array_elements(used.request#>'{brief,events}') e
+      WHERE e->>'article_id'=used.article_id LIMIT 1
+    ) frozen ON true
+    LEFT JOIN LATERAL (${reportingMembership(db`used.article_id`)}) live ON frozen.event_id IS NULL
+    LEFT JOIN LATERAL (
+      SELECT x->>'title' AS title, x->>'body_text' AS body_text FROM jsonb_array_elements(used.request->'articles') x
+      WHERE x#>>'{binding,article_id}'=used.article_id LIMIT 1
+    ) original ON a.source_id=ANY(${editorialVersionSourceIds})`;
   const events = new Set<string>();
   const editions = new Map<string, string[][]>();
   for (const row of records) {
-    const { primary_id, items, articles, events: selected } = publication.parse(row);
-    for (const event of selected ?? []) if (event.event_id) events.add(event.event_id);
-    const used = items ? items.flatMap(item => item.sources) : [{ article_id: primary_id }];
-    for (const { article_id } of used) {
-      const source = articles?.find(a => a.binding.article_id === article_id);
-      // Old receipts without a frozen text prove use, but cannot prove a newer version.
-      const versions = source ? newsVersions(source.title, source.body_text) : [];
-      const history = editions.get(article_id) ?? [];
-      history.push(versions);
-      editions.set(article_id, history);
-    }
+    const versions = row.title ? newsVersions(row.title, row.body_text) : [];
+    const event = row.event_id ?? eventKey(row.fact_id && 'fact-' + row.fact_id, versions);
+    if (event) events.add(event);
+    const history = editions.get(row.article_id) ?? [];
+    history.push(versions);
+    editions.set(row.article_id, history);
   }
   return { events, editions };
 }
@@ -69,12 +85,12 @@ export async function editorialMaterials(scope: Selection, db: Db = sql): Promis
     s.name AS source_name,s.kind AS source_kind,s.first_party,s.cursor->>'initializedAt' AS source_baseline_at,
     coalesce(s.config->'detail'->>'publishedAtUtcOffset',s.config->>'publishedAtUtcOffset','+08:00') AS source_utc_offset,
     coalesce(analysis.category,p.category) AS category,
-    coalesce('fact-'||p.fact_id::text,'fact-'||bound.fact_id::text,'story-'||p.story_id::text) AS event_id,
+    'fact-'||bound.fact_id::text AS event_id,
     old.revision AS previous_revision,old.title AS previous_title,old.body_text AS previous_body,
     a.updated_at AS version_observed_at,
     (a.source_id='studio-reference-pages' OR NOT (${candidate})) AS reference_only
     FROM articles a JOIN sources s ON s.id=a.source_id LEFT JOIN publications p ON p.article_id=a.id
-    LEFT JOIN LATERAL(SELECT fact_id FROM fact_articles WHERE article_id=a.id AND role<>'mention' ORDER BY fact_id LIMIT 1) bound ON true
+    LEFT JOIN LATERAL(${reportingMembership(db`a.id`)}) bound ON true
     LEFT JOIN LATERAL(SELECT revision,title,body_text FROM article_revisions WHERE article_id=a.id AND revision<a.revision ORDER BY revision DESC LIMIT 1) old ON true
     LEFT JOIN LATERAL(SELECT category FROM analyses WHERE article_id=a.id AND input_revision=a.revision ORDER BY id DESC LIMIT 1) analysis ON true
     WHERE (${candidate}) ${urls.length ? db`OR a.url=ANY(${urls})` : db``}`;
@@ -88,7 +104,7 @@ export async function editorialMaterials(scope: Selection, db: Db = sql): Promis
   const { events, editions } = await reportedCoverage(db);
   const materials = rows.map(row => {
     const versions = editorialVersionSourceIds.includes(row.source_id) ? newsVersions(row.title, row.body_text) : [];
-    const event_id = row.event_id && versions.length ? row.event_id + ':version:' + versions.join(',') : row.event_id;
+    const event_id = eventKey(row.event_id, versions);
     const used = editions.get(row.id)?.some(old => !old.length || versions.every(v => old.includes(v)));
     const prior = history.get(row.id);
     const first = prior?.find(r => r.versions.length);

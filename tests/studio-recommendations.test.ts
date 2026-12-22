@@ -50,6 +50,47 @@ test('fixed software titles use the first proven body version and never refresh 
   assert.equal((await inspectBriefSelection([id])).materials[0].code, 'first_import_baseline');
 });
 
+test('coverage follows actually released sources and live reporting memberships without promoting a mention', async () => {
+  const ids = ['lead', 'sibling', 'supporting', 'unpublished', 'other', 'legacy'];
+  for (const id of ids) await material(id);
+  const [reported, previous, wrong] = await sql`INSERT INTO facts(public_id,title)
+    VALUES (${'reported-' + suffix},'Release'),(${'previous-' + suffix},'Previous'),(${'wrong-' + suffix},'Old story')
+    RETURNING id`;
+  const [nextStory] = await sql`INSERT INTO stories(public_id,title) VALUES(gen_random_uuid(),'Merged story') RETURNING id`;
+  const [oldStory] = await sql`INSERT INTO stories(public_id,title,merged_into)
+    VALUES(gen_random_uuid(),'Former story',${nextStory.id}) RETURNING id`;
+  await sql`UPDATE facts SET story_id=${oldStory.id} WHERE id=${wrong.id}`;
+  await sql`INSERT INTO fact_articles(fact_id,article_id,role) VALUES
+    (${reported.id},'lead','primary'),(${reported.id},'sibling','report'),
+    (${wrong.id},'sibling','primary'),(${previous.id},'other','report'),
+    (${reported.id},'other','primary'),(${reported.id},'unpublished','mention')`;
+  const articles = ids.map(article_id => ({ binding:{ article_id, revision:1 }, title:article_id, body_text:'Source' }));
+  const request = { articles };
+  const response = { producer:{agent_id:'studio-one-click'}, decisions:[
+    {article_id:'lead',decision:'KEEP'}, {article_id:'supporting',decision:'KEEP'}, {article_id:'unpublished',decision:'SKIP'},
+  ] };
+  await sql`INSERT INTO studio_tasks(id,request,state,response,created_by) VALUES
+    ('lead',${sql.json(request)},'received',${sql.json(response)},${actor}),
+    ('legacy',${sql.json(request)},'received',${sql.json({ ...response, producer:{agent_id:'ordinary'} })},${actor})`;
+  for (const id of ['lead','legacy']) {
+    await sql`INSERT INTO studio_drafts(id,task_id,article_id,document,updated_by) VALUES(${id},${id},${id},'{}',${actor})`;
+    const after = { draft_id:id, visibility:'public', status:'published', url:'https://www.chipshow.com/' + id,
+      ...(id === 'lead' && { wp_status:'publish' }) };
+    await sql`INSERT INTO audit_log(actor,action,subject,after)
+      VALUES(${actor},'studio.publishing.receipt',${'studio-publication:'+id},${sql.json(after)})`;
+  }
+  const rows = await editorialMaterials({ ids });
+  assert.equal(rows[1].event_id, 'fact-' + reported.id, 'ignore the old merged story');
+  assert.equal(rows[4].event_id, rows[0].event_id, 'a primary takes priority over a report');
+  assert.deepEqual(rows.map(r => r.already_published), [true,true,true,false,true,true]);
+  await sql`UPDATE fact_articles SET role='mention' WHERE article_id='sibling'`;
+  await sql`INSERT INTO analyses(article_id,input_revision,origin,relevance,category,tags,title_zh,summary_zh,score,selected,output)
+    VALUES ('other',1,'rule','pass','components-ics','{}','合集','多主题',75,true,'{"scope":"composite"}')`;
+  const corrected = await editorialMaterials({ ids:['sibling','other'] });
+  assert.deepEqual(corrected.map(r => r.already_published), [false,false]);
+  assert.ok(corrected.every(r => r.event_id === null));
+});
+
 test('recommendations and brief inspection agree on public coverage, body versions and non-mention facts', async () => {
   await setRecommendationCapacity({ weekly_limit: 10, lookback_days: 30 }, actor);
   const version = await material('software-version', 'LEDVISION release version V9.8');

@@ -59,6 +59,15 @@ export function latestCompositeCondition(article: ReturnType<typeof sql>) {
     ORDER BY scope_analysis.input_revision DESC, scope_analysis.id DESC LIMIT 1) IS TRUE`;
 }
 
+/** The membership that may identify this article in publication and Studio selection. */
+export function reportingMembership(article: ReturnType<typeof sql>) {
+  return sql`SELECT fa.fact_id, f.story_id FROM fact_articles fa JOIN facts f ON f.id = fa.fact_id
+    LEFT JOIN stories s ON s.id = f.story_id
+    WHERE fa.article_id = ${article} AND NOT ${latestCompositeCondition(article)}
+      AND fa.role IN ('primary', 'report') AND (s.id IS NULL OR s.merged_into IS NULL)
+    ORDER BY (fa.role = 'primary') DESC, fa.created_at, fa.fact_id LIMIT 1`;
+}
+
 /**
  * Evidence for a later identity decision: not a composite and not explicitly withdrawn.
  * A summary-only report or one awaiting publication keeps its existing eligibility.
