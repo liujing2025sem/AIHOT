@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { sql, closeDb } from '@aihot/backend/db';
 import { audit } from '@aihot/backend/audit';
-import { createStudioTask, exportStudioTask, reviewStudioDraft, studioDraft } from '@aihot/backend/studio/studio';
+import { createStudioTask, exportStudioTask, reviewStudioDraft, studioDraft, studioDraftFigures } from '@aihot/backend/studio/studio';
 import { stopBoss } from '@aihot/backend/jobs/queue';
 import { getStudioPublishingSettings, setStudioPublishingSettings, publishStudioDraft, listStudioPublishingReviews, actOnStudioPublishingReview, enqueueStudioMaterialPublication, runStudioMaterialPublication } from '@aihot/backend/studio/studio-publishing';
 import { preparePublicationCopy } from '@aihot/backend/studio/studio-publishing-content';
@@ -29,7 +29,11 @@ test('one-click publication retains manual draft state, reads back, corrects and
   await sql`INSERT INTO articles(id,source_id,identity_key,url,title,discovered_at,timeline_at,body_status,body_text) VALUES (${article},${source},${article},${'https://source.example.test/'+article},'MiP packaging guidance',now(),now(),'ok',${sourceText})`;
   const task=await createStudioTask({article_ids:[article]},actor),packet=(await exportStudioTask(task.id))!.request;
   const id=randomUUID(),document={source:packet.articles[0].binding,title_zh:'封装选型',title_en:'MiP packaging guide',review_zh:'内部核对',body_en:'<p>MiP encapsulation is a component choice. Buyers should confirm the complete display specifications with their supplier.</p>',evidence:[{claim:'Inspect conditions',quote:'The source also explains inspection and installation conditions.'}],questions_zh:['工程师尚未回复'],keyword_hypothesis:'MiP',meta_description_en:'Compare MiP packaging with the specifications of a completed LED display.'};
-  await sql`INSERT INTO studio_drafts(id,task_id,article_id,document,updated_by) VALUES (${id},${task.id},${article},${sql.json(document)},${actor})`;
+  const diagram = { template:'signal-flow', params:{ source:'HDMI', grid:[8,4], ports:4, backup:true },
+    alt_en:'Legacy equipment description '.repeat(14), caption_en:'' };
+  await sql`INSERT INTO studio_drafts(id,task_id,article_id,document,updated_by) VALUES (${id},${task.id},${article},${sql.json({ ...document, figures: [diagram] })},${actor})`;
+  const preview = await studioDraftFigures(id);
+  assert.equal(preview?.figures.length, 1);
   type Post={id:number;slug:string;link:string;status:string;title:{raw:string};content:{raw:string};excerpt:{raw:string};meta:Record<string,string>;categories:number[];tags:number[];featured_media:number};
   const posts=new Map<number,Post>(),revisions=new Map<number,Post[]>();let next=200,mediaNext=500,loseCreate=true,badRead=false,modelCalls=0;
   const mediaIds:number[]=[];
@@ -64,6 +68,8 @@ test('one-click publication retains manual draft state, reads back, corrects and
   assert.equal(p.meta._yoast_wpseo_metadesc,document.meta_description_en);
   assert.ok(p.featured_media);assert.match(p.content.raw,/<figure class="cs-figure">/);
   assert.ok(published!.figures?.[0].score?.total);
+  assert.equal(published!.figures?.[0].hash, preview!.figures[0].hash, 'publish the diagram the editor previewed');
+  assert.equal(published!.figures?.[0].alt_en, preview!.figures[0].alt_en);
   const corrected=await actOnStudioPublishingReview(id,{action:'correct',title:'Corrected MiP guide',reason:'attribution'},actor);
   assert.equal(corrected!.title,'Corrected MiP guide');
   await actOnStudioPublishingReview(id,{action:'unpublish',reason:'other'},actor);

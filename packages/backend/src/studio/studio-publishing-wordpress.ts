@@ -5,7 +5,7 @@ import { z } from 'zod';
 import type { Packet, EditorialDraft } from '@aihot/contracts/studio-handoff';
 import { WordPressError, type wordpressClient } from './studio-wordpress-client.ts';
 import { config } from '../config.ts';
-import type { FigureSpec } from './studio-figures.ts';
+import type { FigureSpec } from '@aihot/contracts/studio-pitch';
 import { sameWordPressHtml, type PublicationIssue } from './studio-publishing-content.ts';
 import { prepareStudioFigures, type DraftFigure } from './studio-draft-media.ts';
 import { samePage } from './studio-upgrade.ts';
@@ -138,11 +138,6 @@ export function wpMeta(description: string) {
   return { excerpt: description, meta: { _yoast_wpseo_metadesc: description } };
 }
 
-export const figureSpecSchema = z.object({
-  template: z.enum(['grid-sizer', 'bar-compare', 'layer-stack', 'signal-flow']),
-  params: z.record(z.string(), z.unknown()), alt_en: z.string().max(300), caption_en: z.string().max(500),
-  fact_ids: z.array(z.string()).max(30).optional(),
-});
 const media = z.object({ id: postId, slug: z.string(), source_url: z.url(), alt_text: z.string(), caption: raw });
 export type PublishedFigure = {
   mediaId: number; hash: string; svgPath: string; score: DraftFigure['score']; alt_en: string; caption_en: string;

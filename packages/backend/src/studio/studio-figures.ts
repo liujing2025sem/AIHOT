@@ -1,17 +1,11 @@
 import { z } from 'zod';
+import type { FigureSpec } from '@aihot/contracts/studio-pitch';
 import { incorrectCabinetRatio } from './geo-content-policy.ts';
 import {
   inspectFigure, renderDeterministicFigure, shortLabel,
 } from './studio-figures-render.ts';
 import type { FigureLayout, FigureProof } from './studio-figures-render.ts';
 
-export type FigureSpec = {
-  template: 'grid-sizer' | 'bar-compare' | 'layer-stack' | 'signal-flow';
-  params: Record<string, unknown>;
-  alt_en: string;
-  caption_en: string;
-  fact_ids?: string[];
-};
 type Fact = { id: string; statement: string; quote: string; calculation?: unknown };
 type FigureScore = { total: number; data: number; render: number; text: number; file: number };
 type FigureResult = {

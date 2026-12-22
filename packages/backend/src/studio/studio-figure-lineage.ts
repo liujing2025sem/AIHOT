@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { z } from 'zod';
 import type { StudioFigureLineage } from '@aihot/contracts/studio-ledger';
-import { figureSpecSchema } from '@aihot/contracts/studio-pitch';
+import { storedFigureSpec } from '@aihot/contracts/studio-pitch';
 import { audit, Conflict } from '../audit.ts';
 import { sql, type Tx } from '../db.ts';
 import { derivativePreviewPath } from '../kb-ingest/media-preview.ts';
@@ -16,7 +16,7 @@ const identity = z.object({
 const selectInput = identity.extend({ version: z.number().int().positive() }).strict();
 const selectionRow = identity.extend({ adoptedVersion: z.number().int().positive(), ocrPixelCjkClean: z.boolean().nullable() });
 const action = 'studio.figure.select';
-const storedFigure = figureSpecSchema.loose();
+const storedFigure = storedFigureSpec.loose();
 
 /** Adopt one staged JPG. Its filename is content-addressed; a failed or unfinished render cannot replace the selection. */
 export async function selectStudioFigure(id: string, input: unknown, actor: string) {

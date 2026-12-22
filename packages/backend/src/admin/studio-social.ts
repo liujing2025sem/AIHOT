@@ -9,7 +9,7 @@ import { publicationStatus } from '../studio/studio-publication.ts';
 import { assertPublicEnglish } from '../../../../site/editorial.ts';
 import { responseSchema, type Packet, type EditorialDraft, type EditorialConfirmation } from '@aihot/contracts/studio-handoff';
 import { sha256 } from '../lib/ids.ts';
-import { packetSchema } from '../studio/studio-handoff.ts';
+import { packetSchema, storedDraft } from '../studio/studio-handoff.ts';
 
 const fail = (message: string): never => { throw Object.assign(new Error(message), { statusCode: 400 }); };
 const draftSchema = responseSchema.shape.drafts.element;
@@ -54,7 +54,7 @@ function checkDocument(document: StudioSocialDocument, packet: Packet) {
 
 /** Deterministic first complete paragraph; stored Blog-only metadata is not post content. */
 export function deriveStudioSocialDocument(parent: unknown, input: Pick<StudioSocialDocument, 'platform' | 'language' | 'blog_url'>) {
-  const draft = draftSchema.strip().parse(parent);
+  const draft = storedDraft.parse(parent);
   const original = input.language === 'en' ? draft.body_en : draft.review_zh;
   const paragraph = original.split(/\r?\n\s*\r?\n/).find(part => part.trim() && !/^#{1,6}\s/.test(part.trim()));
   return documentSchema.parse({ ...input, title: input.language === 'en' ? draft.title_en : draft.title_zh,

@@ -3,7 +3,8 @@ import { z } from 'zod';
 import { CATEGORIES } from '@aihot/industry/taxonomy';
 import { responseSchema, safeId, type Packet, type EditorialDraft } from '@aihot/contracts/studio-handoff';
 import { sha256 } from '../lib/ids.ts';
-import { packetSchema } from './studio-handoff.ts';
+import { storedFigureSpec } from '@aihot/contracts/studio-pitch';
+import { packetSchema, storedDraft } from './studio-handoff.ts';
 import { resolveWordPressPlacement, studioWordPressReceipt, studioWordPressSlug, wordpressClient, wordpressSettings, WordPressError } from './studio-wordpress.ts';
 import { audit, Conflict } from '../audit.ts';
 import { sql, type Db, type Tx } from '../db.ts';
@@ -11,7 +12,7 @@ import { enqueue, QUEUES, type JobData } from '../jobs/queue.ts';
 import { chatJson } from '../providers/llm.ts';
 import { createStudioTask, studioGenerationStatus, studioTask } from './studio.ts';
 import { preparePublicationCopy, sameWordPressHtml, type PublicationIssue } from './studio-publishing-content.ts';
-import { equivalentPage, figureSpecSchema, wpFigures, wpMeta, wpPreviousRevision, wpRead, wpReserve, wpRetry,
+import { equivalentPage, wpFigures, wpMeta, wpPreviousRevision, wpRead, wpReserve, wpRetry,
   wpUpdateTarget, wpVerify, wpWrite, type Visibility, type PublishedFigure } from './studio-publishing-wordpress.ts';
 import { checkedUpdatePatch, publicStudioTitle, studioUpgradeContext, updateBaselineHash } from './studio-upgrade.ts';
 import { ManualDeliveryError, requireStudioWordPressWrite } from './studio-delivery.ts';
@@ -34,7 +35,8 @@ function settingsValue(raw: unknown) {
 }
 const draftInput = z.object({
   version: z.number().int().positive(), kind: kind.default('guide'), section,
-  figures: z.array(figureSpecSchema).max(3).optional(),
+  // Keep the direct publishing API's copy limits separate from stored draft metadata.
+  figures: z.array(storedFigureSpec.extend({ alt_en: z.string().max(300), caption_en: z.string().max(500) })).max(3).optional(),
   confirm_update: z.object({ target_post_id: z.number().int().positive(), baseline_sha256: z.string().regex(/^[a-f0-9]{64}$/) }).strict().optional(),
 }).strict();
 const materialInput = z.object({
@@ -120,15 +122,7 @@ async function loadDraft(db: Db, id: string) {
   const [row] = await db<{ version: number; document: unknown; request: unknown }[]>`SELECT d.version,d.document,t.request
     FROM studio_drafts d JOIN studio_tasks t ON t.id=d.task_id WHERE d.id=${id} FOR SHARE OF d,t`;
   if (!row) return null;
-  const envelope = z.object({ editorial_gate: z.unknown().optional(), camos: z.unknown().optional(), figures: z.unknown().optional(), review_sync: z.unknown().optional(), revision_request: z.unknown().optional() })
-    .passthrough().parse(row.document);
-  const { editorial_gate: _gate, camos: _camos, review_sync: _reviewSync, revision_request: _revision, figures, ...document } = envelope;
-  const draft = responseSchema.shape.drafts.element.parse(document);
-  const specs = Array.isArray(figures) ? figures.flatMap(spec => {
-    const parsed = figureSpecSchema.safeParse(spec);
-    return parsed.success ? [parsed.data] : [];
-  }) : [];
-  return { version: row.version, draft, packet: packetSchema.parse(row.request), specs };
+  return { version: row.version, draft: storedDraft.parse(row.document), packet: packetSchema.parse(row.request) };
 }
 
 export async function publishStudioDraft(id: string, raw: unknown, actor: string) {
@@ -215,7 +209,7 @@ async function publishDraft({ id, input, actor, visibility, reviewId }: {
       const published=await tx<{after:Receipt}[]>`SELECT after FROM (SELECT DISTINCT ON(subject) after FROM audit_log WHERE action=${receiptAction} ORDER BY subject,id DESC) latest WHERE after->>'status'='published'`;
       const publishedHashes=published.flatMap(r=>(r.after.figures??[]).map(f=>f.hash));
       const media = updatePatch ? { content: updatePatch.content, featured: undefined, issues: [], figures: [] } : await wpFigures(request, {
-        ...input, kind: deliveryKind, specs: input.figures ?? row.specs, packet, draft, title: copy.title, content: copy.html, slug, parent: postId,
+        ...input, kind: deliveryKind, specs: input.figures ?? draft.figures ?? [], packet, draft, title: copy.title, content: copy.html, slug, parent: postId,
         publishedHashes,
       });
       receipt.issues.push(...media.issues);

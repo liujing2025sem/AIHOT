@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import sharp from 'sharp';
 import { buildFigure, validFigureAlt } from '../packages/backend/src/studio/studio-figures.ts';
-import type { FigureSpec } from '../packages/backend/src/studio/studio-figures.ts';
+import type { FigureSpec } from '@aihot/contracts/studio-pitch';
 import { inspectFigure } from '../packages/backend/src/studio/studio-figures-render.ts';
 import { prepareStudioFigures, previewStudioDraftMedia } from '../packages/backend/src/studio/studio-draft-media.ts';
 import { wpFigures } from '../packages/backend/src/studio/studio-publishing-wordpress.ts';

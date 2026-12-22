@@ -34,7 +34,14 @@ export const pageParagraphSchema=z.object({id:z.string(),html:z.string(),text:z.
 export const editOperationSchema=z.object({op:z.enum(['keep','revise','insert_after']),paragraph:z.string(),subquestion:z.string().optional(),reason:z.string().optional(),heading:z.string().optional(),facts:z.array(z.string()).max(6).default([])});
 export const editPlanSchema=z.object({conclusion:z.enum(['upgrade','no_change']),coverage:z.array(z.object({id:z.string(),status:z.enum(['page_good','page_weak','direct','calc','engineer','missing']),page_paragraphs:z.array(z.string()),reason:z.string().max(500).default('')})),edits:z.array(editOperationSchema).max(12),titles:pitchPlanObject.shape.titles,hooks:pitchPlanObject.shape.hooks,engineer_questions:pitchPlanObject.shape.engineer_questions});
 export const pageUpdatePlanSchema=editPlanSchema.omit({titles:true,hooks:true});
-export const figureSpecSchema=z.object({template:z.enum(['grid-sizer','bar-compare','layer-stack','signal-flow']),params:z.record(z.string(),z.json()),alt_en:z.string(),caption_en:z.string(),fact_ids:z.array(z.string()).max(6).optional()});
+// Existing editor attachments can cite up to 30 facts. A generated fragment may select at most six.
+export const storedFigureSpec = z.object({
+  template: z.enum(['grid-sizer', 'bar-compare', 'layer-stack', 'signal-flow']),
+  params: z.record(z.string(), z.json()), alt_en: z.string(), caption_en: z.string(),
+  fact_ids: z.array(z.string()).max(30).optional(),
+});
+export type FigureSpec = z.infer<typeof storedFigureSpec>;
+export const figureSpecSchema = storedFigureSpec.extend({ fact_ids: z.array(z.string()).max(6).optional() });
 export const fragmentSchema=z.object({html_en:z.string().min(1),zh_review:z.string().min(1),used_facts:z.array(z.string()).min(1).max(6),figure:figureSpecSchema.optional().catch(undefined)});
 export const fragmentPlanSchema=z.object({paragraphs:z.array(pageParagraphSchema),facts:z.array(pitchFactSchema),subquestions:z.array(buyerSubquestionSchema),edit_plan:z.array(editOperationSchema),fragments:z.array(fragmentSchema.extend({op_index:z.number().int()})).optional(),source_html:z.string(),original_title:z.string(),method_rule_ids:z.array(z.string()).default([])});
 export const editorialChoicesSchema=z.object({

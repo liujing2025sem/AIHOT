@@ -31,18 +31,14 @@ import { publicCopyIssue } from '../geo-gate/hygiene.ts';
 import { renderReviewedBody } from './studio-reviewed-html.ts';
 import { previewStudioDraftMedia } from './studio-draft-media.ts';
 import { buildEditorialIssues, validateEditorialConfirmations } from './editorial-issues.ts';
-import { responseSchema, type Packet, type GateReport, type EditorialIssues, type EditorialConfirmation } from '@aihot/contracts/studio-handoff';
+import { responseSchema, type Packet, type EditorialDraft, type GateReport, type EditorialIssues, type EditorialConfirmation } from '@aihot/contracts/studio-handoff';
 import { sha256 } from '../lib/ids.ts';
-import { packetSchema, validateResponse, writingHandoffFiles, responseFormat } from './studio-handoff.ts';
+import { packetSchema, storedDraft, validateResponse, writingHandoffFiles, responseFormat } from './studio-handoff.ts';
 import { writingPolicyBundle } from './writing-policy-bundle.ts';
 import { studioDeliveryCapabilities } from './studio-delivery.ts';
 
 const invalid = (message: string): never => { throw Object.assign(new Error(message), { statusCode: 400 }); };
 const draftSchema = responseSchema.shape.drafts.element;
-function storedDraft(value: Record<string, unknown>) {
-  const {camos: _methods,editorial_gate: _gate,review_sync: _sync,revision_request: _revision,...draft}=value;
-  return draftSchema.parse(draft);
-}
 interface DraftRow { id: string; task_id: string; article_id: string; document: z.infer<typeof draftSchema> & { editorial_gate?: GateReport; camos?: unknown; review_sync?: { status: 'stale'; english_hash: string }; revision_request?: RevisionRequest }; status: string; version: number; updated_by: string; updated_at: Date; reviewed_by: string | null; reviewed_at: Date | null }
 
 export async function studioOverview(f: { q?: string; source?: string; quality?: string; page?: string } = {}) {
@@ -371,9 +367,9 @@ export async function generateStudioTask(id: string, actor: string) {
   await audit(actor, 'studio.task.generate', `studio-task:${id}`, null, null, { receiptId: result.receiptId });
   return { ...received, receiptId: result.receiptId };
 }
-async function draftReviewState(row: DraftRow, packet: Packet, db: Db = sql) {
-  const gate=await currentDraftGate(packet,storedDraft(row.document),row.id,db,row.document.review_sync?.status==='stale');
-  const issues=buildEditorialIssues(packet,storedDraft(row.document),gate);
+async function draftReviewState(row: DraftRow, draft: EditorialDraft, packet: Packet, db: Db) {
+  const gate = await currentDraftGate(packet, draft, row.id, db, row.document.review_sync?.status === 'stale');
+  const issues = buildEditorialIssues(packet, draft, gate);
   return { gate, issues, confirmed_issues:await priorConfirmations(row.id,issues,db) };
 }
 export async function studioDraft(id: string, db: Db = sql) {
@@ -381,11 +377,11 @@ export async function studioDraft(id: string, db: Db = sql) {
   if (!row) return null;
   const task=await studioTask(row.task_id, db);
   const packet=packetSchema.parse(task.request);
-  const draft=storedDraft(row.document);
+  const draft=storedDraft.parse(row.document);
   const reconciled=(row.status==='draft'||row.status==='in_review')&&!packet.brief&&!draft.brief&&packet.pitch?.fragments_plan?.fragments?.length
     ? manuallyEditedFragmentPacket(packet,draft) : null;
   const [state, [approval], [pitch], material, history] = await Promise.all([
-    draftReviewState(row,packet,db),
+    draftReviewState(row,draft,packet,db),
     db<{after:{version?:number}}[]>`SELECT after FROM audit_log WHERE subject=${`studio-draft:${id}`}
       AND action='studio.draft.approve' ORDER BY id DESC LIMIT 1`,
     db<{id:string}[]>`SELECT id FROM studio_recommendations WHERE task_id=${row.task_id} ORDER BY created_at DESC LIMIT 1`,
@@ -408,7 +404,7 @@ export async function studioDraftFigures(id:string){
   const [row]=await sql<DraftRow[]>`SELECT * FROM studio_drafts WHERE id=${id}`;
   if(!row)return null;
   const task=await studioTask(row.task_id);
-  return previewStudioDraftMedia(packetSchema.parse(task.request),storedDraft(row.document));
+  return previewStudioDraftMedia(packetSchema.parse(task.request),storedDraft.parse(row.document));
 }
 const editSchema = z.object({ version: z.number().int().positive(), title_zh: z.string().trim().min(1).max(300), title_en: z.string().trim().min(1).max(300),
   news_status: draftSchema.shape.news_status,
@@ -421,7 +417,7 @@ export async function saveStudioDraft(id: string, input: unknown, actor: string)
     if (!row) return null;
     if (row.version !== b.version) throw new Conflict('这篇稿件已被修改，请刷新查看最新版本后再保存。');
     const { version: _, ...fields } = b;
-    const draft = storedDraft({ ...row.document, ...fields });
+    const draft = storedDraft.parse({ ...row.document, ...fields });
     const [task]=await tx`SELECT request FROM studio_tasks WHERE id=${row.task_id} FOR UPDATE`;
     const packet=packetSchema.parse(task.request),updatedPacket=manuallyEditedFragmentPacket(packet,draft);
     if(!updatedPacket)throw new Conflict('修改涉及原文保留段或无法区分的片段边界。请保留原文段落，并逐个片段修改、保存。');
@@ -445,7 +441,7 @@ export async function applyStudioReviewEdit(id:string,input:unknown,actor:string
     if(!row)return null;
     if(row.version!==b.version)throw new Conflict('稿件版本已更新，请刷新后再采纳修改。');
     const [task]=await tx`SELECT request FROM studio_tasks WHERE id=${row.task_id} FOR UPDATE`;
-    const packet=packetSchema.parse(task.request),current=storedDraft(row.document);
+    const packet=packetSchema.parse(task.request),current=storedDraft.parse(row.document);
     const gate=await currentDraftGate(packet,current,id,tx,row.document.review_sync?.status==='stale');
     const issues=buildEditorialIssues(packet,current,gate);
     let changed:ReturnType<typeof applyReviewEdit>;
@@ -511,7 +507,7 @@ export async function reviewStudioDraft(id: string, input: unknown, actor: strin
       const [unresolved]=await tx`SELECT id FROM receipts WHERE subject LIKE ${`studio-revision:${id}:%`} AND purpose='studio_revision' AND status IN ('pending','unknown') LIMIT 1`;
       if(unresolved)invalid('上次修订账单结果待核对，不会重复调用；可保留原稿继续审核。');
       const nextVersion=row.version+1;
-      const revision:RevisionRequest={version:nextVersion,status:'queued',goals:[...new Set(b.revision_goals)],note:b.note.trim(),base_hash:sha256(JSON.stringify(storedDraft(row.document)))};
+      const revision:RevisionRequest={version:nextVersion,status:'queued',goals:[...new Set(b.revision_goals)],note:b.note.trim(),base_hash:sha256(JSON.stringify(storedDraft.parse(row.document)))};
       await tx`UPDATE studio_drafts SET document=jsonb_set(document,'{revision_request}',${tx.json(revision as never)}),status='draft',version=${nextVersion},updated_by=${actor},updated_at=now(),reviewed_by=NULL,reviewed_at=NULL WHERE id=${id}`;
       await enqueue(QUEUES.studioRevision,{draftId:id,version:nextVersion,actor},{singletonKey:`${id}:${nextVersion}`,retryLimit:0},tx);
       await audit(actor,'studio.draft.return',`studio-draft:${id}`,b.note||null,{status:row.status,version:row.version},{status:'draft',version:nextVersion,revision},{db:tx});
@@ -527,7 +523,7 @@ export async function reviewStudioDraft(id: string, input: unknown, actor: strin
       const packet = packetSchema.parse(task.request);
       const article = packet.articles.find(a => a.binding.article_id === row.article_id)!;
       await checkSources(packet.brief||packet.pitch?packet:{ ...packet, articles: [article] }, tx);
-      const doc = storedDraft(row.document);
+      const doc = storedDraft.parse(row.document);
       const gate=await currentDraftGate(packet,doc,id,tx,row.document.review_sync?.status==='stale');
       if(b.action==='approve'&&gate.blocked)invalid('存在否决项，必须修改内容后重新审核：'+gate.findings.filter(f=>f.severity==='BLOCK').map(f=>f.ruleId+' '+f.quote).join('；'));
       const issues=buildEditorialIssues(packet,doc,gate);
@@ -581,7 +577,7 @@ async function executeStudioDraftRevision(data:{draftId:string;version:number;ac
     if(!row||row.version!==version||revision?.version!==version)return null;
     if(data.recoverOnly?!['queued','running','unknown','failed'].includes(revision.status):revision.status!=='queued')return null;
     const task=await studioTask(row.task_id,tx);
-    const packet=packetSchema.parse(task.request),draft=storedDraft(row.document);
+    const packet=packetSchema.parse(task.request),draft=storedDraft.parse(row.document);
     if(sha256(JSON.stringify(draft))!==revision.base_hash){
       const stopped:RevisionRequest={...revision,status:'cancelled',error:'稿件已变化，不会覆盖当前修改。'};
       await tx`UPDATE studio_drafts SET document=jsonb_set(document,'{revision_request}',${tx.json(stopped as never)}),updated_at=now() WHERE id=${id}`;
@@ -623,7 +619,7 @@ async function executeStudioDraftRevision(data:{draftId:string;version:number;ac
     const changed=applyDraftRevision(snapshot.packet,snapshot.draft,result);
     return await sql.begin(async tx=>{
       const [row]=await tx<DraftRow[]>`SELECT * FROM studio_drafts WHERE id=${id} FOR UPDATE`;
-      if(!row||row.version!==version||row.document.revision_request?.version!==version||sha256(JSON.stringify(storedDraft(row.document)))!==snapshot.revision.base_hash){
+      if(!row||row.version!==version||row.document.revision_request?.version!==version||sha256(JSON.stringify(storedDraft.parse(row.document)))!==snapshot.revision.base_hash){
         await audit(actor,'studio.draft.revision-superseded',`studio-draft:${id}`,'保留其他人的新修改，未应用过期修订',null,{version,receipt_id:receiptId},{db:tx});
         return {id,reused:true,superseded:true,receiptId};
       }
@@ -670,9 +666,9 @@ async function approvedDraft(row: DraftRow, tx: Db) {
     await checkSources(packet.brief||packet.pitch?packet:{...packet,articles:[source]},tx);
     const material=await studioMaterial(row.article_id,tx,true);
     if (!material) throw new Conflict('原文已不存在，请重新建立采编任务。');
-    const review=await draftReviewState(row,packet,tx);
+    const d = storedDraft.parse(row.document);
+    const review=await draftReviewState(row,d,packet,tx);
     if(review.gate.blocked)invalid('当前稿件存在否决项，请修改并重新审稿。');
-    const d = storedDraft(row.document);
     const [approved]=await tx`SELECT after FROM audit_log WHERE subject=${`studio-draft:${id}`} AND action='studio.draft.approve' ORDER BY created_at DESC,id DESC LIMIT 1`;
     if(!approved||approved.after?.document_hash!==documentIdentity(row.document)||approved.after?.version!==row.version||!validateEditorialConfirmations(review.issues,{confirmations:review.confirmed_issues}).canApprove)invalid('当前版本尚无有效批准，或需要补充逐项人工风险确认，请重新审稿。');
     const sourceDate=approved.after.source_date;
