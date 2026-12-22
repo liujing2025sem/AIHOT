@@ -7,9 +7,9 @@ import { readBoundClaims, readBoundMediaAssets } from '../geo-gate/bindings.ts';
 import { mediaLineageFailures } from '../geo-gate/media.ts';
 import { sha256, stableJson } from '../lib/ids.ts';
 import { readPreflight } from '../interlock/release.ts';
-import { checkRights, currentRights } from './studio-figure-auth.ts';
+import { checkRights, currentRights, matchesFigure } from './studio-figure-auth.ts';
 import { readDraftContext, GeoProblem } from './geo-v4-store.ts';
-import { projection } from './geo-v4-service.ts';
+import { geoEvidence } from './geo-evidence.ts';
 import { finalizeReceipt, zipDraftFiles } from './draft-pack-assembler.ts';
 import { rasterizeDeterministicFigure } from './studio-figures-render.ts';
 
@@ -128,7 +128,7 @@ export async function visionContext(tx: Tx, site: Site, reference: Ref): Promise
   const claims = await readBoundClaims(tx, review.claimIds);
   const ids = new Set(claims.filter(c => c.site === review.site && sha256(c.text) === c.text_sha256)
     .flatMap(c => c.records.filter(r => r.publishable).map(r => r.record_id)));
-  const truth = await projection(tx, site);
+  const truth = await geoEvidence(tx, site);
   const facts = [...truth.facts.values()].filter(f => ids.has(f.id) && f.approved && f.publicAllowed && f.sourceUrl)
     .map(({ id, field, value, sourceUrl }) => ({ id, field, value, sourceUrl }));
   const media = await readBoundMediaAssets(tx, artifactId);
@@ -137,8 +137,7 @@ export async function visionContext(tx: Tx, site: Site, reference: Ref): Promise
     const asset = media.find(m => m.asset_id === item.assetId);
     const failures = checkRights(grant, item, { ...reference, site: review.site, artifactId }, 'web', new Date());
     failures.push(...mediaLineageFailures(asset ? [asset] : [], review.site, false, true));
-    if (!asset || asset.source_sha256 !== item.sourceSha256 || asset.derivative_sha256 !== item.derivedJpgSha256 ||
-        asset.webp_sha256 !== item.webpSha256 || sha256(stableJson(item)) !== asset.jsonld_sha256) failures.push('FIGURE_LINEAGE');
+    if (!asset || !matchesFigure(item, asset)) failures.push('FIGURE_LINEAGE');
     if (item.evidenceLevel !== 'schematic') failures.push('MEDIA_AUTH_SCHEMATIC_ONLY');
     return { assetId: item.assetId, sourceSha256: item.sourceSha256, scope: item.licenseScope,
       provenanceId: item.provenanceId, rightsId: item.rightsId, grant, failures };

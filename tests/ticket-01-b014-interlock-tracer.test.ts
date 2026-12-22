@@ -10,6 +10,7 @@ import { unzipSync, strFromU8 } from 'fflate';
 import { config } from '@aihot/backend/config';
 import { closeDb, sql } from '@aihot/backend/db';
 import { artifactHash } from '@aihot/backend/geo-gate/index';
+import { geoEvidence } from '@aihot/backend/studio/geo-evidence';
 import { readBoundClaims } from '@aihot/backend/geo-gate/bindings';
 import { sha256, stableJson } from '@aihot/backend/lib/ids';
 import { registerMediaLineageAsset, bindArtifactMedia } from '@aihot/backend/kb-ingest/media-lineage';
@@ -298,6 +299,24 @@ test('B014 · isolated GSC signal to adopted GLOBAL draft, local RFQ and indepen
       provenanceId:controlled.provenanceId,rightsId:controlled.rightsId}],
   });
   assert.equal((await mediaCheck()).json().checks[0].state,'PASS');
+  // The public content checks must share the adopted image, rights and sidecar with the download gate.
+  await sql`UPDATE artifact_media_bindings SET jsonld_sha256=${sha256('other evidence')}
+    WHERE artifact_id=${doc.artifactId} AND asset_id=${figure.assetId}`;
+  assert.equal((await mediaCheck()).json().checks[0].state, 'GRAY', 'sidecar replaced');
+  const photo = { ...controlled, evidenceLevel: 'photograph' };
+  await sql`UPDATE studio_drafts SET document=jsonb_set(document,'{interlock,figures,0}',${sql.json(photo)}::jsonb)
+    WHERE id=${row.id}`;
+  await sql`UPDATE artifact_media_bindings SET jsonld_sha256=${sha256(stableJson(photo))}
+    WHERE artifact_id=${doc.artifactId} AND asset_id=${figure.assetId}`;
+  assert.equal((await mediaCheck()).json().checks[0].state, 'GRAY', 'photo has no portrait clearance');
+  await sql`UPDATE studio_drafts SET document=jsonb_set(jsonb_set(document,'{interlock,figures,0}',${sql.json(controlled)}::jsonb),
+    '{figures,0,alt_en}','"An unselected replacement"') WHERE id=${row.id}`;
+  await sql`UPDATE artifact_media_bindings SET jsonld_sha256=${sha256(stableJson(controlled))}
+    WHERE artifact_id=${doc.artifactId} AND asset_id=${figure.assetId}`;
+  assert.equal((await mediaCheck()).json().checks[0].state, 'GRAY', 'slot changed after adoption');
+  await sql`UPDATE studio_drafts SET document=jsonb_set(document,'{figures}',${sql.json(draft.figures)}::jsonb) WHERE id=${row.id}`;
+  assert.equal((await mediaCheck()).json().checks[0].state,'PASS');
+  const licensedAt = new Date();
   const frame = await post(vision+'preview', selection);
   assert.equal(frame.statusCode,200,frame.body.slice(0,300));
   assert.match(frame.json().caption,/50 cabinets.*66 cabinets/);
@@ -310,6 +329,10 @@ test('B014 · isolated GSC signal to adopted GLOBAL draft, local RFQ and indepen
   assert.equal((await post(vision+'download', download)).statusCode,422);
   assert.equal((await post(vision+'rights', grant)).statusCode,409);
   await blocked('MEDIA_AUTH_REVOKED');
+  const evidence = await sql.begin('read only', tx => geoEvidence(tx, 'global'));
+  assert.equal(evidence.mediaAt(new Date('2025-01-01T00:00:00Z')).assets.size, 0, 'no credit before adoption');
+  assert.equal(evidence.mediaAt(licensedAt).assets.get(figure.webpPath)?.authorized, true, 'licensed during the earlier window');
+  assert.equal(evidence.mediaAt(new Date()).assets.has(figure.webpPath), false, 'revoked for current work');
   assert.equal((await mediaCheck()).json().checks[0].state,'GRAY');
   assert.equal(fetchSpy.mock.callCount(),0);
 

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { reviewedFigureSchema } from './studio-interlock.ts';
 import { containsPrivateData, checkState, checkWrite, geoId, geoSite, ruleIds, narrative, importedReport, sampling, type Site } from './geo-v4.ts';
 
 const count = z.int().nonnegative();
@@ -247,7 +248,7 @@ export type VisionSelection = z.infer<typeof visionSelection>;
 export const rightsRecord = draftReference.extend({
   artifactId: geoId, assetId: geoId, provenanceId: geoId, rightsId: geoId,
   sourceSha256: z.hash('sha256'), evidenceSha256: z.hash('sha256'), evidenceRef: geoId,
-  owner: summaryText, licenseScope: z.enum(['GLOBAL_WEB', 'US_WEB', 'EU_WEB', 'US_EU_WEB']),
+  owner: summaryText, licenseScope: reviewedFigureSchema.shape.licenseScope.exclude(['INTERNAL_ONLY']),
   purposes: z.array(z.enum(['web','storyboard'])).min(1).max(2),
   expiresAt: instant.nullable(), portrait: z.enum(['not_applicable','cleared']),
   portraitRef: geoId.optional(), site: geoSite, revokedAt: instant.nullable(),

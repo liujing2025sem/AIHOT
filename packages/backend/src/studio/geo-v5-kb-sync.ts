@@ -3,7 +3,7 @@ import type { Config, Site } from '@aihot/contracts/geo-v4';
 import { audit } from '../audit.ts';
 import type { Sql } from '../db.ts';
 import { incorrectCabinetRatio } from './geo-content-policy.ts';
-import { projection } from './geo-v4-service.ts';
+import { geoEvidence } from './geo-evidence.ts';
 import { editConfig, GeoProblem } from './geo-v4-store.ts';
 
 type Narrative = Config['brand']['narratives'][number];
@@ -16,7 +16,7 @@ const pmSubjects = [
 ];
 
 export async function readPMFacts(db: Sql, site: Site): Promise<PMItem[]> {
-  const { facts } = await db.begin('read only', tx => projection(tx, site));
+  const { facts } = await db.begin('read only', tx => geoEvidence(tx, site));
   return pmSubjects.map((label, i) => {
     const base = 'PM-F' + String(i + 1).padStart(2, '0');
     const fact = facts.get(base + '.' + site.toUpperCase()) ?? facts.get(base);

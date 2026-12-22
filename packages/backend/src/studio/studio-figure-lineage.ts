@@ -52,23 +52,28 @@ export async function selectStudioFigure(id: string, input: unknown, actor: stri
   });
 }
 
+// Pick the last decision before matching the current spec. A replacement cannot revive an older slot.
+export function selectedFigureBindings(db: Tx, id?: string) {
+  return db`SELECT d.id,d.version,d.status,d.reviewed_at,d.document->'interlock' AS review,
+      slot,pick,selected_at,b.article_is_vms,m.ocr_pixel_cjk_clean,
+      to_jsonb(m) || jsonb_build_object('public_jpg_url',b.public_jpg_url,'public_webp_url',b.public_webp_url,
+        'jsonld_sha256',b.jsonld_sha256) AS asset
+    FROM (SELECT DISTINCT ON (subject,(after->>'figureIndex')::int) subject,(after->>'figureIndex')::int AS slot,
+        after AS pick,created_at AS selected_at FROM audit_log
+      WHERE action=${action} ${id === undefined ? db`` : db`AND subject=${'studio-draft:' + id}`}
+      ORDER BY subject,(after->>'figureIndex')::int,id DESC) chosen
+    JOIN studio_drafts d ON chosen.subject='studio-draft:'||d.id AND d.document->'figures'->slot=pick->'figure'
+    LEFT JOIN artifact_media_bindings b ON b.artifact_id=pick->>'artifactId' AND b.asset_id=pick->>'assetId'
+    LEFT JOIN media_lineage_assets m ON m.asset_id=b.asset_id AND m.source_sha256=pick->>'sourceSha256'
+      AND m.derivative_sha256=pick->>'derivativeSha256'`;
+}
+
 export async function studioFigureLineage(id: string, db: Tx): Promise<StudioFigureLineage[]> {
-  // Resolve the latest selection for each slot before checking its spec and media identity.
-  // A replaced binding must never resurrect the previous selection or lend its OCR result to different pixels.
-  const rows = await db`WITH chosen AS (
-    SELECT DISTINCT ON ((after->>'figureIndex')::int) (after->>'figureIndex')::int AS slot, after AS pick
-    FROM audit_log WHERE subject=${'studio-draft:' + id} AND action=${action}
-    ORDER BY (after->>'figureIndex')::int, id DESC
-  )
-  SELECT slot AS "figureIndex", (pick->>'adoptedVersion')::int AS "adoptedVersion",
-    pick->>'artifactId' AS "artifactId", pick->>'assetId' AS "assetId",
-    pick->>'sourceSha256' AS "sourceSha256", pick->>'derivativeSha256' AS "derivativeSha256",
-    m.ocr_pixel_cjk_clean AS "ocrPixelCjkClean"
-  FROM chosen JOIN studio_drafts d ON d.id=${id} AND d.document->'figures'->slot = pick->'figure'
-  LEFT JOIN artifact_media_bindings b ON b.artifact_id=pick->>'artifactId' AND b.asset_id=pick->>'assetId'
-  LEFT JOIN media_lineage_assets m ON m.asset_id=b.asset_id AND m.source_sha256=pick->>'sourceSha256'
-    AND m.derivative_sha256=pick->>'derivativeSha256'
-  ORDER BY slot`;
+  const rows = await db`SELECT slot AS "figureIndex",(pick->>'adoptedVersion')::int AS "adoptedVersion",
+      pick->>'artifactId' AS "artifactId",pick->>'assetId' AS "assetId",
+      pick->>'sourceSha256' AS "sourceSha256",pick->>'derivativeSha256' AS "derivativeSha256",
+      ocr_pixel_cjk_clean AS "ocrPixelCjkClean"
+    FROM (${selectedFigureBindings(db, id)}) selected ORDER BY slot`;
   return selectionRow.array().parse(rows).map(row => row.ocrPixelCjkClean === null
     ? { ...row, state: 'binding_changed', ocrPixelCjkClean: null, localPreviewPath: null }
     : { ...row, state: 'bound', ocrPixelCjkClean: row.ocrPixelCjkClean, localPreviewPath: derivativePreviewPath(row.derivativeSha256) });

@@ -3,12 +3,12 @@ import { readFile } from 'node:fs/promises';
 import { z } from 'zod';
 import { CHIPSHOW_SITES, studioInterlockReview, type AdoptedMedia, type InterlockDraftRequest, type StudioInterlockReview } from '@aihot/contracts/studio-interlock';
 import type { Tx } from '../db.ts';
-import { artifactHash, sha256, type ReleaseCandidate } from '../geo-gate/index.ts';
+import { artifactHash, type ReleaseCandidate } from '../geo-gate/index.ts';
 import type { BoundMediaAsset } from '../geo-gate/media.ts';
 import { stableJson } from '../lib/ids.ts';
 import { studioFigureLineage } from './studio-figure-lineage.ts';
 import { studioDeliveryCapabilities } from './studio-delivery.ts';
-import { checkRights, currentRights } from './studio-figure-auth.ts';
+import { checkRights, currentRights, matchesFigure } from './studio-figure-auth.ts';
 
 const draftFields = z.object({
   title_en: z.string(), meta_description_en: z.string(), body_en: z.string(), source: z.object({ url: z.url() }),
@@ -96,6 +96,7 @@ export async function readAdoptedFigures(tx: Tx, studio: StudioInterlockDocument
   const {request, draft, review} = studio;
   const picks = await studioFigureLineage(request.draftId, tx);
   const figures: AdoptedFigure[] = [];
+  const now = new Date();
   const failures = new Set<string>();
   if (!picks.length || picks.length !== review.figures.length || new Set(review.figures.map(f => f.slot)).size !== review.figures.length)
     failures.add('FIGURE_ADOPTION');
@@ -104,24 +105,15 @@ export async function readAdoptedFigures(tx: Tx, studio: StudioInterlockDocument
     const asset = assets.find(a => a.asset_id === pick.assetId);
     const spec = draft.figures?.[pick.figureIndex];
     if (!sidecar || !asset || !spec || pick.state !== 'bound' || !pick.ocrPixelCjkClean || pick.artifactId !== review.artifactId
-      || pick.adoptedVersion > request.draftVersion || sidecar.assetId !== pick.assetId || sidecar.sourceSha256 !== pick.sourceSha256
-      || sidecar.derivedJpgSha256 !== pick.derivativeSha256 || sidecar.webpPath !== asset.public_webp_url
-      || sidecar.webpSha256 !== asset.webp_sha256 || sha256(stableJson(sidecar)) !== asset.jsonld_sha256) {
+      || pick.adoptedVersion > request.draftVersion || !matchesFigure(sidecar, asset)) {
       failures.add('FIGURE_LINEAGE');
-      continue;
-    }
-    if (sidecar.licenseScope !== 'GLOBAL_WEB' && sidecar.licenseScope !== review.site+'_WEB'
-      && !(sidecar.licenseScope === 'US_EU_WEB' && review.site !== 'GLOBAL')) {
-      failures.add('MEDIA_LICENSE_SCOPE');
       continue;
     }
     const grant = await currentRights(tx, CHIPSHOW_SITES[review.site].geoKey,
       { ...request, artifactId: review.artifactId, assetId: sidecar.assetId });
-    if (grant || sidecar.deterministic || sidecar.rightsId || sidecar.provenanceId || sidecar.expiresAt || sidecar.revokedAt) {
-      const issues = checkRights(grant, sidecar, { ...request, site: review.site, artifactId: review.artifactId }, 'web', new Date());
-      issues.forEach(code => failures.add(code));
-      if (issues.length) continue;
-    }
+    const issues = checkRights(grant, sidecar, { ...request, site: review.site, artifactId: review.artifactId }, 'web', now);
+    issues.forEach(code => failures.add(code));
+    if (issues.length) continue;
     const jpg = await readFile(pick.localPreviewPath).catch((error: NodeJS.ErrnoException) => {
       if (error.code === 'ENOENT') return 'FIGURE_JPG_MISSING' as const;
       throw error;

@@ -11,7 +11,8 @@ import { audit } from '../audit.ts';
 import type { Sql, Tx } from '../db.ts';
 import { sha256 } from '../lib/ids.ts';
 import { assertDraftBelongsToSite, decode, GeoProblem, put, readDraftContext, readSiteState, withSiteTx, type DraftParent } from './geo-v4-store.ts';
-import { authorizedMedia, projection, requireSiteUrl } from './geo-v4-service.ts';
+import { geoEvidence } from './geo-evidence.ts';
+import { requireSiteUrl } from './geo-v4-service.ts';
 import { buildCitationRadar } from './geo-citation-radar.ts';
 import { publicCopyIssue } from '../geo-gate/hygiene.ts';
 import { buildFourPartRemediations, evaluateGscRichResultPreflight } from './geo-audit-remediator.ts';
@@ -180,10 +181,11 @@ async function remediation(tx: Tx, site: Site, auditId: string,
   if (!saved) throw new GeoProblem(404, '本站没有这次体检');
   const { targetUrl, facts: { contentHash } } = saved;
   if (change && change.input.contentHash !== contentHash) throw new GeoProblem(409, '体检内容已更新，请重新读取');
-  const { facts, media } = await projection(tx, site);
-  const assets = new Map(media.flatMap(m => [m.jpg, m.webp].map(url => [url, { authorized: true, real: m.real }] as const)));
+  const { facts, mediaAt } = await geoEvidence(tx, site);
+  const now = new Date();
+  const { assets } = mediaAt(now);
   const ruleResults = evaluate18(saved.facts, saved.pageKind, {
-    ...saved, facts, assets, independent: new Set(), asOf: new Date().toISOString(),
+    ...saved, facts, assets, independent: new Set(), asOf: now.toISOString(),
   });
   const fixes = buildFourPartRemediations({ site, targetUrl, ruleResults });
   const key = decisionKey(site);
@@ -241,7 +243,7 @@ export function previewGeoRewrite(db: Sql, site: Site, input: RewritePreviewWrit
       if (draft.canonical && canonicalUrl && geoPageKey(draft.canonical) !== geoPageKey(canonicalUrl))
         throw new GeoProblem(409, '改写目标与原稿网址不符');
     }
-    const { facts, media } = await projection(tx, site);
+    const { facts, mediaAt } = await geoEvidence(tx, site);
     const { config } = await readSiteState(tx, site);
     const before = paragraphLines(source), after = paragraphLines(candidate);
     const bindings = [...input.bindings];
@@ -261,7 +263,7 @@ export function previewGeoRewrite(db: Sql, site: Site, input: RewritePreviewWrit
       }
     }
     const { bindingStates, ...policy } = checkContent({ mode, source, candidate, bindings, assets: input.assets },
-      { facts, independent: new Set() }, authorizedMedia(media), config.brand.narratives);
+      { facts, independent: new Set() }, mediaAt(new Date()).authorized, config.brand.narratives);
     const evaluated = bindings.map((b, i) => ({ ...b, state: bindingStates[i] }));
     const verified = evaluated.filter(b => b.state === 'PASS');
     const eeat = runEeatSelfCheck({ site, locale, title, hero, body: candidate, factIds: [...selected],
