@@ -164,7 +164,6 @@ async function publishDraft({ id, input, actor, visibility, reviewId }: {
     const shadow = !!upgrade && visibility === 'public' && !input.confirm_update;
     const status: Visibility = copy.retained < .6 || shadow ? 'draft' : visibility === 'public' ? 'publish' : 'private';
     const receipt: Receipt = { ...fresh(reviewId, { ...input, kind: deliveryKind }, visibility), created_at: before?.created_at ?? new Date().toISOString(),
-      source_ids: publicationAttribution(packet, draft).sourceIds,
       site: target.base.href, draft_id: id, version: row.version, title: copy.title, content: copy.html, issues: [...copy.issues, ...row.figureIssues], existing_url: existingUrl,
       ...(upgrade ? { delivery: status === 'draft' ? 'shadow_draft' : 'live',
         target_existing_url: upgrade.target_existing_url, baseline_sha256: upgrade.baseline_sha256, notice: upgrade.notice } : {}) };
@@ -233,6 +232,7 @@ async function publishDraft({ id, input, actor, visibility, reviewId }: {
       receipt.status = status === 'draft' ? 'draft' : 'published';
       receipt.title = readback.title.raw;
       receipt.content = readback.content.raw;
+      receipt.source_ids = publicationAttribution(packet, { ...draft, body_en: receipt.content }).sourceIds;
       receipt.url = status === 'publish' ? readback.link : null;
       receipt.canRollback = status !== 'draft' && (deliveryKind === 'update' || visibility === 'private_test');
     } catch (error) {
@@ -442,7 +442,7 @@ export async function runStudioMaterialPublication(job: JobData['studio.publish'
           issues: [issue('no_story', '选中素材没有形成适合上线的稿件。')] });
       }
       const { primary, evidence, decisions } = publicationAttribution(packet, result.data.draft);
-      if (!primary) return invalid('成稿没有匹配原文的证据。');
+      if (!primary) return invalid('请提供能定位来源的逐字引文，或补充与引文匹配的原文链接。');
       const draft: EditorialDraft = { ...result.data.draft, evidence, source: primary,
         camos_rule_ids: result.data.draft.camos_rule_ids?.filter(id => packet.methods?.ruleIds.includes(id)) };
       const response = responseSchema.parse({ task_id: packet.task_id, run_id: 'one-click-' + job.id,

@@ -1,5 +1,5 @@
 import { reportingMembership } from '../publication/scope.ts';
-import { publicationAttribution, publishedReceipts } from './studio-receipts.ts';
+import { historicalSourceIds, publishedReceipts } from './studio-receipts.ts';
 import { newsVersions } from '../../../../industry/news-eligibility.ts';
 import { editorialVersionSourceIds } from '../../../../site/editorial-sources.ts';
 import { sql, type Db } from '../db.ts';
@@ -33,43 +33,62 @@ function eventKey(eventId: string | null, versions: string[]) {
   return eventId && versions.length ? eventId + ':version:' + versions.join(',') : eventId;
 }
 
-// New receipts freeze the credits at publication. Only historical multi-source drafts
-// with no recorded credits need reconstruction from their bound evidence.
-async function reportedCoverage(db: Db) {
-  const history = publishedReceipts('history');
-  const legacy = await db<{
-    id: string; packet: Parameters<typeof publicationAttribution>[0]; draft: Parameters<typeof publicationAttribution>[1];
-  }[]>`SELECT d.id, t.request AS packet, d.document AS draft
-    FROM studio_drafts d JOIN studio_tasks t ON t.id=d.task_id
-    WHERE d.id IN (SELECT draft FROM (${history}) r WHERE source_ids IS NULL)
-      AND jsonb_array_length(t.request->'articles') > 1
-      AND d.document->'brief' IS NULL AND d.document->'source' IS NOT NULL
-      AND d.document->'evidence' IS NOT NULL AND d.document->'body_en' IS NOT NULL`;
-  const recovered = Object.fromEntries(legacy.map(r => [r.id, publicationAttribution(r.packet, r.draft).sourceIds]));
-  const records = await db<UsedSource[]>`WITH released AS (
-      SELECT DISTINCT draft, source_ids FROM (${history}) r
-    ), used AS (
-      SELECT source.article_id, t.request FROM released
-      JOIN studio_drafts d ON d.id=released.draft JOIN studio_tasks t ON t.id=d.task_id
-      CROSS JOIN LATERAL jsonb_array_elements_text(coalesce(released.source_ids, ${db.json(recovered)}::jsonb->d.id,
-        CASE WHEN d.document#>'{brief,items}' IS NOT NULL
-          THEN jsonb_path_query_array(d.document,'$.brief.items[*].sources[*].article_id')
-        WHEN t.response#>>'{producer,agent_id}'='studio-one-click'
-          THEN jsonb_path_query_array(t.response,'$.decisions[*] ? (@.decision == "KEEP").article_id')
-        ELSE jsonb_build_array(coalesce(d.document#>>'{source,article_id}',d.article_id)) END)
-      ) source(article_id)
+type Release = { sources: UsedSource[]; legacy: unknown };
+
+// One query reads all public versions, but only returns candidates relevant to this selection.
+// Older receipts lack frozen credits. Reconstruct those from the published body and the original
+// evidence when the working document has since been edited. Never use a later unsent revision.
+async function reportedCoverage(db: Db, materials: Pick<Material, 'id' | 'event_id'>[]) {
+  const ids = materials.map(row => row.id);
+  const eventIds = materials.flatMap(row => row.event_id ? [row.event_id] : []);
+  const releases = await db<Release[]>`WITH snapshots AS (
+      SELECT d.article_id, t.request, t.response, r.source_ids, r.published_body,
+        CASE WHEN r.version IS NULL OR r.version=d.version::text THEN d.document ELSE (
+          SELECT item FROM jsonb_array_elements(t.response->'drafts') item
+          WHERE item#>>'{source,article_id}'=d.article_id LIMIT 1
+        ) END AS doc
+      FROM (${publishedReceipts('history')}) r
+      JOIN studio_drafts d ON d.id=r.draft JOIN studio_tasks t ON t.id=d.task_id
+    ), credits AS (
+      SELECT request, article_id, doc, coalesce(published_body,doc->>'body_en') AS body,
+        CASE WHEN source_ids IS NOT NULL THEN source_ids
+          WHEN doc#>>'{brief,items}' IS NOT NULL THEN jsonb_path_query_array(doc,'$.brief.items[*].sources[*].article_id')
+          WHEN request->'articles'->1 IS NOT NULL AND coalesce(published_body,doc->>'body_en') IS NOT NULL THEN NULL
+          WHEN response#>>'{producer,agent_id}'='studio-one-click' AND doc->>'source' IS NULL
+            THEN jsonb_path_query_array(response,'$.decisions[*] ? (@.decision == "KEEP").article_id')
+          ELSE jsonb_build_array(article_id) END AS credited
+      FROM snapshots
     )
-    SELECT used.article_id, frozen.event_id, live.fact_id::text, original.title, original.body_text
-    FROM used JOIN articles a ON a.id=used.article_id
-    LEFT JOIN LATERAL (
-      SELECT e->>'event_id' AS event_id FROM jsonb_array_elements(used.request#>'{brief,events}') e
-      WHERE e->>'article_id'=used.article_id LIMIT 1
-    ) frozen ON true
-    LEFT JOIN LATERAL (${reportingMembership(db`used.article_id`)}) live ON frozen.event_id IS NULL OR frozen.event_id LIKE 'story-%'
-    LEFT JOIN LATERAL (
-      SELECT x->>'title' AS title, x->>'body_text' AS body_text FROM jsonb_array_elements(used.request->'articles') x
-      WHERE x#>>'{binding,article_id}'=used.article_id LIMIT 1
-    ) original ON a.source_id=ANY(${editorialVersionSourceIds})`;
+    SELECT matches.sources,
+      CASE WHEN credited IS NULL THEN jsonb_build_object(
+        'articles', request->'articles', 'primary', article_id, 'body', body,
+        'quotes', coalesce(jsonb_path_query_array(doc,'$.evidence[*].quote'), '[]'::jsonb),
+        'facts', jsonb_path_query_array(request,'$.pitch.fragments_plan.facts[*]'),
+        'used', CASE WHEN request#>>'{pitch,fragments_plan,fragments}' IS NOT NULL THEN
+          jsonb_path_query_array(request,'$.pitch.fragments_plan.fragments[*].used_facts[*]') END
+      ) END AS legacy
+    FROM credits CROSS JOIN LATERAL (
+      SELECT jsonb_agg(jsonb_build_object('article_id',a.id,'event_id',frozen.event_id,'fact_id',live.fact_id::text,
+        'title',original.title,'body_text',original.body_text)) AS sources
+      FROM jsonb_array_elements_text(coalesce(credited,jsonb_path_query_array(request,'$.articles[*].binding.article_id'))) used(id)
+      JOIN articles a ON a.id=used.id
+      LEFT JOIN LATERAL (
+        SELECT e->>'event_id' AS event_id FROM jsonb_array_elements(request#>'{brief,events}') e
+        WHERE e->>'article_id'=a.id LIMIT 1
+      ) frozen ON true
+      LEFT JOIN LATERAL (${reportingMembership(db`a.id`)}) live ON frozen.event_id IS NULL OR frozen.event_id LIKE 'story-%'
+      LEFT JOIN LATERAL (
+        SELECT x->>'title' AS title, x->>'body_text' AS body_text FROM jsonb_array_elements(request->'articles') x
+        WHERE x#>>'{binding,article_id}'=a.id LIMIT 1
+      ) original ON a.source_id=ANY(${editorialVersionSourceIds})
+      WHERE a.id=ANY(${ids}) OR split_part(frozen.event_id,':version:',1)=ANY(${eventIds})
+        OR 'fact-'||live.fact_id::text=ANY(${eventIds})
+    ) matches WHERE matches.sources IS NOT NULL`;
+  const records = releases.flatMap(({ sources, legacy }) => {
+    if (legacy === null) return sources;
+    const used = historicalSourceIds(legacy);
+    return sources.filter(row => used.has(row.article_id));
+  });
   const events = new Set<string>();
   const editions = new Map<string, string[][]>();
   for (const row of records) {
@@ -111,7 +130,7 @@ export async function editorialMaterials(scope: Selection, db: Db = sql): Promis
     SELECT article_id,title,body_text,created_at FROM article_revisions
     WHERE article_id=ANY(${tracked}) ORDER BY article_id,revision` : [];
   const history = Map.groupBy(revisions.map(r => ({ ...r, versions: newsVersions(r.title, r.body_text) })), r => r.article_id);
-  const { events, editions } = await reportedCoverage(db);
+  const { events, editions } = await reportedCoverage(db, rows);
   const materials = rows.map(row => {
     const versions = editorialVersionSourceIds.includes(row.source_id) ? newsVersions(row.title, row.body_text) : [];
     const event_id = eventKey(row.event_id, versions);

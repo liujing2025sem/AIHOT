@@ -40,7 +40,7 @@ test('one-click publication retains manual draft state, reads back, corrects and
   const mediaIds:number[]=[];
   t.mock.method(globalThis,'fetch',async(input:string|URL|Request,init?:RequestInit)=>{
     const url=new URL(input instanceof Request?input.url:input);const json=(data:unknown,status=200)=>Response.json(data,{status});
-    if(url.hostname==='llm.example.test'){modelCalls++;const {source:_source,...draft}=document;return json({choices:[{message:{content:JSON.stringify({decision:'draft',draft})}}],usage:{prompt_tokens:100,completion_tokens:70}});}
+    if(url.hostname==='llm.example.test'){modelCalls++;const {source:_source,...draft}=document;return json({choices:[{message:{content:JSON.stringify({decision:'draft',draft:{...draft,evidence:[{claim:'Shared',quote:'A supplier describes packaging choices for an indoor LED display.'},...draft.evidence]}})}}],usage:{prompt_tokens:100,completion_tokens:70}});}
     assert.equal(url.hostname,'wp.example.test','no external services in this test');
     if(!url.pathname.startsWith('/wp-json/'))return new Response('<article>Published</article>');
     if(url.pathname.endsWith('/categories'))return json([{id: url.searchParams.get('slug')==='industry-news'?72:29,slug:url.searchParams.get('slug')}]);
@@ -107,15 +107,16 @@ test('one-click publication retains manual draft state, reads back, corrects and
   Object.assign(process.env,{LLM_BASE_URL:'https://llm.example.test/v1',LLM_API_KEY:'fixture-key',LLM_MODEL:'test-flash'});
   const unused = 'alternate-' + suffix;
   await sql`INSERT INTO articles(id,source_id,identity_key,url,title,discovered_at,timeline_at,body_status,body_text)
-    VALUES(${unused},${source},${unused},${'https://source.example.test/'+unused},'Alternative',now(),now(),'ok','Unrelated alternative.')`;
+    VALUES(${unused},${source},${unused},${'https://source.example.test/'+unused},'Alternative',now(),now(),'ok','A supplier describes packaging choices for an indoor LED display. Another project.')`;
   const selection = [article, unused];
   const queued=await enqueueStudioMaterialPublication({article_ids:selection,kind:'article',section:'components-ics'},actor);
   await runStudioMaterialPublication({id:queued.id,actor,article_ids:selection,kind:'article',section:'components-ics'});
   assert.equal(modelCalls,1);
   const materialResult=(await listStudioPublishingReviews()).rows.find(r=>r.id===queued.id)!;
   assert.equal(materialResult.status,'published',JSON.stringify(materialResult.issues));
-  const [saved] = await sql`SELECT t.response FROM studio_drafts d JOIN studio_tasks t ON t.id=d.task_id
+  const [saved] = await sql`SELECT d.article_id,t.response FROM studio_drafts d JOIN studio_tasks t ON t.id=d.task_id
     WHERE d.id=${materialResult.draft_id}`;
+  assert.equal(saved.article_id, article, 'a shared quote must not displace the actual primary');
   const decisions = saved.response.decisions.map((d:{article_id:string;decision:string}) => [d.article_id, d.decision]);
   assert.deepEqual(Object.fromEntries(decisions), { [article]: 'KEEP', [unused]: 'SKIP' });
   assert.deepEqual((await editorialMaterials({ids:selection})).map(row => row.already_published), [true,false]);

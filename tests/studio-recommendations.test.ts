@@ -99,13 +99,13 @@ test('coverage follows actually released sources and live reporting memberships 
 });
 
 test('historical coverage credits cited articles, retains old story links and excludes unused candidates', async () => {
-  const ids = ['primary', 'quoted', 'linked', 'unrelated', 'link', 'same', 'frag-a', 'frag-b', 'frag-main'];
+  const ids = ['primary', 'quoted', 'linked', 'unrelated', 'link', 'same', 'frag-a', 'frag-b', 'frag-main', 'encoded', 'query'];
   for (const id of ids) await material(id);
   const [fact] = await sql`INSERT INTO facts(public_id,title) VALUES(${'attached-' + suffix},'Current event') RETURNING id`;
   await sql`INSERT INTO fact_articles(fact_id,article_id,role)
     VALUES (${fact.id},'primary','primary'),(${fact.id},'same','report')`;
   const articles = ids.map(article_id => ({
-    binding: { article_id, url: 'https://example.com/' + article_id }, title: 'Shared title',
+    binding: { article_id, url: article_id==='encoded' ? 'https://example.com/spec(v2)/资料/' : 'https://example.com/' + article_id }, title: 'Shared title',
     body_text: article_id === 'quoted' ? 'The quoted detail' : 'Shared phrase',
   }));
   for (const id of ['primary', 'frag-main']) {
@@ -114,7 +114,7 @@ test('historical coverage credits cited articles, retains old story links and ex
       ? { pitch: { fragments_plan: { facts: [{ id: 'a', article_id: 'frag-a' }, { id: 'b', article_id: 'frag-b' }],
           fragments: [{ used_facts: ['b'] }] } } }
       : { brief: { events: [{ article_id: id, event_id: 'story-old' }] } }) };
-    const document = { source: { article_id: id }, body_en: fragments ? 'Update' : '[Link](https://example.com/linked)',
+    const document = { source: { article_id: id }, body_en: fragments ? 'Update' : '[Link](https://example.com/linked) [Notes](https://example.com/spec(v2)/%E8%B5%84%E6%96%99) https://example.com/query?model=2',
       evidence: [{ quote: fragments ? 'Shared phrase' : 'The quoted detail' }] };
     const response = { producer: { agent_id: fragments ? 'studio-fragment-worker' : 'studio-one-click' },
       decisions: ids.map(article_id => ({ article_id, decision:'KEEP' })) };
@@ -128,7 +128,23 @@ test('historical coverage credits cited articles, retains old story links and ex
   }
   const result = await editorialMaterials({ ids });
   assert.deepEqual(result.filter(r => r.already_published).map(r => r.id),
-    ['primary', 'quoted', 'linked', 'same', 'frag-b', 'frag-main']);
+    ['primary', 'quoted', 'linked', 'same', 'frag-b', 'frag-main', 'encoded']);
+  const snapshot = { version:1, content:'<p><a href="https://example.com/linked">Source</a></p>' };
+  await sql`UPDATE audit_log SET after=after||${sql.json(snapshot)}
+    WHERE subject='studio-publication:primary' AND action='studio.publishing.receipt'`;
+  await sql`UPDATE studio_drafts SET version=2,document=document||${sql.json({
+    body_en:'https://example.com/unrelated', evidence:[{quote:'Shared phrase'}],
+  })} WHERE id='primary'`;
+  const covered = async () => (await editorialMaterials({ids:['linked','unrelated','same']})).map(x=>x.already_published);
+  assert.deepEqual(await covered(), [true,false,true], 'use original publication, never a later unsent edit');
+  await sql`UPDATE studio_drafts SET document=jsonb_set(document,'{evidence}','null') WHERE id='primary'`;
+  assert.deepEqual(await covered(), [true,false,true], 'old null evidence cannot break selection');
+  await sql`INSERT INTO audit_log(actor,action,subject,after) VALUES
+    (${actor},'studio.publishing.receipt','studio-publication:primary',${sql.json({
+      draft_id:'primary',source_ids:['primary','query'],status:'published',visibility:'public',wp_status:'publish',version:2
+    })})`;
+  assert.deepEqual((await editorialMaterials({ids:['linked','query','unrelated']})).map(x=>x.already_published),
+    [true,true,false], 'old and new public versions contribute their own credits');
 });
 
 test('recommendations and brief inspection agree on public coverage, body versions and non-mention facts', async () => {
