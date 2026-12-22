@@ -765,6 +765,26 @@ test('editorial decisions allow zero drafts and only describe the assessed mater
  assert.equal(overview.rows.find(a=>a.id===article)!.editorial,null);
 });
 
+test('a later material page uses the last matching revision from a shared decision batch', async () => {
+  const group = 'history-' + suffix;
+  await sql`INSERT INTO sources(id,name,kind,enabled) VALUES (${group},'History','web_list',false)`;
+  await sql`INSERT INTO articles(id,source_id,identity_key,url,title,discovered_at,timeline_at,body_status,body_text)
+    SELECT ${group}||n,${group},${group}||n,'https://example.org/'||n,'News '||n,
+      now()-n*interval '1 minute', now(),'ok','Material' FROM generate_series(1,33) n`;
+  const ids = [1,31,32].map(n => group+n);
+  for (const [name, revision] of [['a',1],['b',1],['c',2]] as const) {
+    const request = { articles:ids.map(article_id => ({ binding:{article_id,revision} })) };
+    const response = { decisions:ids.toReversed().map(article_id => ({ article_id,decision:'SKIP',reason_zh:name+article_id })) };
+    await sql`INSERT INTO studio_tasks(id,request,state,response,received_at,created_by)
+      VALUES (${group+name},${sql.json(request)},'received',${sql.json(response)},'2026-01-01T00:00Z',${actor})`;
+  }
+  const page = await studioOverview({source:group,page:'2'});
+  assert.equal(page.total, 33);
+  assert.deepEqual(page.rows.map(row => [row.id, row.editorial?.task_id, row.editorial?.reason_zh]), [
+    [group+31,group+'b','b'+group+31], [group+32,group+'b','b'+group+32], [group+33,undefined,undefined],
+  ]);
+});
+
 test('material suggestions use only the latest analysis of the current revision without starting work',async()=>{
  const id=`studio-analysis-${suffix}`;
  await sql`INSERT INTO articles(id,source_id,identity_key,url,title,discovered_at,timeline_at,body_status,body_text)

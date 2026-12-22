@@ -49,23 +49,32 @@ export async function studioOverview(f: { q?: string; source?: string; quality?:
     AND (${f.quality ?? ''} = '' OR (${f.quality ?? ''} = 'ready' AND a.body_status = 'ok' AND a.body_text IS NOT NULL)
       OR (${f.quality ?? ''} = 'missing-body' AND (a.body_status <> 'ok' OR a.body_text IS NULL))
       OR (${f.quality ?? ''} = 'missing-date' AND a.published_at IS NULL))`;
+  const newestFirst = sql`a.published_at DESC NULLS LAST,a.discovered_at DESC,a.id`;
   const [rows, count, stats, sources, tasks, drafts] = await Promise.all([
-    sql`SELECT a.id,a.title,a.url,a.source_id,s.name AS source_name,a.published_at,a.publication_time,a.discovered_at,a.body_status,
-      length(a.body_text) AS body_length,a.revision,
+    sql`WITH page AS (
+      SELECT a.id,a.title,a.url,a.source_id,s.name AS source_name,a.published_at,a.publication_time,a.discovered_at,a.body_status,
+        length(a.body_text) AS body_length,a.revision
+      FROM articles a JOIN sources s ON s.id=a.source_id
+      WHERE ${where} ORDER BY ${newestFirst} LIMIT 30 OFFSET ${(page - 1) * 30}
+    ), decisions AS (
+      SELECT DISTINCT ON (a.id) a.id,
+        jsonb_build_object('decision',d->>'decision','reason_zh',d->>'reason_zh','task_id',t.id) AS editorial
+      FROM studio_tasks t CROSS JOIN LATERAL jsonb_array_elements(t.response->'decisions') d
+      JOIN page a ON d->>'article_id'=a.id
+      WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(t.request->'articles') original
+        WHERE original#>>'{binding,article_id}'=a.id AND (original#>>'{binding,revision}')::int=a.revision)
+      ORDER BY a.id,t.received_at DESC,t.id DESC
+    )
+    SELECT a.*,
       (SELECT jsonb_build_object('category',n.category,'item_type',n.output->>'itemType','reason_zh',n.reason_zh)
         FROM analyses n WHERE n.article_id=a.id AND n.input_revision=a.revision
         ORDER BY n.id DESC LIMIT 1) AS analysis,
-      (SELECT jsonb_build_object('decision',d->>'decision','reason_zh',d->>'reason_zh','task_id',t.id)
-        FROM studio_tasks t CROSS JOIN LATERAL jsonb_array_elements(t.response->'decisions') d
-        CROSS JOIN LATERAL jsonb_array_elements(t.request->'articles') original
-        WHERE d->>'article_id'=a.id AND original->'binding'->>'article_id'=a.id
-          AND (original->'binding'->>'revision')::int=a.revision
-        ORDER BY t.received_at DESC,t.id DESC LIMIT 1) AS editorial,
+      decisions.editorial,
       (SELECT jsonb_build_object('state',l.after->>'state','notice',l.after->>'notice','at',l.created_at)
         FROM audit_log l WHERE l.subject='content:' || a.id AND l.action='studio.material.extract'
         ORDER BY l.created_at DESC,l.id DESC LIMIT 1) AS last_extraction
-      FROM articles a JOIN sources s ON s.id=a.source_id
-      WHERE ${where} ORDER BY a.published_at DESC NULLS LAST,a.discovered_at DESC,a.id LIMIT 30 OFFSET ${(page - 1) * 30}`,
+      FROM page a LEFT JOIN decisions ON decisions.id=a.id
+      ORDER BY ${newestFirst}`,
     sql`SELECT count(*)::int AS n FROM articles a WHERE ${where}`,
     sql`SELECT (SELECT count(*)::int FROM articles) AS materials,
       (SELECT count(*)::int FROM articles WHERE body_status='ok' AND body_text IS NOT NULL) AS body_ready,
