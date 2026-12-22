@@ -1,4 +1,4 @@
-import { renderedBodyText } from './studio-reviewed-html.ts';
+import { renderedCopyText } from './studio-reviewed-html.ts';
 import { independentWritingSite } from '@aihot/site/editorial-ownership';
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
@@ -61,7 +61,7 @@ export function validateResponse(packet: Packet, input: unknown): Response {
   validateBriefResponse(packet, response);
   const drafted = new Set<string>();
   for (const draft of response.drafts) {
-    assertPublicEnglish(draft, packet.writing?.site, renderedBodyText);
+    assertPublicEnglish(draft, packet.writing?.site, renderedCopyText);
     const id = draft.source.article_id;
     const article = articles.get(id);
     if (!article || JSON.stringify(draft.source) !== JSON.stringify(article.binding)) throw Error(`Source version mismatch: ${id}`);

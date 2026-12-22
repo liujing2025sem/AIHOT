@@ -1,4 +1,5 @@
 import { englishScriptMatch } from '@aihot/site/editorial';
+import { renderedCopyText } from './studio-reviewed-html.ts';
 import { load } from 'cheerio';
 import { z } from 'zod';
 import { chipshowSiteForHostname } from '@aihot/contracts/chipshow-sites';
@@ -59,8 +60,9 @@ export function runEeatSelfCheck(input: z.input<typeof eeatSelfCheckInputSchema>
   $('br,p,h1,h2,li,section,div,tr,footer').each((_, el) => { $(el).before('\n').after('\n'); });
   const body = visible($.root().text());
   const lead = body.split(/\n/)[0];
-  const hero = visible([data.title, data.hero, ...headings, lead, ...(body.match(/^#{1,2}\s+.+/gm) ?? [])].join('\n'));
-  const text = visible([data.title, data.hero, body, ...labels].join('\n'));
+  const intro = [data.title, data.hero].map(value => value && (renderedCopyText(value) ?? value));
+  const hero = visible([...intro, ...headings, lead, ...(body.match(/^#{1,2}\s+.+/gm) ?? [])].join('\n'));
+  const text = visible([...intro, body, ...labels].join('\n'));
   if (/^en(?:-|$)/i.test(locale) && englishScriptMatch(text))
     issues.push({ code: 'CJK', field: 'copy', detail: '英文公开文案含中日韩文字。' });
   if (/\b110[\s-]*(?:v(?:ac|dc|olts?)?)\b/i.test(text))

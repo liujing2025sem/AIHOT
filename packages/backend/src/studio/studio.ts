@@ -1,4 +1,4 @@
-import { independentWritingSite } from '@aihot/site/editorial-ownership';
+import { independentWritingSite, writingBrand } from '@aihot/site/editorial-ownership';
 import type {ProjectCard} from '@aihot/contracts/studio-geo-revenue';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
@@ -28,7 +28,7 @@ import { enqueue, ensureQueue, QUEUES } from '../jobs/queue.ts';
 import { failedReceiptId, failureKind } from '../providers/receipts.ts';
 import { publicStudioTitle, studioUpgradeContext } from './studio-upgrade.ts';
 import { buildStudioDocx, studioDocxType } from './studio-docx.ts';
-import { renderReviewedBody, renderedBodyText } from './studio-reviewed-html.ts';
+import { renderReviewedBody, renderedCopyText } from './studio-reviewed-html.ts';
 import { previewStudioDraftMedia } from './studio-draft-media.ts';
 import { buildEditorialIssues, validateEditorialConfirmations } from './editorial-issues.ts';
 import { responseSchema, type Packet, type EditorialDraft, type GateReport, type EditorialIssues, type EditorialConfirmation } from '@aihot/contracts/studio-handoff';
@@ -143,7 +143,7 @@ async function currentDraftGate(packet: Packet, draft: z.infer<typeof draftSchem
   const gate=evaluateDraft(packet,draft,{reviewLanguage:chineseStale?'en':undefined,publishedTexts:history.flatMap(r=>[r.en,r.zh]).filter(Boolean),newTopic:!!topic&&!history.some(r=>editorialTopic(`${r.en}\n${r.zh}`)===topic)});
   const findings=[...gate.findings];
   if(!draft.brief&&!draft.body_en.includes(draft.source.url)&&!(packet.pitch?.fragments_plan&&packet.pitch.output_type==='update'))findings.push({ruleId:'D1',severity:'BLOCK',field:'body_en',start:0,end:Math.min(300,draft.body_en.length),quote:draft.body_en.slice(0,300),reason:'英文稿缺少绑定原文链接；可以继续保存，交付前须补回出处。'});
-  for (const issue of publicEnglishFindings(draft, packet.writing?.site, renderedBodyText))
+  for (const issue of publicEnglishFindings(draft, packet.writing?.site, renderedCopyText))
     findings.push({ ruleId: 'D1', severity: 'BLOCK', ...issue });
   return {...gate,findings,blocked:findings.some(f=>f.severity==='BLOCK')};
 }
@@ -719,7 +719,7 @@ export async function exportStudioDraft(id: string, format: string, version?: nu
     if (issue) invalid(issue);
     if (format === 'docx') return { type: studioDocxType, extension: 'docx', body: buildStudioDocx(markdown, 'en', undefined, approved.site) };
     if (format === 'json') return { type: 'application/json', extension: 'json', body: JSON.stringify({ id, version: row.version, publication }, null, 2) };
-    if (format === 'html') return { type: 'text/html; charset=utf-8', extension: 'html', body: `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${approved.site === independentWritingSite ? 'Unishine' : 'Chipshow'} · Reviewed English draft</title><style>body{max-width:850px;margin:48px auto;padding:20px;font:16px/1.8 system-ui;color:#263238}a{color:#176b75}img{max-width:100%}</style><article>${renderReviewedBody(markdown)}</article></html>` };
+    if (format === 'html') return { type: 'text/html; charset=utf-8', extension: 'html', body: `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${writingBrand(approved.site)} · Reviewed English draft</title><style>body{max-width:850px;margin:48px auto;padding:20px;font:16px/1.8 system-ui;color:#263238}a{color:#176b75}img{max-width:100%}</style><article>${renderReviewedBody(markdown)}</article></html>` };
     return { type: 'text/markdown; charset=utf-8', extension: 'md', body: markdown };
   });
 }

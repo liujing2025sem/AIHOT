@@ -1,18 +1,19 @@
+import { writingBrand } from '@aihot/site/editorial-ownership';
 import { escapeUTF8 as escape } from 'entities';
 import { zipSync } from 'fflate';
 import { sha256 } from '../lib/ids.ts';
 
 type DocumentOptions = {
-  title:string; description?:string; canonical?:string; graph?:unknown; style:string;
+  title:string; site?:string; description?:string; canonical?:string; graph?:unknown; style:string;
   body:string; engineeringBasis?:string; scriptSrc?:string;
 };
 
-export function draftDocument({title, description, canonical, graph, style, body, engineeringBasis, scriptSrc}:DocumentOptions) {
+export function draftDocument({title, site, description, canonical, graph, style, body, engineeringBasis, scriptSrc}:DocumentOptions) {
   const head = ['<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">',
     '<meta name="robots" content="noindex, nofollow">', `<title>${escape(title)}</title>`];
   if (description) head.push(`<meta name="description" content="${escape(description)}">`);
   if (canonical) head.push(`<link rel="canonical" href="${escape(canonical)}"><meta property="og:url" content="${escape(canonical)}">`);
-  if (description) head.push('<meta property="og:type" content="article"><meta property="og:site_name" content="Chipshow">',
+  if (description) head.push(`<meta property="og:type" content="article"><meta property="og:site_name" content="${writingBrand(site)}">`,
     `<meta property="og:title" content="${escape(title)}"><meta property="og:description" content="${escape(description)}">`,
     `<meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="${escape(title)}"><meta name="twitter:description" content="${escape(description)}">`);
   if (graph) head.push(`<script type="application/ld+json">${JSON.stringify(graph).replaceAll('<','\\u003c')}</script>`);

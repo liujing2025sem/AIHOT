@@ -854,6 +854,11 @@ for (const { geoKey: site, canonicalHost } of Object.values(CHIPSHOW_SITES)) {
       assert.equal(invalid.statusCode, 422, invalid.body);
       assert.match(invalid.body, /PUBLIC_BRAND_LEAK|CJK/);
     }
+    for (const hero of ['Check He**mao**', 'Display &#x5c4f;']) {
+      const invalid = await post(path, { ...body,hero });
+      assert.equal(invalid.statusCode,422,invalid.body);
+      assert.match(invalid.body,/PUBLIC_BRAND_LEAK|CJK/);
+    }
     const translation = await post(path, { mode: 'FAITHFUL_TRANSLATION', source, candidate: 'TestPanel width 700 mm',
       canonicalUrl: targetUrl, hreflang: [{ lang: 'en', url: targetUrl }] });
     const changed = rewritePreviewResponse.parse(translation.json());

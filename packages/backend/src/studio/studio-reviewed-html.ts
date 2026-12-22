@@ -39,7 +39,7 @@ export function publicHtmlText($: CheerioAPI) {
   return [root.text(), ...labels].join('\n');
 }
 
-export function renderedBodyText(markdown: string) {
-  if (!/[<*&_~\x60]/.test(markdown)) return;
+export function renderedCopyText(markdown: string) {
+  if (!/[<*&_~\x60\[\\]/.test(markdown)) return;
   return publicHtmlText(load(renderReviewedBody(markdown), {}, false));
 }

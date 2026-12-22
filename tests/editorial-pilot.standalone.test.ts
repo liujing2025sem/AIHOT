@@ -19,6 +19,11 @@ test('the English gate checks visible copy and keeps the explicitly requested wr
   assert.doesNotThrow(() => validateResponse(packet, withBody('[Source](https://example.org/资料)')));
   assert.doesNotThrow(() => validateResponse(packet, withBody('[Source](https://example.org/item(1)/资料)')));
   assert.throws(() => validateResponse(packet, withBody('[Source](https://example.org/资料)未审')), /公开英文稿/);
+  for (const fields of [
+    {title_en:'He**mao** guide'}, {meta_description_en:'Display &#x5c4f;'}, {body_en:'[He](https://example.org/guide)mao '+source.url},
+  ]) {
+    assert.throws(() => validateResponse(packet,{ ...response,drafts:[{...article,...fields}] }), /公开英文稿/);
+  }
   const independent: Packet = { ...packet,
     writing: { site:'unishineled.com', target_url:'https://unishineled.com/guide/', page_type:'article' } };
   assert.doesNotThrow(() => validateResponse(independent, withBody('Unishine guide')));

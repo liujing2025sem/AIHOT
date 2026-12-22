@@ -1,4 +1,4 @@
-import { chipshowInternalBrand } from '@aihot/site/editorial';
+import { chipshowInternalBrand, eastAsianScript, schemeUrlPattern } from '@aihot/site/editorial';
 import { type EvidenceIdentity, type VerificationStatus, d5GeoTopicIdSchema, evidenceIdentitySchema } from './d6-bridge.ts';
 import type { MaterialReuseMode } from './d6-bridge.ts';
 export type { MaterialReuseMode } from './d6-bridge.ts';
@@ -168,7 +168,8 @@ export type CommercialConversionReadiness = {
   rfiClarificationBlockEn?: string;
 };
 
-export const CJK_RE = /[\u3000-\u30ff\u3400-\u9fff\uff00-\uffef]/;
+export const CJK_RE = new RegExp(eastAsianScript.source + '|[\\u3000-\\u30ff\\uff00-\\uffef]+', 'u');
+const removeCjk = new RegExp(CJK_RE.source, 'gu');
 const HYPE_RE = /\b(?:best in the world|number one manufacturer|beats all competitors|100% guaranteed|revolutionary|game-changing|unmatched quality|world['’]?s best)\b|#1 led manufacturer/i;
 const LEGACY_IDENTITY_RE = /\b(?:UPSTREAM_COMPONENT|COMPETITOR_PEER_REF|REGULATORY_STANDARD_REF|INDUSTRY_MEDIA_REF)\b/g;
 
@@ -184,7 +185,7 @@ export function isSafeHttpUrl(value: string | null | undefined): boolean {
 function stripUrls(text: string): string {
   return text
     .replace(/(\]\()\/[^)]*\)/g, '$1)')
-    .replace(/\b[a-z][a-z0-9+.-]*:\/\/[^\s<>)"']+/gi, ' ');
+    .replace(schemeUrlPattern, ' ');
 }
 
 function splitIntoClauses(text: string): string[] {
@@ -565,7 +566,7 @@ function scrubPublicText(value: string): string {
   const cleaned = decoded
     .replace(EMAIL_PII_RE, '')
     .replace(PHONE_PII_RE, '')
-    .replace(/[\u3000-\u30ff\u3400-\u9fff\uff00-\uffef]+/g, ' ')
+    .replace(removeCjk, ' ')
     .replace(INTERNAL_TOKEN_RE, '');
   return cleaned === decoded ? value : cleaned;
 }

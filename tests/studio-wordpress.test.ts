@@ -1,4 +1,7 @@
 import { tag } from './setup.ts';
+import { unzipSync, strFromU8 } from 'fflate';
+import { confirmStudioDelivery } from '@aihot/backend/studio/studio-covers';
+import { exportStudioManualPackage } from '@aihot/backend/studio/studio-manual-package';
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -73,6 +76,11 @@ test('draft delivery verifies the exact approved version, recovers by slug or ID
   const independent = await fixture('unishineled.com');
   const html = await exportStudioDraft(independent.id, 'html');
   assert.doesNotMatch(html!.body, /Chipshow/i);
+  const confirmed = await confirmStudioDelivery(independent.id,{version:independent.version,revision:0},actor);
+  const bundle = await exportStudioManualPackage(independent.id,{version:independent.version,coverRevision:confirmed!.revision});
+  const page = strFromU8(unzipSync(bundle!.body)['article.html']);
+  assert.match(page,/og:site_name" content="Unishine"/);
+  assert.doesNotMatch(page,/Chipshow/i);
   await assert.rejects(push(independent.id, independent.version), { code: 'conflict' });
   assert.deepEqual([...writes], [], 'wrong site cannot even reserve a draft');
   const first = await fixture();

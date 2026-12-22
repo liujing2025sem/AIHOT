@@ -25,13 +25,16 @@ export const chipshowInternalBrand = /\b(?:aihot|unishine|unishineled|hemao)\b|�
 const unishineInternalBrand = /\b(?:aihot|hemao|chipshow|chipshowledusa)\b|禾茂|齐普/i;
 
 // Include paired path parentheses, but leave Markdown's closing delimiter outside the URL.
-export const sourceUrlPattern = /https?:\/\/(?:[^\s<>()"']|\([^\s<>()"']*\))+/gi;
+const urlPath = String.raw`(?:[^\s<>()"']|\([^\s<>()"']*\))+`;
+export const sourceUrlPattern = new RegExp('https?://' + urlPath, 'gi');
+export const schemeUrlPattern = new RegExp('\\b[a-z][a-z0-9+.-]*://' + urlPath, 'gi');
+export const eastAsianScript = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]+/u;
 
 // Keep offsets in UTF-16 code units for the editor, including emoji before the match.
 // A source path may use the publisher's alphabet. Never mask its label or following text.
 export function englishScriptMatch(text: string) {
   const visible = text.replace(sourceUrlPattern, url => ' '.repeat(url.length));
-  return /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]+/u.exec(visible);
+  return eastAsianScript.exec(visible);
 }
 
 function copyProblem(text: string, locale: string, site?: string) {
@@ -51,7 +54,7 @@ type PublicEnglish = { title_en: string; body_en: string; meta_description_en: s
 export function publicEnglishFindings(draft: PublicEnglish, site?: string, render?: (source: string) => string | undefined) {
   return (['title_en', 'body_en', 'meta_description_en'] as const).flatMap(field => {
     const raw = copyProblem(draft[field], 'en', site);
-    const visible = !raw && field === 'body_en' ? render?.(draft.body_en) : undefined;
+    const visible = !raw && render?.(draft[field]);
     const problem = raw ?? (visible && copyProblem(visible, 'en', site));
     if (!problem) return [];
     const { hit, code } = problem;
@@ -59,9 +62,9 @@ export function publicEnglishFindings(draft: PublicEnglish, site?: string, rende
     if (!raw) {
       // The editor requires an exact source span. Point to the original Markdown line,
       // or the whole field if only the combined blocks reproduce the rendered token.
-      const line = [...draft.body_en.matchAll(/[^\r\n]+/g)].find(m => render?.(m[0])?.includes(hit[0]));
-      const start = line?.index ?? 0, quote = line?.[0] ?? draft.body_en;
-      return [{ field, start, end: start + quote.length, quote, reason: '渲染后的正文“' + hit[0] + '”' + reason }];
+      const line = [...draft[field].matchAll(/[^\r\n]+/g)].find(m => render?.(m[0])?.includes(hit[0]));
+      const start = line?.index ?? 0, quote = line?.[0] ?? draft[field];
+      return [{ field, start, end: start + quote.length, quote, reason: '渲染后的文字“' + hit[0] + '”' + reason }];
     }
     return [{ field, start: hit.index, end: hit.index + hit[0].length, quote: hit[0], reason }];
   });

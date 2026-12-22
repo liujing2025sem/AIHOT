@@ -375,7 +375,7 @@ async function actOnReview(id: string, action: Action, actor: string, auditActio
 export async function enqueueStudioMaterialPublication(raw: unknown, actor: string) {
   const input = materialInput.parse(raw);
   await requireOneClick();
-  targetSettings();
+  requireWordPressSite(targetSettings().base);
   const articleIds = [...new Set(input.article_ids)].sort();
   const id = 'materials-' + randomUUID();
   const key = sha256(JSON.stringify([articleIds, input.kind, input.section]));
@@ -427,7 +427,7 @@ export async function runStudioMaterialPublication(job: JobData['studio.publish'
   let draftId = before.draft_id;
   try {
     await requireOneClick();
-    targetSettings();
+    requireWordPressSite(targetSettings().base);
     if (!draftId) {
       const generation = await studioGenerationStatus();
       if (!generation.ready) return invalid(generation.reason);

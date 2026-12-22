@@ -53,7 +53,7 @@ export async function exportStudioManualPackage(id: string, input: unknown) {
     const content = renderReviewedBody(bodyMarkdown);
     const coverHtml = selected ? `<figure><img src="cover.png" alt="${escape(selected.alt_en)}">${selected.caption_en ? `<figcaption>${escape(selected.caption_en)}</figcaption>` : ''}</figure>` : '';
     const upgrade = studioUpgradeContext(publication.packet);
-    const html = draftDocument({title:publication.title, description:publication.meta_description, canonical:upgrade?.target_existing_url ?? undefined,
+    const html = draftDocument({site:publication.target_site, title:publication.title, description:publication.meta_description, canonical:upgrade?.target_existing_url ?? undefined,
       style:brandTheme,
       body:`<article><h1>${escape(publication.title)}</h1>${coverHtml}${content}</article>`});
     files['article.html']=Buffer.from(html);files['article.md']=Buffer.from(markdown);files['content.html']=Buffer.from(content);

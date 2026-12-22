@@ -109,6 +109,18 @@ test('one-click publication retains manual draft state, reads back, corrects and
   await sql`INSERT INTO articles(id,source_id,identity_key,url,title,discovered_at,timeline_at,body_status,body_text)
     VALUES(${unused},${source},${unused},${'https://source.example.test/'+unused},'Alternative',now(),now(),'ok','A supplier describes packaging choices for an indoor LED display. Another project.')`;
   const selection = [article, unused];
+  const target = process.env.WP_BASE_URL;
+  const pending = await enqueueStudioMaterialPublication({article_ids:[article],kind:'guide',section:'components-ics'},actor);
+  process.env.WP_BASE_URL='https://www.unishineled.com/';
+  try {
+    await assert.rejects(enqueueStudioMaterialPublication({article_ids:selection,kind:'article',section:'components-ics'},actor), {code:'conflict'});
+    await runStudioMaterialPublication({id:pending.id,actor,article_ids:[article],kind:'guide',section:'components-ics'});
+    assert.equal(modelCalls,0, 'a new target must be checked again before any generation');
+    const stopped=(await listStudioPublishingReviews()).rows.find(r=>r.id===pending.id)!;
+    assert.equal(stopped.status,'failed');
+  } finally {
+    process.env.WP_BASE_URL=target;
+  }
   const queued=await enqueueStudioMaterialPublication({article_ids:selection,kind:'article',section:'components-ics'},actor);
   await runStudioMaterialPublication({id:queued.id,actor,article_ids:selection,kind:'article',section:'components-ics'});
   assert.equal(modelCalls,1);

@@ -1,4 +1,4 @@
-import { renderedBodyText } from './studio-reviewed-html.ts';
+import { renderedCopyText } from './studio-reviewed-html.ts';
 import type { EditorialDraft as Draft } from '@aihot/contracts/studio-handoff';
 import { editorialDirection, assertPublicEnglish } from '@aihot/site/editorial';
 
@@ -52,7 +52,7 @@ export function publicationStatus(draft: Draft) {
 }
 
 export function publicDraft(draft: Draft, site: string = editorialDirection.publication_site, sourceDate?: SourceDateContext) {
-  assertPublicEnglish(draft, site, renderedBodyText);
+  assertPublicEnglish(draft, site, renderedCopyText);
   const status = publicationStatus(draft);
   const labels = { reported: 'Source report', unconfirmed: 'Unconfirmed report', confirmed: 'Confirmation', denied: 'Denial / update', corrected: 'Correction' };
   const label = labels[status];

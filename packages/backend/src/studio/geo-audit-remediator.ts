@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { load } from 'cheerio';
-import { decodeHTML } from 'entities';
+import { publicHtmlText } from './studio-reviewed-html.ts';
 import { publicCopyIssue } from '@aihot/site/editorial';
 import { richResultNodes } from '../geo-gate/schema.ts';
 import { gscPreflightWrite, type GscPreflightResponse } from '@aihot/contracts/geo-v5';
@@ -194,7 +194,7 @@ export function evaluateGscRichResultPreflight(input: z.input<typeof gscPrefligh
     }
   }
   const copy = fields.join('\n');
-  const leak = publicCopyIssue(decodeHTML(html) + '\n' + copy, locale) ||
+  const leak = publicCopyIssue(publicHtmlText($) + '\n' + copy, locale) ||
     copy.match(/\b110[\s-–]*v(?:ac|dc|olts?)?\b/i)?.[0] ||
     (site !== 'global' && copy.match(marketLeaks[site])?.[0]);
   if (leak) fail('CROSS_MARKET_OR_STANDARD_LEAK', leak);

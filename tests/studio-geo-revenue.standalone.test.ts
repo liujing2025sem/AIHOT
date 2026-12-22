@@ -195,9 +195,14 @@ test('evaluateCommercialConversionReadiness scores 4/4 on CRM-backed clean copy 
   assert.equal(jumboNonStock.checks.find(c => c.id === 'local_warehouse_spot_stock')?.passed, false);
   assert.equal(jumboNonStock.checks.find(c => c.id === 'local_warehouse_spot_stock')?.applicable, false);
 
+  const sourceLink = evaluateCommercialConversionReadiness({
+    titleEn:'Display', bodyEn:'[Source](https://example.org/notes(2026)/说明)',
+  });
+  assert.equal(sourceLink.d6ComplianceSummary.cjkLeak,false);
   // CJK, brand leak, hype, and legacy 4-tier enum are all caught
   for (const dirty of [
     { bodyEn: '6x3m CAD layout 汉字 leak', flag: 'cjkLeak' as const },
+    { bodyEn: '6x3m CAD display 제조사', flag: 'cjkLeak' as const },
     { bodyEn: '6x3m CAD layout powered by AIHOT and Unishine', flag: 'brandLeak' as const },
     { bodyEn: '6x3m CAD layout from Hemao best in the world', flag: 'hypeLeak' as const },
   ]) {

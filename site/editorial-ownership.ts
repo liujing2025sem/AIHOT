@@ -1,6 +1,10 @@
 export const independentWritingSite = 'unishineled.com';
 export const editorialOwnedDomains = ['chipshow.com', 'chipshow.eu', 'chipshowledusa.com', independentWritingSite] as const;
 
+export function writingBrand(site?: string) {
+  return site === independentWritingSite ? 'Unishine' : 'Chipshow';
+}
+
 export function writingProfile(site: string) {
   if (!editorialOwnedDomains.some(domain => domain === site)) return;
   return site === independentWritingSite ? 'unishine-independent-writing' : 'chipshow-three-site-writing';

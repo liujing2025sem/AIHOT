@@ -64,6 +64,10 @@ for (const { geoKey: site, canonicalHost } of Object.values(CHIPSHOW_SITES)) {
       ...(site === 'eu' ? ['nits', '120V', '208 V', '240V', '277V', '60 Hz', 'UL 48', 'UL 1433', 'NFPA 70', 'NEC', 'FCC Part 15'] : []),
       ...(site === 'us' ? ['230V', '400V', '230/400V', '50Hz', 'CE', 'EN 55032', 'UKCA', 'EN 12966'] : [])])
       fail(text, 'CROSS_MARKET_OR_STANDARD_LEAK');
+    const image = '<img src="https://www.chipshow.com/uploads/aihot-studio-1234567890abcdef12345678-figure-1-aa.png" alt="Display">';
+    assert.equal(page(image).status, 'PASS');
+    for (const unsafe of [image.replace('Display','AIHOT'), '<a href="https://unishineled.com/">Source</a>'])
+      fail(unsafe, 'CROSS_MARKET_OR_STANDARD_LEAK');
     assert.equal(page('C-Lite was replaced by C-Carbon. Choose C-Slim.').status, 'PASS');
     assert.equal(check({ site, targetUrl, locale: 'ja', html: '日本' }).status, 'PASS');
     if (site === 'us') return;
