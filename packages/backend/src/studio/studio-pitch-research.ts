@@ -13,7 +13,7 @@ import type { SourceRow } from '../sources/types.ts';
 import { extractStudioMaterial, studioMaterial } from './studio.ts';
 import { config } from '../config.ts';
 import {guardedFetch,requireOk,type GuardedFetchOptions,type GuardedResponse} from '../lib/http-fetch.ts';
-import {isBlockedAddress,normalizeUrl} from '../lib/url.ts';
+import {identityKeyForUrl,isBlockedAddress,normalizeUrl} from '../lib/url.ts';
 import { redactPitch, type searchPitchMaterials } from './studio-pitch-evidence.ts';
 import {SITE} from '@aihot/site';
 
@@ -150,10 +150,19 @@ export async function discoverPitchEvidence(questions:readonly Question[],import
 // Automated research keeps the original source and never reuses empty content as evidence.
 export async function importLink(url: string, actor: string, mode: 'operator' | 'discovery' = 'operator') {
   const automatic = mode === 'discovery';
-  const rows = await sql<{ id: string; url: string; title: string; source_id: string }[]>`
-    SELECT id, url, title, source_id FROM articles`;
-  const target = normalizeUrl(url) ?? url;
-  const existing = rows.find(row => (normalizeUrl(row.url) ?? row.url) === target);
+  const target = normalizeUrl(url);
+  if (!target) throw new Error('资料链接须为有效的网页地址。');
+  // Release feeds can bind one section per article. Prefer that exact identity over the whole page.
+  const section = identityKeyForUrl(url, { keepFragment: true });
+  const page = identityKeyForUrl(url);
+  const alternate = new URL(target);
+  if (!alternate.pathname.endsWith('/')) alternate.pathname += '/';
+  const aliases = new Set([url, target, alternate.href]);
+  const [existing] = await sql<{ id: string; title: string; source_id: string }[]>`
+    SELECT id,title,source_id FROM articles
+    WHERE identity_key IN (${section},${page}) OR url=ANY(${[...aliases]})
+    ORDER BY (identity_key=${section}) DESC,(url=${url}) DESC,(identity_key=${page}) DESC,discovered_at,id
+    LIMIT 1`;
   const hostname = new URL(url).hostname;
   if (existing && (automatic || existing.title !== hostname)) {
     let material = await studioMaterial(existing.id);

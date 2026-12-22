@@ -14,6 +14,7 @@ import { stopBoss } from "@aihot/backend/jobs/queue";
 import { collectSource, scheduleDueSources } from "@aihot/backend/sources/collect";
 import { refreshSourceIcons } from "@aihot/backend/sources/icons";
 import { COLLECT_DISABLED_MESSAGE, CollectDisabledError } from "@aihot/backend/sources/valve";
+import { identityKeyForUrl } from "@aihot/backend/lib/url";
 import { upsertMaterial } from "@aihot/backend/content/materials";
 import { extractArticleBody } from "@aihot/backend/content/extract";
 import { queueProcessing } from "@aihot/backend/jobs/content";
@@ -67,6 +68,32 @@ async function countQueuedJobs(): Promise<number> {
   const [{ count }] = await sql<{ count: number }[]>`SELECT count(*)::int AS count FROM pgboss.job`;
   return count;
 }
+
+test("existing pitch links use the chosen release section and canonical identity without fetching again", async t => {
+  const previous = process.env.COLLECT_ENABLED;
+  process.env.COLLECT_ENABLED = "false";
+  t.after(() => {
+    if (previous === undefined) delete process.env.COLLECT_ENABLED;
+    else process.env.COLLECT_ENABLED = previous;
+  });
+  const sourceId = "pitch-link-" + T;
+  await sql`INSERT INTO sources(id,name,kind,enabled) VALUES (${sourceId},'Release fixture','web_list',false)`;
+  const add = (url: string) => upsertMaterial({
+    sourceId, url, via: "fetch", title: "Supplier release", bodyText: "A recorded item for " + url, bodyStatus: "ok",
+    identityKey: identityKeyForUrl(url, { keepFragment: true })!,
+  });
+  const first = await add(base + "/notes#older");
+  const latest = await add(base + "/notes#current");
+  const article = await add(base + "/summary/?utm_medium=source");
+  await add(base + "/summary?model=a/");
+  const requests = probeHits.length;
+  assert.notEqual(first.articleId, latest.articleId);
+  assert.equal(await importLink(base + "/notes#current", "fixture"), latest.articleId);
+  assert.equal(await importLink(base + "/notes?utm_source=test#older", "fixture"), first.articleId);
+  assert.equal(await importLink(base + "/summary", "fixture", "discovery"), article.articleId);
+  await assert.rejects(importLink(base + "/summary?model=a", "fixture"), CollectDisabledError);
+  assert.equal(probeHits.length, requests);
+});
 
 test("COLLECT_ENABLED=false (and unset) blocks all manual preview/fetch/icon/extract endpoints with 0 outbound requests and 0 queued jobs", async (t) => {
   const rssId = `valve-rss-${T}`;
