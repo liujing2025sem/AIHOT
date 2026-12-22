@@ -7,7 +7,28 @@
 // renders them like any import.
 import type { ComponentType, ReactNode } from "react";
 import type { TopicSummary } from "@aihot/contracts/site";
-import type { NavItem, Tab } from "./components/shell/nav";
+
+export interface NavItem {
+  to: string;
+  label: string;
+  icon: (p: { size?: number }) => ReactNode;
+  /** Match the path exactly (the home page). */
+  end?: boolean;
+  /** Shows the unread dot while the changelog has news. */
+  changelog?: boolean;
+}
+
+export type TabKey =
+  | "featured"
+  | "hot"
+  | "daily"
+  | "me"
+  // A module's tab.
+  | (string & {});
+
+export interface Tab extends Omit<NavItem, "end"> {
+  key: TabKey;
+}
 
 export interface AdminNavEntry {
   to: string;

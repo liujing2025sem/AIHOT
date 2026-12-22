@@ -1,21 +1,12 @@
 // Site navigation in one place: the desktop sidebar's sections and the phone tab bar's tabs, the engine's
 // and the site's modules'.
-import type { ReactNode } from "react";
+import type { NavItem, Tab, TabKey } from "../../modules";
+export type { NavItem, Tab, TabKey } from "../../modules";
 import { NAV, subjectAfter, withSubject } from "@aihot/site";
 import { webModules } from "../../site-modules";
 import {
   IconBolt, IconBookmark, IconDoc, IconFlame, IconGrid, IconHeart, IconHistory, IconList, IconMessage, IconPlug, IconUser,
 } from "../icons";
-
-export interface NavItem {
-  to: string;
-  label: string;
-  icon: (p: { size?: number }) => ReactNode;
-  /** Match the path exactly (the home page). */
-  end?: boolean;
-  /** Shows the unread dot while the changelog has news. */
-  changelog?: boolean;
-}
 
 const SECTIONS: Array<{ title: string; items: NavItem[] }> = [
   {
@@ -97,22 +88,6 @@ export function sidebarIsActive(item: NavItem, pathname: string): boolean {
  * 收藏, 外观, the tools and the site's own pages. Which tab a page sits under is declared by the page
  * itself (components/shell/screens.ts).
  */
-export type TabKey =
-  | "featured"
-  | "hot"
-  | "daily"
-  | "me"
-  // A module's tab.
-  | (string & {});
-
-export interface Tab {
-  key: TabKey;
-  to: string;
-  label: string;
-  icon: (p: { size?: number }) => ReactNode;
-  changelog?: boolean;
-}
-
 const ENGINE_TABS: Tab[] = [
   { key: "featured", to: "/", label: "精选", icon: IconBolt },
   { key: "hot", to: "/hot", label: "热点", icon: IconFlame },

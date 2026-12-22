@@ -1,5 +1,17 @@
 import { z } from 'zod';
-import type { ProjectRequirementCategory } from './studio-geo-revenue.ts';
+
+export const PROJECT_REQUIREMENT_CATEGORIES = [
+  'en_12966_roadway_vms',
+  'ul_safety_certification',
+  'emc_compliance_scope',
+  'ntcip_1203_protocol',
+  'power_structural_interface',
+  'service_access_clearance',
+  'regional_warehouse_lead_time',
+  'addenda_and_submittal_alignment',
+  'witness_testing_and_handover',
+] as const;
+export type ProjectRequirementCategory = (typeof PROJECT_REQUIREMENT_CATEGORIES)[number];
 
 export const tenderPortals = ['TED', 'Find a Tender', 'SAM.gov', 'Oregon Metro', 'CanadaBuys'] as const;
 const clauses = {

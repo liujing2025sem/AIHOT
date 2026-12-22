@@ -1,4 +1,6 @@
 import { type EvidenceIdentity, type VerificationStatus, d5GeoTopicIdSchema, evidenceIdentitySchema } from './d6-bridge.ts';
+import type { MaterialReuseMode } from './d6-bridge.ts';
+export type { MaterialReuseMode } from './d6-bridge.ts';
 import { type ProjectBidMaterialCheck } from './project-bid-contract.ts';
 import { chipshowSiteForHostname } from './chipshow-sites.ts';
 import { z } from 'zod';
@@ -91,11 +93,6 @@ export type CommercialConversionCheckId =
 
 export type CommercialConversionCheckKind = 'content_hint' | 'structured_evidence';
 
-export type MaterialReuseMode =
-  | 'link_and_summary'
-  | 'verbatim_permitted'
-  | 'benchmark_internal_only'
-  | 'restricted_verify_license';
 
 export type StructuredEvidenceRef = {
   id: string;

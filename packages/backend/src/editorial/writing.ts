@@ -6,14 +6,13 @@ import { IDENTITY_CONTEXT_ALIASES, IDENTITY_LEXICON, PUBLISHER_DOMAINS } from "@
 import { stripTagMarkup, isChineseText as looksZh } from "../lib/text.ts";
 export { isChineseText as looksZh } from "../lib/text.ts";
 import { onlyXArticleLink } from "../sources/x.ts";
-import type { AnalyzeInputArticle } from "./input.ts";
+import { MAX_BODY_CHARS, type AnalyzeInputArticle } from "./input.ts";
+export { MAX_BODY_CHARS } from "./input.ts";
 import { promptText } from "./prompts.ts";
 
 export const PREFILTER_SYSTEM = promptText("prefilter");
 export const UNDERSTAND_SYSTEM = promptText("understand");
 
-/** A body longer than this is cut (whole bodies are sent; a few run past the context). */
-export const MAX_BODY_CHARS = 60_000;
 const capBody = (s: string) => (s.length > MAX_BODY_CHARS ? s.slice(0, MAX_BODY_CHARS) : s);
 
 // Text helpers

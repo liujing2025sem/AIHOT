@@ -2,7 +2,19 @@
 // paths the api process answers. Plain data, read by every process and by the web build; the site
 // lists the modules it runs (site/modules/index.ts). The module's code plugs in through its own
 // server.ts (backend/modules.ts) and web.tsx (apps/web/app/modules.ts).
-import type { RedirectRule } from "./http-policy.ts";
+
+export interface RedirectRule {
+  match: "exact" | "regex" | "prefix";
+  path: string;
+  status: 301 | 302 | 307 | 308 | 404 | 410;
+  /** Relative Location. `$1`… refer to regex groups; `*` appends the remainder for prefix rules. */
+  location?: string;
+  keepQuery?: boolean;
+  /** Appended after the query, as `#fragment`. */
+  fragment?: string;
+  headers?: Record<string, string>;
+  why?: string;
+}
 
 export interface ModulePage {
   /** The address without its leading slash, as React Router writes it: "guides/:slug". */

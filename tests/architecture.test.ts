@@ -33,9 +33,7 @@ function sources(dir: string, kind = /\.tsx?$/): Array<{ file: string; text: str
   return out;
 }
 
-type Dependency = { spec: string; runtime: boolean };
-
-// Ignore comments and string examples. A lazy import is still a runtime dependency.
+// Contract imports can close a dependency loop even if TypeScript erases them at runtime.
 function inspectSource({ file, text }: { file: string; text: string }) {
   const tree = parse(text, {
     sourceType: "unambiguous",
@@ -44,7 +42,7 @@ function inspectSource({ file, text }: { file: string; text: string }) {
     plugins: file.endsWith("x") ? ["typescript", "jsx"] : ["typescript"],
     attachComment: false,
   });
-  const imports: Dependency[] = [];
+  const imports = new Set<string>();
   const drive = /^[a-z]:[\\/]/i;
   let localRoot = false;
   traverseFast(tree, node => {
@@ -55,35 +53,31 @@ function inspectSource({ file, text }: { file: string; text: string }) {
       case "TemplateLiteral":
         localRoot ||= drive.test(node.quasis[0]!.value.raw);
         break;
-      case "ImportDeclaration": {
-        const erased = node.importKind === "type" || (node.specifiers.length > 0 &&
-          node.specifiers.every(s => s.type === "ImportSpecifier" && s.importKind === "type"));
-        imports.push({ spec: node.source.value, runtime: !erased });
-        break;
-      }
+      case "ImportDeclaration":
       case "ExportAllDeclaration":
-      case "ExportNamedDeclaration": {
-        if (!node.source) break;
-        const erased = node.exportKind === "type" || (node.type === "ExportNamedDeclaration" &&
-          node.specifiers.length > 0 && node.specifiers.every(s => s.type === "ExportSpecifier" && s.exportKind === "type"));
-        imports.push({ spec: node.source.value, runtime: !erased });
+      case "ExportNamedDeclaration":
+        if (node.source) imports.add(node.source.value);
         break;
-      }
       case "ImportExpression":
-        if (node.source.type === "StringLiteral") imports.push({ spec: node.source.value, runtime: true });
+        if (node.source.type === "StringLiteral") imports.add(node.source.value);
+        if (node.source.type === "TemplateLiteral" && !node.source.expressions.length)
+          imports.add(node.source.quasis[0]!.value.raw);
         break;
       case "TSImportType":
-        imports.push({ spec: node.argument.value, runtime: false });
+        imports.add(node.argument.value);
+        break;
+      case "TSExternalModuleReference":
+        imports.add(node.expression.value);
         break;
       case "CallExpression":
         if (node.callee.type === "Identifier" && node.callee.name === "require" && node.arguments[0]?.type === "StringLiteral")
-          imports.push({ spec: node.arguments[0].value, runtime: true });
+          imports.add(node.arguments[0].value);
     }
   });
-  return { imports, localRoot };
+  return { imports: [...imports], localRoot };
 }
 
-function runtimeCycles(files: Map<string, Dependency[]>) {
+function dependencyCycles(files: Map<string, string[]>) {
   const visiting = new Set<string>(), done = new Set<string>(), cycles: string[] = [];
   const resolve = createRequire(import.meta.url).resolve;
   function local(file: string, spec: string) {
@@ -91,7 +85,8 @@ function runtimeCycles(files: Map<string, Dependency[]>) {
     if (!spec.startsWith(".") && !spec.startsWith("~/")) return;
     const base = spec.startsWith("~/") ? "apps/web/app" : path.posix.dirname(file);
     const target = path.posix.join(base, spec.replace(/^~\//, "").split("?")[0]!);
-    return [target, target + ".ts", target + ".tsx", target + "/index.ts", target + "/index.tsx"].find(p => files.has(p));
+    const baseName = target.replace(/\.jsx?$/, "");
+    return [target, baseName + ".ts", baseName + ".tsx", target + "/index.ts", target + "/index.tsx"].find(p => files.has(p));
   }
   function visit(file: string) {
     if (done.has(file)) return;
@@ -101,8 +96,7 @@ function runtimeCycles(files: Map<string, Dependency[]>) {
       return;
     }
     visiting.add(file);
-    for (const { spec, runtime } of files.get(file)!) {
-      if (!runtime) continue;
+    for (const spec of files.get(file)!) {
       const dependency = local(file, spec);
       if (dependency && files.has(dependency)) visit(dependency);
     }
@@ -113,24 +107,27 @@ function runtimeCycles(files: Map<string, Dependency[]>) {
   return cycles;
 }
 
-test("the dependency check follows lazy imports and reexports but not erased types or examples", () => {
-  const a = { file: "a.ts", text: "export { item } from './b'; // C:/sample/ import './a'" };
-  const b = { file: "b.ts", text: "import { type A } from './a'; const help = \"from './b'\";" };
+test("the dependency check follows types, lazy imports and reexports but ignores examples", () => {
+  const a = { file: "a.ts", text: "export { item } from './b.js'; // C:/sample/ import './a'" };
+  const b = { file: "b.ts", text: "const help = \"from './a'\";" };
   assert.equal(inspectSource(a).localRoot, false);
   assert.equal(inspectSource({ ...a, text: "const folder = 'D:/archive';" }).localRoot, true);
   const graph = new Map([[a.file, inspectSource(a).imports], [b.file, inspectSource(b).imports]]);
-  assert.deepEqual(runtimeCycles(graph), []);
-  graph.set(b.file, inspectSource({ ...b, text: b.text + " export const load = () => import('./a.ts');" }).imports);
-  assert.deepEqual(runtimeCycles(graph), ["a.ts → b.ts → a.ts"]);
+  assert.deepEqual(dependencyCycles(graph), []);
+  for (const text of ["import type { A } from './a'", "type A = import('./a').A", "export * from './a'",
+    "import('./a.ts')", "import(`./a`)", "require('./a')", "import a = require('./a')"]) {
+    graph.set(b.file, inspectSource({ ...b, text }).imports);
+    assert.deepEqual(dependencyCycles(graph), ["a.ts → b.ts → a.ts"], text);
+  }
 });
 
-test("application and domain modules have no runtime cycles or workstation-specific paths", () => {
+test("application and domain modules have no dependency cycles or workstation-specific paths", () => {
   const files = [...production(), ...sources("site"), ...sources("industry")];
   const inspected = files.map(source => ({ file: source.file, ...inspectSource(source) }));
   const drives = inspected.filter(s => s.localRoot && s.file !== BACKEND + "/config.ts");
   assert.deepEqual(drives.map(s => s.file), [], "resolve local drive roots in backend configuration");
   const graph = new Map(inspected.map(s => [s.file, s.imports]));
-  assert.deepEqual(runtimeCycles(graph), [], "move the shared rule to its owner instead of importing the caller");
+  assert.deepEqual(dependencyCycles(graph), [], "move the shared rule to its owner instead of importing the caller");
 });
 
 /** A specifier as a path under packages/backend/src (`events/group.ts`), or null outside the backend. */
@@ -142,7 +139,7 @@ function backendPath(file: string, spec: string): string | null {
 }
 
 function violations(files: Array<{ file: string; text: string }>, broken: (file: string, spec: string) => boolean): string[] {
-  return files.flatMap(source => inspectSource(source).imports.filter(({ spec }) => broken(source.file, spec)).map(({ spec }) => `${source.file} → ${spec}`));
+  return files.flatMap(source => inspectSource(source).imports.filter(spec => broken(source.file, spec)).map(spec => `${source.file} → ${spec}`));
 }
 
 test("the web reaches the backend only over HTTP", () => {

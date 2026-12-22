@@ -4,7 +4,6 @@
 // it is a subject of, but not those that only mention it — among several subject companies, its name must
 // appear in the Chinese or the original title. Lists and counts read the selected set one report per
 // fact, as v1 and RSS do.
-import type { CategoryKey } from "@aihot/contracts/taxonomy";
 import type {
   Brand, TopicGroup, TopicGroupKey, TopicLink, TopicPage, TopicSummary, TopicsResponse,
 } from "@aihot/contracts/site";
@@ -15,24 +14,10 @@ import { sql } from "../db.ts";
 import { ENTITIES, entityNames } from "../editorial/vocabulary.ts";
 import { cached, type Cached } from "../lib/cache.ts";
 import { sha256, stableJson } from "../lib/ids.ts";
-import { serverModules } from "../modules.ts";
+import { serverModules, type Topic, type TopicMember } from "../modules.ts";
+export type { Topic, TopicMember } from "../modules.ts";
 import { ITEM_COLUMNS, ITEM_FROM, toFeedItemSummary, type ItemRow } from "./items.ts";
 import { evidenceCondition, listedCondition, ownFactEvidenceCondition, seatedCondition, selectedCondition, storyReportCondition } from "./scope.ts";
-
-export interface Topic {
-  slug: string;
-  name: string;
-  group: TopicGroupKey;
-  definition: string;
-  /** Companies: the subject id (industry/taxonomy.ts ENTITIES). */
-  entityId: string | null;
-  /** Tags that put a report in the topic: a company's subject tag, a direction's or a form's tags. */
-  tags: string[];
-  /** Companies: a title naming the company by any of its names (a PostgreSQL regular expression). */
-  pattern: string | null;
-  /** Companies: what a whole search query may call it. */
-  aliases: string[];
-}
 
 interface TopicFile {
   groups: TopicGroup[];
@@ -111,59 +96,6 @@ function inTopic(t: Topic) {
 // The selected set by topic, read in one pass and kept a minute (counts may lag by that much; the
 // rows of a page are checked again when read).
 
-/** A selected report in the topic index: the facts about it that the topic pages and their modules' parts read. */
-export interface TopicMember {
-  id: string;
-  /** Public projection changes, including corrections that leave the timeline unchanged. */
-  revision: number;
-  at: Date;
-  /** When the selected report became visible. */
-  released: Date;
-  title: string;
-  /** The topics it belongs to, in topic order. */
-  topics: string[];
-  originalTitle: string | null;
-  category: CategoryKey | null;
-  tags: string[];
-  score: number | null;
-  publishedAt: Date | null;
-  /** Its source is a first-party one. */
-  firstParty: boolean;
-  /** The fact it reports, and that fact's subject, action and date when known. */
-  factId: number | null;
-  factSubject: string | null;
-  factAction: string | null;
-  factOccurredAt: Date | null;
-  /** Earliest currently public selected evidence of the same fact, including replaced representatives. */
-  factPublishedAt: Date | null;
-  /** Whether its analysis found one event or several ("composite"). */
-  scope: string | null;
-  /** Its public story's id, when it belongs to one. */
-  story: string | null;
-}
-
-interface SeatRow {
-  id: string;
-  revision: number;
-  at: Date;
-  released: Date;
-  title: string;
-  original_title: string | null;
-  published_at: Date | null;
-  fact_published_at: Date | null;
-  tags: string[];
-  score: number | null;
-  first_party: boolean;
-  category: CategoryKey | null;
-  fact_id: number | null;
-  fact_subject: string | null;
-  fact_action: string | null;
-  fact_occurred_at: Date | null;
-  scope: string | null;
-  story: string | null;
-  topics: string[];
-}
-
 interface TopicIndex {
   at: Date;
   /** Each topic's reports, newest first. */
@@ -174,7 +106,7 @@ interface TopicIndex {
 
 /** The full index or a bounded set of its candidates, with their current content and membership. */
 async function readSeats(now: Date, ids?: string[], topics: Topic[] = TOPICS): Promise<TopicMember[]> {
-  const rows = await sql<SeatRow[]>`
+  return sql<TopicMember[]>`
     WITH seats AS (
       SELECT p.article_id AS id, p.revision, p.timeline_at AS at, p.visible_after AS released, p.title, p.score, (s.tier = 'T1') AS first_party,
         p.category, p.original_title, p.published_at, p.tags, p.fact_id,
@@ -192,14 +124,12 @@ async function readSeats(now: Date, ids?: string[], topics: Topic[] = TOPICS): P
         AND ${selectedCondition(now)} AND ${ownFactEvidenceCondition()}
       GROUP BY p.fact_id
     )
-    SELECT seats.*, dates.fact_published_at FROM seats LEFT JOIN dates ON dates.fact_id = seats.fact_id
+    SELECT seats.id, revision, at, released, title, topics, score, first_party AS "firstParty", category,
+      seats.fact_id AS "factId", story, original_title AS "originalTitle", published_at AS "publishedAt",
+      dates.fact_published_at AS "factPublishedAt", tags, fact_subject AS "factSubject", fact_action AS "factAction",
+      fact_occurred_at AS "factOccurredAt", scope
+    FROM seats LEFT JOIN dates ON dates.fact_id = seats.fact_id
     ORDER BY seats.at DESC, seats.id DESC`;
-  return rows.map((r) => ({
-    id: r.id, revision: r.revision, at: r.at, released: r.released, title: r.title, topics: r.topics,
-    score: r.score, firstParty: r.first_party, category: r.category, factId: r.fact_id, story: r.story,
-    originalTitle: r.original_title, publishedAt: r.published_at, factPublishedAt: r.fact_published_at, tags: r.tags,
-    factSubject: r.fact_subject, factAction: r.fact_action, factOccurredAt: r.fact_occurred_at, scope: r.scope,
-  }));
 }
 
 async function readIndex(now: Date): Promise<TopicIndex> {

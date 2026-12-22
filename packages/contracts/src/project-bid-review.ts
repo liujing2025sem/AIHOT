@@ -1,8 +1,8 @@
 import { type BidEvaluationTier, PROJECT_BID_RULES_VERSION, type ProjectBidCheckInput, type ProjectBidCounts, type ProjectBidGap, type ProjectBidMaterialCheck, type ProjectContextInput, type ProjectJurisdiction, type ProjectRequirementEvaluation, type ProjectScenario } from './project-bid-contract.ts';
 import { REQUIREMENT_DEFS, currentNoticeContext, exportedRevision, hasMeaningfulProjectContext, isEuOrUk, isUsOrCa, latestClauseUpdates, resolveApplicability, standardRequested } from './project-bid-applicability.ts';
 import { evaluateBoundEvidenceForItem } from './project-bid-evidence.ts';
-import { CJK_RE, type MaterialReuseMode, detectStockSeries, isSafePublicEnglishUrl, sanitizePublicEnglish } from './commercial-conversion.ts';
-import { type EvidenceIdentity } from './d6-bridge.ts';
+import { CJK_RE, detectStockSeries, isSafePublicEnglishUrl, sanitizePublicEnglish } from './commercial-conversion.ts';
+import type { EvidenceIdentity, MaterialReuseMode } from './d6-bridge.ts';
 
 export function evaluateProjectBidMaterialCheck(input: ProjectBidCheckInput = {}): ProjectBidMaterialCheck {
   const rawCtx = currentNoticeContext(input.context ?? null);

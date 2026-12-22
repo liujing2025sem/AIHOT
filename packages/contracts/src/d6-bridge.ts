@@ -46,6 +46,11 @@ export type KbSubDomain = (typeof KB_SUB_DOMAINS)[number];
 export const RECORD_STATUSES = ['ACTIVE', 'HOLD', 'NEEDS_FIRST_PARTY_EVIDENCE', 'DEPRECATED'] as const;
 export type RecordStatus = (typeof RECORD_STATUSES)[number];
 
+export const MATERIAL_REUSE_MODES = [
+  'verbatim_permitted', 'link_and_summary', 'restricted_verify_license', 'benchmark_internal_only',
+] as const;
+export type MaterialReuseMode = (typeof MATERIAL_REUSE_MODES)[number];
+
 export const VERIFICATION_STATUSES = ['verified_primary', 'verified_secondary', 'archive_only', 'unverified'] as const;
 export type VerificationStatus = (typeof VERIFICATION_STATUSES)[number];
 

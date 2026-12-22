@@ -3,13 +3,14 @@
 // never imports a module, so it runs the same with none installed: the open-source edition, and the
 // engine's own tests. Each socket names the engine file that reads it.
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
-import type { WorkOptions } from "pg-boss";
+import type { PgBoss, WorkOptions } from "pg-boss";
 import type { z } from "zod";
-import type { Brand } from "@aihot/contracts/site";
+import type { Brand, TopicGroupKey } from "@aihot/contracts/site";
+import type { CategoryKey } from "@aihot/contracts/taxonomy";
 import type { Db } from "./db.ts";
-import type { QueueOptions } from "./jobs/queue.ts";
 import type { Finding } from "./notify/feishu.ts";
-import type { Topic, TopicMember } from "./publication/topics.ts";
+
+export type QueueOptions = NonNullable<Parameters<PgBoss["createQueue"]>[1]>;
 
 /** A cron schedule (Asia/Shanghai), recorded in job_runs like the engine's (apps/worker/src/schedules.ts). */
 export interface Scheduled {
@@ -127,6 +128,52 @@ export interface EngineHooks {
    * past its host and origin checks) or a module's own. Never awaited and must not throw.
    */
   exitServed: (exit: string, req: FastifyRequest) => void;
+}
+
+export interface Topic {
+  slug: string;
+  name: string;
+  group: TopicGroupKey;
+  definition: string;
+  /** Companies: the subject id (industry/taxonomy.ts ENTITIES). */
+  entityId: string | null;
+  /** Tags that put a report in the topic: a company's subject tag, a direction's or a form's tags. */
+  tags: string[];
+  /** Companies: a title naming the company by any of its names (a PostgreSQL regular expression). */
+  pattern: string | null;
+  /** Companies: what a whole search query may call it. */
+  aliases: string[];
+}
+
+/** A selected report in the topic index: the facts about it that the topic pages and their modules' parts read. */
+export interface TopicMember {
+  id: string;
+  /** Public projection changes, including corrections that leave the timeline unchanged. */
+  revision: number;
+  at: Date;
+  /** When the selected report became visible. */
+  released: Date;
+  title: string;
+  /** The topics it belongs to, in topic order. */
+  topics: string[];
+  originalTitle: string | null;
+  category: CategoryKey | null;
+  tags: string[];
+  score: number | null;
+  publishedAt: Date | null;
+  /** Its source is a first-party one. */
+  firstParty: boolean;
+  /** The fact it reports, and that fact's subject, action and date when known. */
+  factId: number | null;
+  factSubject: string | null;
+  factAction: string | null;
+  factOccurredAt: Date | null;
+  /** Earliest currently public selected evidence of the same fact, including replaced representatives. */
+  factPublishedAt: Date | null;
+  /** Whether its analysis found one event or several ("composite"). */
+  scope: string | null;
+  /** Its public story's id, when it belongs to one. */
+  story: string | null;
 }
 
 /** What a topic page asks a module's part of it (publication/topics.ts loadTopicPage). */
