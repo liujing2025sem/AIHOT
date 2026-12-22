@@ -34,7 +34,10 @@ const time = (value: string | Date | number | null | undefined) => {
   const date = Date.parse(value), day = Date.parse(value.slice(0, 10));
   return Number.isFinite(date) && Number.isFinite(day) && new Date(day).toISOString().slice(0, 10) === value.slice(0, 10) ? date : NaN;
 };
-export const newsVersions = (text: string) => [...new Set((text.match(/\bv?\d+\.\d+(?:\.\d+){0,2}\b/gi) ?? []).map(v => v.toLowerCase().replace(/^v/, '')))].sort();
+export function newsVersions(title: string, body?: string | null): string[] {
+  const versions = [...new Set((title.match(/\bv?\d+\.\d+(?:\.\d+){0,2}\b/gi) ?? []).map(v => v.toLowerCase().replace(/^v/, '')))].sort();
+  return versions.length || !body ? versions : newsVersions(body);
+}
 const versionContext = /\b(?:NovaLCT|ViPlex|LEDVISION|LEDStudio|HDPlayer|firmware|software|release notes)\b|固件|软件|版本更新/iu;
 const component = /\b(?:driver\s+ics?|led\s+drivers?|integrated\s+circuits?|ics?|led\s+(?:chips?|packages?|beads?)|power\s+suppl(?:y|ies)|receiv(?:er|ing)\s+cards?|send(?:er|ing)\s+cards?|video\s+processors?|display\s+controllers?|controller\s+(?:cards?|firmware)|SMD|COB|MiP|microLED\s+chips?)\b|驱动芯片|驱动\s*IC|灯珠|封装|电源|芯片|接收卡|发送卡|视频处理器|控制器|箱体材料/iu;
 const release = /\b(?:launch(?:es|ed|ing)?|introduc(?:e|es|ed|ing)|releas(?:e|es|ed|ing)|unveil(?:s|ed|ing)?|announc(?:e|es|ed|ing|ement)|new|updat(?:e|es|ed|ing)|revis(?:ed|ion)|specification\s+changes?)\b|发布|推出|新款|新品|更新|修订|规格变更|参数变更|新增支持/iu;
@@ -65,9 +68,9 @@ export function evaluateNewsEligibility(input: NewsEligibilityInput): NewsEligib
   if (input.alreadyPublished) return result('already_published');
   const now = time(input.now ?? Date.now());
   if (!Number.isFinite(now)) return result('invalid_date');
-  const currentVersions = newsVersions(input.title).length ? newsVersions(input.title) : newsVersions(input.bodyText ?? '');
+  const currentVersions = newsVersions(input.title, input.bodyText);
   const baseline = input.versionEvidence;
-  const baselineVersions = baseline ? newsVersions(baseline.baselineTitle).length ? newsVersions(baseline.baselineTitle) : newsVersions(baseline.baselineBodyText ?? '') : [];
+  const baselineVersions = baseline ? newsVersions(baseline.baselineTitle, baseline.baselineBodyText) : [];
   const isVersion = kind === 'upstream_update' && currentVersions.length > 0 && (input.versionSource || versionContext.test(`${input.title}\n${input.bodyText ?? ''}`));
   const changedVersion = isVersion && baselineVersions.length > 0 && currentVersions.some(v => !baselineVersions.includes(v));
   if (input.versionSource && input.backfillReason === 'first-import' && !changedVersion) return result('first_import_baseline');

@@ -49,7 +49,7 @@ test('real undated LEDVISION titles remain reference without a proven baseline; 
     assert.equal(entry.publishedAt,null);
     const row=material({id:`ledvision-${i}`,source_id:'web-colorlight-ledvision',title:entry.title,url:entry.url,published_at:entry.publishedAt,discovered_at:'2026-11-02T08:30:00Z',body_text:null,body_status:'pending'});
     assert.deepEqual(plan([question],[row]),[],'a feed name and version number alone are not proof of news');
-    const proven={...row,source_initialized_at:'2026-11-01T00:00:00Z'}; // Synthetic observation, not a historical collection claim.
+    const proven={...row,source_baseline_at:'2026-11-01T00:00:00Z'}; // Synthetic observation, not a historical collection claim.
     const card=plan([question],[proven])[0];
     assert.equal(card.trigger,'E');assert.equal(card.action,'new_tutorial');assert.equal(card.needs_material,true);
     assert.equal(card.evidence[0].date,null);assert.equal(card.evidence[0].discovered_at,'2026-11-02T08:30:00.000Z');
@@ -67,7 +67,7 @@ test('R1-0 real first-import version history: 22 records create no cards; one sy
   assert.deepEqual(plan([],versionHistory),[],'first-import history cannot fall back to any material card');
   const original=versionHistory.find(row=>row.title==='LEDVISION V9.7')!;
   // Synthetic counterfactual, not a real release/download: retain the fixture URL and unknown publication date.
-  const next={...original,id:'synthetic-ledvision-v9-8',title:'LEDVISION V9.8',backfill_reason:null,source_initialized_at:'2026-11-01T00:00:00Z',discovered_at:'2026-11-02T00:00:00Z'};
+  const next={...original,id:'synthetic-ledvision-v9-8',title:'LEDVISION V9.8',backfill_reason:null,source_baseline_at:'2026-11-01T00:00:00Z',discovered_at:'2026-11-02T00:00:00Z'};
   const cards=plan([],[...versionHistory,next]);
   assert.equal(cards.length,1);assert.equal(cards[0].trigger,'E');assert.equal(cards[0].article_id,next.id);
   assert.equal(cards[0].evidence[0].date,null);assert.equal(cards[0].evidence[0].url,original.url);assert.equal(cards[0].evidence[0].after,next.title);
@@ -83,7 +83,7 @@ test('R1-0 first-import marker survives a synthetic same-item version change, wh
   assert.equal(changed.backfill_reason,'first-import');
   assert.equal(cards.length,1);assert.equal(cards[0].trigger,'E');assert.equal(cards[0].article_id,original.id);
   assert.equal(cards[0].evidence[0].date,null);
-  const filledNewVersion={...changed,revision:3,imported_title:original.title,previous_title:changed.title,body_status:'ok',body_text:changed.title};
+  const filledNewVersion={...changed,revision:3,baseline_title:original.title,previous_title:changed.title,body_status:'ok',body_text:changed.title};
   assert.equal(plan([],[filledNewVersion])[0].key,cards[0].key,'body edits of a post-import version retain that version card');
 });
 

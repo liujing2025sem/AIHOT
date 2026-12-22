@@ -8,6 +8,8 @@ import { editorialTopic } from '../../../../site/editorial.ts';
 import { studioQuestions, type StudioQuestionRow, type StudioQuestion } from './studio-questions.ts';
 import { demandProfiles, type DemandProfiles } from '../studio/studio-demand.ts';
 import { type SearchSignal } from './studio-search-signals.ts';
+import { editorialMaterials, type PlanningMaterial } from '../studio/studio-materials.ts';
+export type { PlanningMaterial } from '../studio/studio-materials.ts';
 import { createStudioTask } from '../studio/studio.ts';
 import { keywordMatch } from './studio-question-match.ts';
 import { editorialOwnedDomains, pageOwnership } from '../../../../site/editorial-ownership.ts';
@@ -19,14 +21,12 @@ const invalid=(message:string):never=>{throw Object.assign(new Error(message),{s
 const policyKey='studio.recommendations.weekly_limit';
 const daysKey='studio.recommendations.lookback_days',refreshKey='studio.recommendations.last_refresh';
 const plain=(s:string)=>s.replace(/\s+/g,' ').trim();
-export type PlanningMaterial={id:string;revision:number;title:string;body_text:string|null;body_status:string;url:string;source_id:string;published_at:string|Date|null;discovered_at?:string|Date|null;backfill_reason?:string|null;imported_title?:string|null;imported_body?:string|null;source_initialized_at?:string|Date|null;version_observed_at?:string|Date|null;previous_revision?:number|null;previous_title?:string|null;previous_body?:string|null;first_party?:boolean;source_kind?:string;reference_only?:boolean;category?:string|null;item_type?:string|null;event_id?:string|null;already_published?:boolean};
 export type Recommendation={key:string;trigger:'A'|'E'|'B'|'C'|'D'|'M';origin?:'catalog';catalog_refs?:CatalogRef[];question_id:string|null;article_id:string|null;article_revision:number|null;title:string;change:string;evidence:{url:string;date:string|null;discovered_at?:string|null;revision:number|null;before?:string;after?:string;query?:string}[];reason:string;action:'new_brief'|'new_explainer'|'new_tutorial'|'update_page';channels:string[];existing_url:string;requires_first_party:boolean;needs_material:boolean;demand_mentions:number;priority:number;bound_article_ids?:string[];news?:{kind:NewsKind;observed_version_at:string|null;already_published?:boolean};evidence_checklist?:{source_body:boolean;existing_page_body:boolean|null;first_party:boolean|null};affected_page?:{url:string;paragraph:string|null;article_id:string|null;revision:number|null}|null};
 type RecommendationCounts={total:number;adopted:number;rejected:number;update_opportunities:number;updates_completed:number;baseline_missed_updates:number;baseline_unknown:number;manual_total:number;manual_adopted:number;manual_rejected:number};
 type StoredRecommendation={id:string;status:string;created_at:Date;document:Recommendation;stale?:boolean;article_id:string|null;article_revision:number|null;current_revision?:number|null;question_id:string|null;task_id:string|null;baseline_found:boolean|null;completed:boolean;[key:string]:unknown};
 const actionFor=(q:StudioQuestion):Recommendation['action']=>q.existing_url?'update_page':q.content_type==='tutorial'?'new_tutorial':q.content_type==='news'?'new_brief':'new_explainer';
 const readership=(q:StudioQuestion,profiles:DemandProfiles)=>profiles.groups.filter(g=>q.roles.includes(g.role)&&(g.scenario===q.scenario||g.needTags.some(tag=>keywordMatch(q,tag.tag)>0)));
 const dateValue=(value:PlanningMaterial['published_at'])=>{const ms=value?new Date(value).getTime():NaN;return Number.isFinite(ms)?new Date(ms).toISOString():null;};
-const versions=newsVersions;
 function changedParagraphs(before:string,after:string){
   const old=before.split(/\r?\n+/).map(plain).filter(Boolean),next=after.split(/\r?\n+/).map(plain).filter(Boolean);
   const a=old.filter(p=>!next.includes(p)).join('\n'),b=next.filter(p=>!old.includes(p)).join('\n');
@@ -54,16 +54,16 @@ export function planRecommendations(input:{questions:StudioQuestionRow[];materia
     const change=material.previous_body&&material.body_text&&plain(material.previous_body)!==plain(material.body_text)?changedParagraphs(material.previous_body,material.body_text):null;
     const ranked=questions.map(q=>({q,matches:keywordMatch(q.document,text)})).filter(x=>x.matches>0).sort((a,b)=>b.matches-a.matches||a.q.id.localeCompare(b.q.id));
     const changed=change?ranked.find(x=>x.q.document.existing_url&&keywordMatch(x.q.document,change.full_before+'\n'+change.full_after)>0):undefined;
-    const versionSource=editorialVersionSourceIds.includes(material.source_id),titleVersions=versions(material.title),currentVersions=titleVersions.length?titleVersions:versions(material.body_text??'');
-    const previousVersions=versions((material.previous_title??'')+'\n'+(material.previous_body??''));
+    const versionSource=editorialVersionSourceIds.includes(material.source_id),currentVersions=newsVersions(material.title,material.body_text);
+    const previousVersions=newsVersions(material.previous_title??'', material.previous_body);
     const hasPrevious=!!material.previous_title||!!material.previous_body;
     const isVersion=(versionSource||/NovaLCT|ViPlex|LEDVISION|LEDStudio|HDPlayer|firmware|固件|软件版本/i.test(text))&&currentVersions.length>0;
     const hasVersionChange=hasPrevious&&currentVersions.some(v=>!previousVersions.includes(v));
     // The first revision keeps the baseline even after a later version receives body-only edits.
-    const baselineTitle=material.imported_title??material.previous_title,baselineBody=material.imported_body??material.previous_body;
+    const baselineTitle=material.baseline_title??material.previous_title,baselineBody=material.baseline_body??material.previous_body;
     const versionEvidence=baselineTitle&&material.version_observed_at?{baselineTitle,baselineBodyText:baselineBody,observedAt:material.version_observed_at}:undefined;
     const eligibility=evaluateNewsEligibility({title:material.title,bodyText:material.body_text,category:material.category,itemType:material.item_type,publishedAt:material.published_at,now:input.now,
-      referenceOnly:material.reference_only,alreadyPublished:material.already_published,backfillReason:material.backfill_reason,versionSource,discoveredAt:material.discovered_at,sourceBaselineAt:material.source_initialized_at,versionEvidence});
+      referenceOnly:material.reference_only,alreadyPublished:material.already_published,backfillReason:material.backfill_reason,versionSource,discoveredAt:material.discovered_at,sourceBaselineAt:material.source_baseline_at,versionEvidence});
     const best=changed?.q??ranked[0]?.q;
     const trigger:Recommendation['trigger']|null=changed?'A':eligibility.eligible&&isVersion&&(hasVersionChange||!hasPrevious||versionSource)?'E':eligibility.eligible&&(!!best||!!editorialTopic(text))?'D':null;
     if(!trigger)continue;
@@ -111,40 +111,7 @@ export function allocateRecommendationCapacity<T extends {id:string;status:strin
 }
 async function cardMaterials(cards:Recommendation[],db:Db=sql){
   const urls=cards.map(c=>c.existing_url).filter(Boolean),ids=cards.flatMap(c=>[...(c.bound_article_ids??[]),...(c.article_id?[c.article_id]:[])]);
-  if(!urls.length&&!ids.length)return [];
-  const materials=await db<PlanningMaterial[]>`SELECT a.id,a.revision,a.title,a.body_text,a.body_status,a.url,a.source_id,a.published_at,s.first_party,s.kind AS source_kind,
-    COALESCE('fact-'||p.fact_id::text,'fact-'||bound_fact.fact_id::text,'story-'||p.story_id::text) AS event_id
-    FROM articles a JOIN sources s ON s.id=a.source_id LEFT JOIN publications p ON p.article_id=a.id
-    LEFT JOIN LATERAL(SELECT fact_id FROM fact_articles WHERE article_id=a.id AND role<>'mention' ORDER BY fact_id LIMIT 1) bound_fact ON true
-    WHERE a.url=ANY(${urls}) OR a.id=ANY(${ids})`;
-  return markPublishedMaterials(materials,db);
-}
-
-// A draft push is not a publication. Use only recorded public WordPress receipts and frozen sources.
-async function markPublishedMaterials(materials:PlanningMaterial[],db:Db=sql):Promise<PlanningMaterial[]>{
-  if(!materials.length)return materials;
-  const published=await db<{article_id:string;document:Record<string,any>;request:Record<string,any>}[]>`SELECT DISTINCT d.id,d.article_id,d.document,t.request FROM studio_drafts d JOIN studio_tasks t ON t.id=d.task_id
-    JOIN audit_log l ON l.action='studio.publishing.receipt' AND l.after->>'draft_id'=d.id AND l.after->>'status'='published'
-      AND l.after->>'visibility'='public' AND l.after->>'wp_status'='publish'`;
-  const events=new Set<string>(),sources=new Map<string,{revision:number|null;title:string;body:string}[]>();
-  for(const draft of published){
-    const bindings=draft.document.brief?.items?.flatMap((item:{sources:{article_id:string;revision:number}[]})=>item.sources)??[draft.document.source??{article_id:draft.article_id,revision:null}];
-    for(const source of bindings){
-      const original=draft.request.articles?.find((a:any)=>a.binding?.article_id===source.article_id);
-      sources.set(source.article_id,[...(sources.get(source.article_id)??[]),{revision:source.revision,title:original?.title??'',body:original?.body_text??''}]);
-    }
-    for(const event of draft.request.brief?.events??[])if(event.event_id)events.add(event.event_id);
-  }
-  return materials.map(material=>{
-    const currentVersions=versions(material.title),isVersion=editorialVersionSourceIds.includes(material.source_id)||/NovaLCT|ViPlex|LEDVISION|LEDStudio|HDPlayer|firmware|固件|软件版本/i.test(material.title);
-    const sameSource=(sources.get(material.id)??[]).some(old=>{
-      if(old.revision===material.revision)return true;
-      const oldVersions=versions(old.title).length?versions(old.title):versions(old.body);
-      // Same-version body edits stay used. A proven new software version at the same URL is a new event.
-      return !(isVersion&&currentVersions.length&&oldVersions.length&&currentVersions.some(v=>!oldVersions.includes(v)));
-    });
-    return {...material,already_published:sameSource||!!material.event_id&&events.has(material.event_id)};
-  });
+  return editorialMaterials({ ids, urls },db);
 }
 
 export async function recommendationOverview(){
@@ -193,19 +160,12 @@ export async function refreshRecommendations(actor:string){
   if(!days)invalid('先由运营设置回看天数，再整理建议。');
   const [last]=await sql`SELECT value FROM settings WHERE key=${refreshKey}`;
   const scanAt=new Date().toISOString(),scanDays=Math.max(30,Number(days.value)||30),questions=await studioQuestions(),allowed=[...new Set([...editorialSourceIds,...questions.rows.flatMap(q=>q.document.source_ids)])];
-  const materials=allowed.length?await sql<PlanningMaterial[]>`SELECT a.id,a.revision,a.title,a.body_text,a.body_status,a.url,a.source_id,a.published_at,a.discovered_at,a.backfill_reason,initial.title AS imported_title,initial.body_text AS imported_body,
-    s.first_party,s.kind AS source_kind,s.cursor->>'initializedAt' AS source_initialized_at,COALESCE(version_first.created_at,a.updated_at) AS version_observed_at,
-    old.revision AS previous_revision,old.title AS previous_title,old.body_text AS previous_body,analysis.category,
-    COALESCE('fact-'||p.fact_id::text,'fact-'||bound_fact.fact_id::text,'story-'||p.story_id::text) AS event_id
-    FROM articles a JOIN sources s ON s.id=a.source_id LEFT JOIN LATERAL(SELECT revision,title,body_text FROM article_revisions WHERE article_id=a.id AND revision<a.revision ORDER BY revision DESC LIMIT 1) old ON true
-    LEFT JOIN LATERAL(SELECT title,body_text FROM article_revisions WHERE article_id=a.id AND a.backfill_reason='first-import' ORDER BY revision LIMIT 1) initial ON true
-    LEFT JOIN LATERAL(SELECT created_at FROM article_revisions WHERE article_id=a.id AND title=a.title ORDER BY revision LIMIT 1) version_first ON true
-    LEFT JOIN LATERAL(SELECT category FROM analyses WHERE article_id=a.id AND input_revision=a.revision ORDER BY id DESC LIMIT 1) analysis ON true
-    LEFT JOIN publications p ON p.article_id=a.id LEFT JOIN LATERAL(SELECT fact_id FROM fact_articles WHERE article_id=a.id AND role<>'mention' ORDER BY fact_id LIMIT 1) bound_fact ON true
-    WHERE a.source_id=ANY(${allowed}) AND (a.updated_at>COALESCE(${last?.value??null}::timestamptz,${scanAt}::timestamptz-${scanDays}*interval '1 day') OR COALESCE(a.published_at,a.discovered_at)>=${scanAt}::timestamptz-${scanDays}*interval '1 day')`:[];
-  const pages=await cardMaterials(questions.rows.filter(q=>q.document.existing_url).map(q=>({existing_url:q.document.existing_url} as Recommendation)));
+  const materials = await editorialMaterials({
+    sources: allowed, lastScan: last?.value ?? null, scanAt, days: scanDays,
+    urls: questions.rows.map(q => q.document.existing_url).filter(Boolean),
+  });
   const [profiles,search]=await Promise.all([demandProfiles(),sql`SELECT s.record,s.batch_id FROM studio_search_signals s JOIN studio_import_batches b ON b.id=s.batch_id ORDER BY b.created_at DESC,s.id`]);
-  const candidates=planRecommendations({questions:questions.rows,profiles,materials:[...await markPublishedMaterials(materials),...pages.filter(p=>!materials.some(m=>m.id===p.id)).map(p=>({...p,reference_only:true}))],search:search.map(s=>({...s.record,batch_id:s.batch_id} as SearchSignal)),now:scanAt});
+  const candidates=planRecommendations({questions:questions.rows,profiles,materials,search:search.map(s=>({...s.record,batch_id:s.batch_id} as SearchSignal)),now:scanAt});
   return sql.begin(async tx=>{
     const [policy]=await tx`SELECT value FROM settings WHERE key=${policyKey} FOR UPDATE`;
     if(!policy)invalid('先由运营设置待处理名额（5–15件），再生成建议。');

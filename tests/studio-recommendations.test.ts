@@ -6,6 +6,7 @@ import { config } from '@aihot/backend/config';
 import { saveStudioQuestion } from '@aihot/backend/admin/studio-questions';
 import { setRecommendationCapacity,refreshRecommendations,recommendationOverview,decideRecommendation,bindRecommendationEvidence,createManualRecommendation } from '@aihot/backend/admin/studio-recommendations';
 import { createStudioTask,bindStudioTaskMaterials,exportStudioTask,generateStudioTask,receiveStudioTask } from '@aihot/backend/studio/studio';
+import { editorialMaterials } from '@aihot/backend/studio/studio-materials';
 import { importDemandCsv } from '@aihot/backend/studio/studio-demand';
 import { demandCsvFields } from '@aihot/backend/studio/studio-demand-csv';
 import { importSearchSignals } from '@aihot/backend/admin/studio-search-signals';
@@ -24,6 +25,47 @@ async function material(id:string,body='The manufacturer describes LED power con
   await sql`INSERT INTO articles(id,source_id,identity_key,url,title,discovered_at,timeline_at,published_at,body_status,body_text) VALUES(${id},${sourceId},${id},${`https://example.com/${id}`},'LED power supply update',now(),now(),${publishedAt},'ok',${body})`;
   return id;
 }
+
+test('recommendations and brief inspection agree on public coverage, body versions and non-mention facts', async () => {
+  await setRecommendationCapacity({ weekly_limit: 10, lookback_days: 30 }, actor);
+  const version = await material('software-version', 'LEDVISION release version V9.8');
+  const news = await material('ordinary-firmware');
+  const privateDraft = await material('test-only');
+  const linked = await material('same-event');
+  const original = await material('reported-event');
+  const versionSource = 'web-colorlight-ledvision';
+  await sql`INSERT INTO sources(id,name,kind,enabled) VALUES(${versionSource},'Test software','web_list',false)`;
+  await sql`UPDATE articles SET source_id=${versionSource},title='LEDVISION release notes',revision=2 WHERE id=${version}`;
+  await sql`UPDATE articles SET title='LED power firmware V2.0',revision=2 WHERE id=${news}`;
+  const [fact, mention] = await sql`INSERT INTO facts(public_id,title)
+    VALUES(${'event-' + suffix},'Shared coverage'),(${'mention-' + suffix},'Incidental') RETURNING id`;
+  await sql`INSERT INTO fact_articles(fact_id,article_id,role)
+    VALUES(${fact.id},${linked},'report'),(${mention.id},${linked},'mention')`;
+  for (const id of [version, news, privateDraft, original]) {
+    const article = { binding: { article_id:id, revision:1 }, title: id === version ? 'LEDVISION release notes' : 'LED power firmware V1.0',
+      body_text: id === version ? 'LEDVISION release version V9.7' : 'Previous edition' };
+    const request = { articles:[article], ...(id === original && { brief:{ events:[{ article_id:id, event_id:'fact-' + fact.id }] } }) };
+    await sql`INSERT INTO studio_tasks(id,request,state,created_by) VALUES(${id},${sql.json(request)},'received',${actor})`;
+    await sql`INSERT INTO studio_drafts(id,task_id,article_id,document,updated_by)
+      VALUES(${id},${id},${id},${sql.json({source:article.binding})},${actor})`;
+    const after = {draft_id:id,version:1,status:'published',visibility:id === privateDraft ? 'private_test' : 'public',wp_status:'publish'};
+    await sql`INSERT INTO audit_log(actor,action,subject,after)
+      VALUES(${actor},'studio.publishing.receipt',${'studio-publication:' + id},${sql.json(after)})`;
+  }
+  const rows = await editorialMaterials({ ids:[version, news, privateDraft, linked, original] });
+  const used = new Map(rows.map(row => [row.id, row.already_published]));
+  assert.equal(used.get(version), false);
+  assert.equal(used.get(news), true);
+  assert.equal(used.get(privateDraft), false);
+  await refreshRecommendations(actor);
+  const suggested = (await recommendationOverview()).rows.filter(r => !r.expired).map(r => r.article_id).sort();
+  assert.deepEqual(suggested, [version, privateDraft].sort());
+  assert.equal(used.get(linked), true);
+  assert.equal(used.get(original), true);
+  await sql`UPDATE articles SET body_text='LEDVISION release version V9.7, editorial correction' WHERE id=${version}`;
+  assert.equal((await editorialMaterials({ ids:[version] }))[0].already_published, true);
+  assert.equal((await recommendationOverview()).rows.find(r => r.article_id === version)?.expired, true);
+});
 
 test('pitch evidence finds historical body-only matches and ranks distinct hits, first-party status, then date', async () => {
   const body = 'Background sentence. For 户外LED显示, use the P2.5 cabinet and check power. Power is listed twice.';

@@ -1,9 +1,8 @@
 // Explicit, review-only composition. No WordPress credentials, publish mode or outbound CMS action.
 import { z } from 'zod';
 import { CATEGORIES } from '@aihot/industry/taxonomy';
-import { newsVersions } from '../../../../industry/news-eligibility.ts';
-import { editorialVersionSourceIds } from '../../../../site/editorial-sources.ts';
-import { briefGenerationSchema, type BriefSelection, type BriefSelectionInspection, type Packet } from '@aihot/contracts/studio-handoff';
+import { editorialMaterials, type BriefMaterial } from './studio-materials.ts';
+import { briefGenerationSchema, type BriefSelection, type BriefSelectionInspection } from '@aihot/contracts/studio-handoff';
 import { sha256 } from '../lib/ids.ts';
 import { packetSchema, validateResponse, writingHandoffFiles } from './studio-handoff.ts';
 import { sql, type Db } from '../db.ts';
@@ -18,63 +17,10 @@ const invalid = (message: string): never => { throw Object.assign(new Error(mess
 const inputSchema = z.object({ article_ids: z.array(z.string().min(1)).min(5).max(12) }).strict();
 const stateAction = 'studio.brief.state';
 type BriefState = { task_id: string; state: 'queued' | 'generating' | 'in_review' | 'held' | 'failed' | 'unknown'; message: string; receipt_id?: number; draft_id?: string; at: string };
-export type BriefMaterial = {
-  id: string; title: string; url: string; revision: number; source_id: string; source_name: string;
-  body_text: string | null; body_status: string; published_at: Date | string | null; publication_time: string | null;
-  source_utc_offset: string; category: string | null; event_id: string | null; backfill_reason: string | null;
-  discovered_at: Date | string; source_baseline_at: string | null; baseline_title: string | null;
-  baseline_body: string | null; version_observed_at: Date | string | null; reference_only: boolean; already_published: boolean;
-};
 const iso = (value: Date | string | null | undefined) => value ? new Date(value).toISOString() : null;
-type PublishedSource = { binding: Packet['articles'][number]['binding']; title: string; body_text: string | null };
-/** A new observed software version can reuse a URL; body-only edits to a reported version cannot. */
-export function briefSourceWasPublished(material: Pick<BriefMaterial, 'id' | 'title' | 'body_text' | 'source_id'>, sources: PublishedSource[]) {
-  return sources.some(previous => {
-    if (previous.binding.article_id !== material.id) return false;
-    if (!editorialVersionSourceIds.includes(material.source_id)) return true;
-    const current = newsVersions(material.title).length ? newsVersions(material.title) : newsVersions(material.body_text ?? '');
-    const before = newsVersions(previous.title).length ? newsVersions(previous.title) : newsVersions(previous.body_text ?? '');
-    return !current.length || !before.length || !current.some(version => !before.includes(version));
-  });
-}
-
-/** Public projection grouping is reused as identity, never mistaken for a WordPress publication. */
-export async function loadBriefMaterials(ids: string[], db: Db = sql): Promise<BriefMaterial[]> {
-  const rows = await db<Omit<BriefMaterial, 'already_published'>[]>`SELECT a.id,a.title,a.url,a.revision,a.source_id,s.name AS source_name,
-    a.body_text,a.body_status,a.published_at,a.publication_time,a.discovered_at,a.backfill_reason,
-    coalesce(s.config->'detail'->>'publishedAtUtcOffset',s.config->>'publishedAtUtcOffset','+08:00') AS source_utc_offset,
-    p.category, CASE WHEN coalesce(p.fact_id,fa.fact_id) IS NOT NULL THEN 'fact-' || coalesce(p.fact_id,fa.fact_id)::text
-      WHEN coalesce(p.story_id,fa.story_id) IS NOT NULL THEN 'story-' || coalesce(p.story_id,fa.story_id)::text ELSE NULL END AS event_id,
-    s.cursor->>'initializedAt' AS source_baseline_at,
-    baseline.title AS baseline_title,baseline.body_text AS baseline_body,
-    coalesce(version_first.created_at,a.updated_at) AS version_observed_at,
-    (a.source_id='studio-reference-pages') AS reference_only
-    FROM articles a JOIN sources s ON s.id=a.source_id LEFT JOIN publications p ON p.article_id=a.id
-    LEFT JOIN LATERAL(SELECT f.id AS fact_id,f.story_id FROM fact_articles x JOIN facts f ON f.id=x.fact_id WHERE x.article_id=a.id ORDER BY f.id DESC LIMIT 1) fa ON true
-    LEFT JOIN LATERAL(SELECT title,body_text FROM article_revisions WHERE article_id=a.id AND revision<a.revision ORDER BY revision LIMIT 1) baseline ON true
-    LEFT JOIN LATERAL(SELECT created_at FROM article_revisions WHERE article_id=a.id AND title=a.title ORDER BY revision LIMIT 1) version_first ON true
-    WHERE a.id=ANY(${ids})`;
-  const published = await db<{ article_id: string; sources: PublishedSource[]; events: BriefSelection['events'] | null; brief: { items: { sources: { article_id: string }[] }[] } | null }[]>`SELECT DISTINCT d.id,d.article_id,t.request->'articles' AS sources,t.request->'brief'->'events' AS events,d.document->'brief' AS brief
-    FROM studio_drafts d JOIN studio_tasks t ON t.id=d.task_id JOIN audit_log l
-    ON l.action='studio.publishing.receipt' AND l.after->>'draft_id'=d.id AND l.after->>'status'='published'
-      AND l.after->>'visibility'='public' AND l.after->>'wp_status'='publish'`;
-  const sources = published.flatMap(d => {
-    const used = new Set(d.brief ? d.brief.items.flatMap(item => item.sources.map(source => source.article_id)) : [d.article_id]);
-    return d.sources.filter(source => used.has(source.binding.article_id));
-  });
-  // Event identities come from the publication's frozen task, never today's mutable grouping.
-  const publishedEvents = new Set(published.flatMap(d => (d.events ?? []).flatMap(e => e.event_id ? [e.event_id] : [])));
-  return ids.flatMap(id => {
-    const row = rows.find(a => a.id === id); if (!row) return [];
-    const versions = editorialVersionSourceIds.includes(row.source_id) ? newsVersions(row.title) : [];
-    const eventId = row.event_id && versions.length ? `${row.event_id}:version:${versions.join(',')}` : row.event_id;
-    return [{ ...row, event_id: eventId, already_published: briefSourceWasPublished(row, sources) || !!eventId && publishedEvents.has(eventId) }];
-  });
-}
-
 /** Inspect incomplete selections without creating work or consulting the writing model. */
 export async function inspectBriefSelection(ids: string[], db: Db = sql, now = new Date().toISOString()): Promise<BriefSelectionInspection> {
-  const { events: _events, first_error: _error, ...inspection } = assessBriefMaterials(await loadBriefMaterials(ids, db), ids, now);
+  const { events: _events, first_error: _error, ...inspection } = assessBriefMaterials(await editorialMaterials({ ids }, db), ids, now);
   return inspection;
 }
 
@@ -112,7 +58,7 @@ export async function composeStudioBrief(raw: unknown, actor: string) {
   const input = inputSchema.parse(raw), ids = [...input.article_ids].sort();
   const readiness = await studioGenerationStatus();
   if (!readiness.ready) return invalid(readiness.reason);
-  const materials = await loadBriefMaterials(ids), events = selectBriefEvents(materials, ids);
+  const materials = await editorialMaterials({ ids }), events = selectBriefEvents(materials, ids);
   const key = sha256(JSON.stringify(materials.map(a => [a.id, a.revision, a.body_text, a.event_id, a.published_at])));
   const pages = await sql<{ url: string; title: string }[]>`SELECT document->>'existing_url' AS url,coalesce(nullif(document->>'question_en',''),document->>'question') AS title
     FROM studio_questions WHERE document->>'active'='true' AND document->>'existing_url'<>'' ORDER BY updated_at DESC LIMIT 30`;
@@ -153,7 +99,7 @@ export async function runStudioBriefJob(job: JobData['studio.brief']) {
   try {
     const task = await studioTask(id), packet = packetSchema.parse(task?.request);
     if (!packet.brief) return invalid('任务未绑定短讯要求。');
-    const ids = packet.articles.map(a => a.binding.article_id), materials = await loadBriefMaterials(ids);
+    const ids = packet.articles.map(a => a.binding.article_id), materials = await editorialMaterials({ ids });
     selectBriefEvents(materials, ids);
     for (const material of materials) {
       const original = packet.articles.find(a => a.binding.article_id === material.id)!;

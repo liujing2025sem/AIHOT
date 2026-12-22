@@ -3,7 +3,7 @@ import { CATEGORIES } from '@aihot/industry/taxonomy';
 import { evaluateNewsEligibility, type NewsEligibility } from '../../../../industry/news-eligibility.ts';
 import { editorialVersionSourceIds } from '../../../../site/editorial-sources.ts';
 import { sha256 } from '../lib/ids.ts';
-import type { BriefMaterial } from './studio-brief.ts';
+import type { BriefMaterial } from './studio-materials.ts';
 import type { BriefDuplicateBasis, BriefSelection, BriefSelectionInspection } from '@aihot/contracts/studio-handoff';
 
 type InspectedMaterial = BriefSelectionInspection['materials'][number];

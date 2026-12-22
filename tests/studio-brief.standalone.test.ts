@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { packetSchema, sha256, validateResponse, responseFormat, instructions, type Packet, type Response } from '../scripts/editorial-pilot-lib.ts';
 import { briefGenerationSchema, buildBriefResponse, briefDraftSegments, evaluateBriefDraft } from '../packages/backend/src/studio/studio-brief-content.ts';
-import { briefSourceWasPublished, composeStudioBrief, selectBriefEvents, type BriefMaterial } from '../packages/backend/src/studio/studio-brief.ts';
+import type { BriefMaterial } from '../packages/backend/src/studio/studio-materials.ts';
+import { composeStudioBrief, selectBriefEvents } from '../packages/backend/src/studio/studio-brief.ts';
 import { assessBriefMaterials } from '../packages/backend/src/studio/studio-brief-inspection.ts';
 import { evaluateDraft, type GateReport } from '../packages/backend/src/studio/editorial-gate.ts';
 import { config } from '../packages/backend/src/config.ts';
@@ -148,8 +149,6 @@ test('14/30 windows, already-published items and undated references are real pre
 test('a proven new software version retains unknown publication date and can follow an older same-URL version', () => {
   const { packet, response, materials } = fixture();
   const current = { ...materials[0], title: 'LEDVISION 9.8 software update', source_id: 'web-colorlight-ledvision', published_at: null, publication_time: null, source_baseline_at: '2026-10-01', discovered_at: '2026-11-03' };
-  assert.equal(briefSourceWasPublished(current, [{ ...packet.articles[0], title: 'LEDVISION 9.7 software update' }]), false);
-  assert.equal(briefSourceWasPublished(current, [{ ...packet.articles[0], title: 'LEDVISION 9.8 software update' }]), true);
   materials[0] = current;
   const selected = selectBriefEvents(materials, materials.map(a => a.id), at);
   assert.equal(selected[0].date_basis, 'observed_version');
