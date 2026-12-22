@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { sha256 } from '../lib/ids.ts';
 import { load } from 'cheerio';
 import type { AnyNode } from 'domhandler';
 import type { Packet, EditorialDraft, EditorialIssue, EditorialIssues } from '@aihot/contracts/studio-handoff';
@@ -9,7 +9,7 @@ export type ReviewEdit = {
   field: 'body_en'; start: number; end: number; before: string; after: string;
   label: string; explanation: string;
 };
-const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+const hash = (value: unknown) => sha256(JSON.stringify(value));
 export const englishReviewHash = (draft: Pick<EditorialDraft, 'title_en' | 'body_en' | 'meta_description_en'>) =>
   hash([draft.title_en, draft.body_en, draft.meta_description_en]);
 

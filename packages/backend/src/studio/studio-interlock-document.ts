@@ -1,11 +1,10 @@
-import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { z } from 'zod';
 import { CHIPSHOW_SITES, studioInterlockReview, type AdoptedMedia, type InterlockDraftRequest, type StudioInterlockReview } from '@aihot/contracts/studio-interlock';
 import type { Tx } from '../db.ts';
 import { artifactHash, type ReleaseCandidate } from '../geo-gate/index.ts';
 import type { BoundMediaAsset } from '../geo-gate/media.ts';
-import { stableJson } from '../lib/ids.ts';
+import { sha256, stableJson } from '../lib/ids.ts';
 import { studioFigureLineage } from './studio-figure-lineage.ts';
 import { studioDeliveryCapabilities } from './studio-delivery.ts';
 import { checkRights, currentRights, matchesFigure } from './studio-figure-auth.ts';
@@ -120,7 +119,7 @@ export async function readAdoptedFigures(tx: Tx, studio: StudioInterlockDocument
       throw error;
     });
     if (jpg === 'FIGURE_JPG_MISSING') { failures.add(jpg); continue; }
-    if (createHash('sha256').update(jpg).digest('hex') !== pick.derivativeSha256) { failures.add('FIGURE_JPG_HASH'); continue; }
+    if (sha256(jpg) !== pick.derivativeSha256) { failures.add('FIGURE_JPG_HASH'); continue; }
     figures.push({media:{...sidecar, ocrCjkHits:0, adoptedVersion:pick.adoptedVersion}, jpg, alt:spec.alt_en, caption:spec.caption_en});
   }
   return {figures, failures:[...failures]};

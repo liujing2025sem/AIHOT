@@ -1,6 +1,7 @@
 // Image fetch, resize and cache, shared by the signed image proxy and the vision analysis: a (mode, url)
 // is fetched once through the egress route and both get the same file.
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
+import { sha256 } from "../lib/ids.ts";
 import { brotliCompressSync, constants as zlibConstants } from "node:zlib";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -132,19 +133,22 @@ export function decodeIco(buf: Buffer): Buffer | { raw: Buffer; width: number; h
 /** The upstream budget is spent (upstream.ts): uncached images wait for the window to reset. */
 export class ImageBudgetExceeded extends Error {}
 
+export function renditionKey(url: string, mode: string) {
+  return sha256(`${mode}|${url}`);
+}
+
 /** The cached rendition of an image for a mode, fetched and resized on first use. */
 export function produceImage(url: string, mode: string): Promise<PreparedImage> {
-  const key = `${mode}|${url}`;
+  const key = renditionKey(url, mode);
   let job = inflight.get(key);
   if (!job) {
-    job = produce(url, mode).finally(() => inflight.delete(key));
+    job = produce(url, mode, key).finally(() => inflight.delete(key));
     inflight.set(key, job);
   }
   return job;
 }
 
-function cacheFile(url: string, mode: string): string {
-  const key = createHash("sha256").update(`${mode}|${url}`).digest("hex");
+function cacheFile(key: string): string {
   return path.join(CACHE_DIR, key.slice(0, 2), key);
 }
 
@@ -178,8 +182,8 @@ async function cachedImage(file: string, body: Buffer, type: string, mode: strin
   return { body, type, ...(pixels > 0 && pixels <= ANIMATION_MAX_PIXELS ? { pendingAnimation: true } : {}) };
 }
 
-async function produce(url: string, mode: string): Promise<PreparedImage> {
-  const file = cacheFile(url, mode);
+async function produce(url: string, mode: string, key: string): Promise<PreparedImage> {
+  const file = cacheFile(key);
   try {
     const [body, meta] = await Promise.all([readFile(file), readFile(`${file}.type`, "utf8")]);
     return cachedImage(file, body, meta, mode);
@@ -204,7 +208,7 @@ const ANIMATION_MAX_PIXELS = 200_000_000;
  * request. Returns the bytes saved (0 when nothing changed).
  */
 export async function convertAnimated(url: string, mode: string): Promise<number> {
-  const file = cacheFile(url, mode);
+  const file = cacheFile(renditionKey(url, mode));
   const [body, type] = await Promise.all([readFile(file).catch(() => null), readFile(`${file}.type`, "utf8").catch(() => null)]);
   if (!body || type !== "image/gif") return 0;
   if (await readFile(`${file}.prepared`).then(() => true, () => false)) return 0;

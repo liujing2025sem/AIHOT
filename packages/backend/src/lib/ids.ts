@@ -18,11 +18,16 @@ export function newShortId(bytes = 9): string {
 
 export const SHA256_HEX = /^[0-9a-f]{64}$/;
 
-export function sha256(value: string | Uint8Array): string {
-  return createHash("sha256").update(value).digest("hex");
+type HashInput = string | Uint8Array | readonly (string | Uint8Array)[];
+
+// Process ordered parts without copying large binary payloads into a second buffer.
+export function sha256(value: HashInput): string {
+  const hash = createHash("sha256");
+  for (const part of Array.isArray(value) ? value : [value]) hash.update(part);
+  return hash.digest("hex");
 }
 
-export function shortHash(value: string, length = 16): string {
+export function shortHash(value: HashInput, length = 16): string {
   return sha256(value).slice(0, length);
 }
 

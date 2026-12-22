@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { CATEGORIES } from '@aihot/industry/taxonomy';
 import { responseSchema, safeId, type Packet, type EditorialDraft } from '@aihot/contracts/studio-handoff';
@@ -378,7 +378,7 @@ export async function enqueueStudioMaterialPublication(raw: unknown, actor: stri
   targetSettings();
   const articleIds = [...new Set(input.article_ids)].sort();
   const id = 'materials-' + randomUUID();
-  const key = createHash('sha256').update(JSON.stringify([articleIds, input.kind, input.section])).digest('hex');
+  const key = sha256(JSON.stringify([articleIds, input.kind, input.section]));
   return sql.begin(async tx => {
     const rows = await tx<{ id: string }[]>`SELECT id FROM articles WHERE id=ANY(${articleIds}) AND body_status='ok' AND length(trim(body_text))>0`;
     if (rows.length !== articleIds.length) return invalid('有素材缺少完整正文，请补采后再提交。');

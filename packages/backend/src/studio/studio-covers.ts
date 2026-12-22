@@ -1,5 +1,6 @@
 import { publicCopyIssue } from '@aihot/site/editorial';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
+import { sha256, SHA256_HEX } from '../lib/ids.ts';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import sharp, { type OutputInfo } from 'sharp';
@@ -14,7 +15,6 @@ type CoverState = { revision: number; selectedHash: string | null; candidates: C
   confirmation: { version: number; fingerprint: string; at: string } | null };
 const invalid = (message: string): never => { throw Object.assign(new Error(message), { statusCode: 400 }); };
 const keyOf = (id: string) => `studio.cover:${id}`;
-const hash = (value: Buffer | string) => createHash('sha256').update(value).digest('hex');
 const versionSchema = z.object({ version: z.number().int().positive(), revision: z.number().int().nonnegative() });
 const uploadSchema = versionSchema.extend({ fileName: z.string().trim().min(1).max(180), dataUrl: z.string().max(5_700_000),
   alt_en: z.string().trim().min(1, '请填写英文 ALT，描述图片中实际能看到的内容。').max(500), caption_en: z.string().trim().max(1000).default('') });
@@ -30,7 +30,7 @@ export function selectedStudioCover(state: CoverState) {
 }
 const fingerprint = (state: CoverState) => {
   const cover = selectedStudioCover(state);
-  return hash(JSON.stringify(cover ? [cover.hash, cover.alt_en, cover.caption_en] : null));
+  return sha256(JSON.stringify(cover ? [cover.hash, cover.alt_en, cover.caption_en] : null));
 };
 export const studioDeliveryConfirmed = (state: CoverState, version: number) =>
   state.confirmation?.version === version && state.confirmation.fingerprint === fingerprint(state);
@@ -66,12 +66,12 @@ async function save(id: string, before: CoverState, next: CoverState, actor: str
     { revision: next.revision, selectedHash: next.selectedHash, candidates: next.candidates.map(c => c.hash), confirmation: next.confirmation }, { db: tx });
 }
 function assetPath(digest: string) {
-  if (!/^[a-f0-9]{64}$/.test(digest)) return invalid('封面编号无效。');
+  if (!SHA256_HEX.test(digest)) return invalid('封面编号无效。');
   return path.join(config.dataDir, 'studio-covers', digest + '.png');
 }
 export async function readStudioCover(digest: string) {
   const data = await readFile(assetPath(digest)).catch(() => null);
-  if (!data || hash(data) !== digest) throw new Conflict('封面文件缺失或内容已变化，请重新上传并确认成品。');
+  if (!data || sha256(data) !== digest) throw new Conflict('封面文件缺失或内容已变化，请重新上传并确认成品。');
   return data;
 }
 export async function studioCoverAsset(id: string, digest: string) {
@@ -94,14 +94,14 @@ export async function uploadStudioCover(id: string, input: unknown, actor: strin
     normalized = await sharp(raw, { limitInputPixels: 20_000_000 }).rotate()
       .resize({ width: 2400, height: 2400, fit: 'inside', withoutEnlargement: true }).png().toBuffer({ resolveWithObject: true });
   } catch { return invalid('图片无法读取或尺寸过大，请换一张不超过 2000 万像素的静态图片。'); }
-  const digest = hash(normalized.data);
+  const digest = sha256(normalized.data);
   return sql.begin(async tx => {
     const loaded = await current(id, b, tx);
     if (!loaded) return null;
     const { draft, state } = loaded;
     if (publicCopyIssue(b.alt_en + '\n' + b.caption_en, 'en', draft.site))
       return invalid('公开封面请使用英文，ALT 与图注须符合目标站点的品牌要求。');
-    const candidateId=hash(JSON.stringify([digest,b.alt_en,b.caption_en]));
+    const candidateId=sha256(JSON.stringify([digest,b.alt_en,b.caption_en]));
     const cover: Cover = { hash: candidateId, contentHash: digest, fileName: path.basename(b.fileName.replaceAll('\\', '/')),
       alt_en: b.alt_en, caption_en: b.caption_en, width: normalized.info.width, height: normalized.info.height };
     const previous = state.candidates.find(c => c.hash === candidateId);

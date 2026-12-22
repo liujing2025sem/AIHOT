@@ -3,7 +3,8 @@
 // control uses an unreadable source identifier (HMAC of client IP + UA family), persistent rate
 // limits, temporary bans and exact-submission retry deduplication. Confirmed email abuse can be
 // paused by a moderator; unverified contact details never link automatic bans across sources.
-import { createHash, createHmac, randomUUID } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
+import { sha256 } from "../lib/ids.ts";
 import { mkdir, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import sharp from "sharp";
@@ -114,8 +115,8 @@ export async function submitFeedback(input: FeedbackInput): Promise<{ id: number
     if (!decodes) throw new FeedbackRejected(400, "invalid_request", "截图无法识别，请换一张图片。");
   }
   // Preserve code and whitespace inside reports. Changed contact, page or screenshot is a new report.
-  const fingerprint = createHash("sha256").update(JSON.stringify([content, email, pageUrl,
-    input.screenshot ? createHash("sha256").update(input.screenshot.data).digest("hex") : null])).digest("hex");
+  const fingerprint = sha256(JSON.stringify([content, email, pageUrl,
+    input.screenshot ? sha256(input.screenshot.data) : null]));
   let file: string | null = null;
   try {
     const result = await sql.begin(async (tx): Promise<{ id: number; fresh: boolean } | FeedbackRejected> => {

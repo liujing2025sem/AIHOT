@@ -2,7 +2,8 @@
 // as paths, so rasterising with sharp needs no system fonts. Output is cached on disk by content.
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
+import { shortHash } from "../lib/ids.ts";
 import satori from "satori";
 import sharp from "sharp";
 import { config, REPO_ROOT } from "../config.ts";
@@ -167,7 +168,7 @@ async function render(file: string, size: { width: number; height: number }, tre
 }
 
 export function ogEtag(card: OgCard): string {
-  return createHash("sha256").update(OG_TEMPLATE_VERSION).update(JSON.stringify(card)).digest("hex").slice(0, 24);
+  return shortHash([OG_TEMPLATE_VERSION, JSON.stringify(card)], 24);
 }
 
 /** PNG bytes for a card, from the disk cache when this exact card was rendered before. */

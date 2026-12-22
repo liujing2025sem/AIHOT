@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { sha256 } from '../lib/ids.ts';
 import type postgres from 'postgres';
 
 const CANONICAL_CHIPSHOW_RE = /^https:\/\/(?:www\.)?chipshow(?:ledusa)?\.(?:com|eu)\/.+/;
@@ -29,7 +29,7 @@ export async function createDerivedAtom(db: postgres.Sql, input: DerivedAtomInpu
   if (input.regionScope === 'EU' && /www\.chipshow\.eu/i.test(input.canonicalUrl)) {
     throw Error('EU canonical URL must use non-www chipshow.eu');
   }
-  const snippetSha256 = createHash('sha256').update(input.snippetText, 'utf8').digest('hex');
+  const snippetSha256 = sha256(input.snippetText);
 
   return db.begin(async tx => {
     const [parent] = await tx`

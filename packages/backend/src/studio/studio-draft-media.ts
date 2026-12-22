@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { sha256 } from '../lib/ids.ts';
 import sharp from 'sharp';
 import type { Packet, EditorialDraft } from '@aihot/contracts/studio-handoff';
 import type { FigureSpec } from '@aihot/contracts/studio-pitch';
@@ -27,7 +27,7 @@ export async function prepareStudioFigures(input: DraftMediaInput, render: Rende
     try {
       const png = await sharp(Buffer.from(briefSvg)).png().toBuffer();
       figures.push({ svg: briefSvg, png, alt_en: '', caption_en: '', score: null,
-        hash: createHash('sha256').update(png).digest('hex'), role: 'decorative' });
+        hash: sha256(png), role: 'decorative' });
     } catch { issues.push({ code: 'figure_missing', message: '本期装饰封面未能生成，可继续审稿。' }); }
     return { figures, issues };
   }

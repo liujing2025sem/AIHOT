@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { sha256 } from '../lib/ids.ts';
 import type {
   Packet, Finding, GateReport, EditorialDraft, EditorialConfirmation, EditorialIssue, EditorialIssues,
 } from '@aihot/contracts/studio-handoff';
@@ -42,7 +42,7 @@ function stable(value: unknown): string {
   }
   return JSON.stringify(value) ?? 'null';
 }
-const hash = (value: unknown) => createHash('sha256').update(stable(value)).digest('hex');
+const hash = (value: unknown) => sha256(stable(value));
 // Do not lowercase numbers/units or names: mW and MW are different objects.
 const normalizedQuote = (quote: string) => quote.normalize('NFKC').replace(/\s+/gu, ' ').trim();
 

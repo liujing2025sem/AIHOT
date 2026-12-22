@@ -1,5 +1,5 @@
 // A brief is one reviewable document. Its evidence remains scoped to each independent event.
-import { createHash } from 'node:crypto';
+import { shortHash } from '../lib/ids.ts';
 import { load } from 'cheerio';
 import { CATEGORIES } from '@aihot/industry/taxonomy';
 import { briefMetadataSchema, type BriefSelection, type BriefMetadata, type GeneratedBrief, type Packet, type Response, type SourceBinding, type EditorialDraft as Draft, type Finding, type GateReport } from '@aihot/contracts/studio-handoff';
@@ -8,7 +8,6 @@ import { gateReport } from './editorial-issues.ts';
 export { briefSelectionSchema, briefMetadataSchema, briefGenerationSchema, type BriefSelection, type BriefMetadata } from '@aihot/contracts/studio-handoff';
 
 const esc = (value: string) => value.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
-const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 const fail = (message: string): never => { throw Object.assign(new Error(message), { statusCode: 400 }); };
 const sameBinding = (a: SourceBinding, b: SourceBinding) => a.article_id === b.article_id && a.revision === b.revision && a.content_sha256 === b.content_sha256 && a.url === b.url && a.published_at === b.published_at;
 const dom = (html: string) => load(html, { xml: { xmlMode: false, withStartIndices: true, withEndIndices: true } }, false);
@@ -52,7 +51,7 @@ export function buildBriefResponse(packet: Packet, generated: GeneratedBrief, pr
       if (!ids.includes(fact.article_id) || !source || !(source.body_text?.includes(fact.quote) || source.title.includes(fact.quote))) return fail('短讯证据必须逐条定位到本事件的对应原文，不能借用别的事件。');
     }
     if (item.go_deeper && !packet.brief.pages.some(p => p.url === item.go_deeper!.url)) return fail('Go deeper 只能选择已登记的已有页面。');
-    const eventId = `event-${hash(item.event_key + ':' + ids.slice().sort().join(',')).slice(0, 24)}`;
+    const eventId = `event-${shortHash(item.event_key + ':' + ids.slice().sort().join(','), 24)}`;
     items.push({ event_id: eventId, sources: ids.map(articleId => articles.get(articleId)!.binding), section: item.section, evidence: item.evidence });
     const sourceHtml = ids.map((articleId, i) => {
       const source = articles.get(articleId)!, selected = expected.get(articleId)!;

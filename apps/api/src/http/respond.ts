@@ -1,5 +1,5 @@
 // Shared HTTP helpers: Problem JSON, public API headers, ETag / 304, strict query parsing.
-import { createHash } from "node:crypto";
+import { shortHash } from "@aihot/backend/lib/ids";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { POLICY } from "@aihot/site";
 import { NO_STORE, PUBLIC_API_CORS } from "@aihot/contracts/http-policy";
@@ -72,7 +72,7 @@ export function applyPublicHeaders(reply: FastifyReply, opts: PublicHeadersOptio
 }
 
 export function weakEtag(prefix: string, body: string): string {
-  return `W/"${prefix}-${createHash("sha256").update(body).digest("hex").slice(0, 16)}"`;
+  return `W/"${prefix}-${shortHash(body)}"`;
 }
 
 export function etagMatches(header: string | undefined, etag: string): boolean {

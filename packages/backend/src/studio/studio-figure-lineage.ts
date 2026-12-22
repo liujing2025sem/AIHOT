@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { sha256, SHA256_HEX } from '../lib/ids.ts';
 import { readFile } from 'node:fs/promises';
 import { z } from 'zod';
 import type { BoundMediaAsset } from '../geo-gate/media.ts';
@@ -10,7 +10,7 @@ import { sql, type Tx } from '../db.ts';
 import { derivativePreviewPath } from '../kb-ingest/media-preview.ts';
 import type { RevisionRequest } from './studio-revision-edits.ts';
 
-const digest = z.string().regex(/^[0-9a-f]{64}$/);
+const digest = z.string().regex(SHA256_HEX);
 const identity = z.object({
   figureIndex: z.number().int().min(0).max(2), artifactId: z.string().min(1), assetId: z.string().min(1),
   sourceSha256: digest, derivativeSha256: digest,
@@ -44,7 +44,7 @@ export async function selectStudioFigure(id: string, input: unknown, actor: stri
       if (error.code === 'ENOENT') throw new Conflict('本机尚未收到此版本的 JPG 预览。');
       throw error;
     });
-    if (createHash('sha256').update(bytes).digest('hex') !== selection.derivativeSha256)
+    if (sha256(bytes) !== selection.derivativeSha256)
       throw new Conflict('本地预览与登记的派生哈希不一致。');
     const adoptedVersion = version + 1;
     await tx`UPDATE studio_drafts SET version=${adoptedVersion}, status='draft', updated_by=${actor},

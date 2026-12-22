@@ -2,7 +2,7 @@
 // manifest, the OpenAPI document), icons, the IndexNow key and the about page's contact codes.
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
-import { createHash } from "node:crypto";
+import { shortHash } from "@aihot/backend/lib/ids";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { EDITION_TIMES, SITE } from "@aihot/site";
 import { CONTACT_ALIASES, PUBLIC_INTERFACE_VERSION } from "@aihot/contracts/http-policy";
@@ -70,7 +70,7 @@ interface Entry {
   etag: string;
 }
 
-const etagOf = (body: Buffer) => `W/"${createHash("sha256").update(body).digest("hex").slice(0, 16)}"`;
+const etagOf = (body: Buffer) => `W/"${shortHash(body)}"`;
 
 const fileCache = new Map<string, Entry & { mtime: number }>();
 

@@ -45,6 +45,7 @@ function inspectSource({ file, text }: { file: string; text: string }) {
   const imports = new Set<string>();
   const drive = /^[a-z]:[\\/]/i;
   let localRoot = false;
+  let inlineDigest = false;
   traverseFast(tree, node => {
     switch (node.type) {
       case "StringLiteral":
@@ -70,11 +71,16 @@ function inspectSource({ file, text }: { file: string; text: string }) {
         imports.add(node.expression.value);
         break;
       case "CallExpression":
+        if (node.callee.type === "MemberExpression" && node.callee.object.type === "CallExpression") {
+          const { callee, arguments: args } = node.callee.object;
+          if (callee.type === "Identifier" && callee.name === "createHash" &&
+            args[0]?.type === "StringLiteral" && args[0].value === "sha256") inlineDigest = true;
+        }
         if (node.callee.type === "Identifier" && node.callee.name === "require" && node.arguments[0]?.type === "StringLiteral")
           imports.add(node.arguments[0].value);
     }
   });
-  return { imports: [...imports], localRoot };
+  return { imports: [...imports], localRoot, inlineDigest };
 }
 
 function dependencyCycles(files: Map<string, string[]>) {
@@ -126,6 +132,9 @@ test("application and domain modules have no dependency cycles or workstation-sp
   const inspected = files.map(source => ({ file: source.file, ...inspectSource(source) }));
   const drives = inspected.filter(s => s.localRoot && s.file !== BACKEND + "/config.ts");
   assert.deepEqual(drives.map(s => s.file), [], "resolve local drive roots in backend configuration");
+  const digests = inspected.filter(s => s.inlineDigest && s.file !== BACKEND + "/lib/ids.ts" &&
+    (s.file.startsWith(BACKEND + "/") || s.file.startsWith("apps/api/") || s.file.startsWith("apps/worker/")));
+  assert.deepEqual(digests.map(s => s.file), [], "use lib/ids for in-memory SHA-256, keep streams incremental");
   const graph = new Map(inspected.map(s => [s.file, s.imports]));
   assert.deepEqual(dependencyCycles(graph), [], "move the shared rule to its owner instead of importing the caller");
 });

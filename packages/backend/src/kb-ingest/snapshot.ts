@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { sha256 } from '../lib/ids.ts';
 import { readFile, realpath } from 'node:fs/promises';
 import { z } from 'zod';
 import { externalSchema, manifestSchema, packageFile } from '../studio/commercial-kb.ts';
@@ -50,7 +50,7 @@ export async function readSnapshot(directory: string) {
     for (const line of await lines(name)) {
       const fact = factSchema.parse(JSON.parse(line));
       unique(fact.record_id);
-      const content_hash = createHash('sha256').update(JSON.stringify(fact)).digest('hex');
+      const content_hash = sha256(JSON.stringify(fact));
       rows.push({...fact, content_hash, region_scope:regionHint(fact)});
     }
   }

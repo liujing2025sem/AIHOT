@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { shortHash } from '../lib/ids.ts';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
@@ -190,7 +190,7 @@ export async function wpFigures(request: Request, input: {
   const receipts: PublishedFigure[] = [];
   let featured: number | undefined;
   async function attach(svg: string, png: Buffer, alt: string, caption: string, index: number) {
-    const hash = createHash('sha256').update(svg).digest('hex').slice(0, 12);
+    const hash = shortHash(svg, 12);
     const name = input.slug + '-figure-' + (index + 1) + '-' + hash;
     const dir = path.join(config.dataDir, 'studio-figures');
     await mkdir(dir, { recursive: true });

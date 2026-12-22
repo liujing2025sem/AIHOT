@@ -1,5 +1,5 @@
 import { independentWritingSite } from '@aihot/site/editorial-ownership';
-import { createHash } from 'node:crypto';
+import { sha256, shortHash } from '../lib/ids.ts';
 import { z } from 'zod';
 import { CATEGORIES } from '@aihot/industry/taxonomy';
 import { audit, Conflict } from '../audit.ts';
@@ -70,7 +70,7 @@ export function requireWordPressSite(base: URL, site?: string) {
     throw new Conflict('稿件写作站与 WordPress 目标站不一致，请核对站点后再推送。');
 }
 
-export const studioWordPressSlug = (id: string) => 'aihot-studio-' + createHash('sha256').update(id).digest('hex').slice(0, 24);
+export const studioWordPressSlug = (id: string) => 'aihot-studio-' + shortHash(id, 24);
 const subjectOf = (id: string) => `studio-draft:${id}`;
 
 export async function studioWordPressReceipt(id: string, db: Tx | typeof sql = sql) {
@@ -115,7 +115,7 @@ const postSchema = z.object({ id: idSchema, slug: z.string(), status: z.string()
   title: z.object({ raw: z.string() }), content: z.object({ raw: z.string() }),
   categories: z.array(idSchema), tags: z.array(idSchema), featured_media: z.number().int().nonnegative() });
 const postIdentity = postSchema.pick({ id: true, slug: true });
-const contentHash = (value: string) => createHash('sha256').update(value.replace(/\r\n?/g, '\n').trim()).digest('hex');
+const contentHash = (value: string) => sha256(value.replace(/\r\n?/g, '\n').trim());
 function matchesExpected(post: z.infer<typeof postSchema>, expected: NonNullable<Receipt['expected']>) {
   return post.title.raw === expected.title && contentHash(post.content.raw) === expected.content_sha256 &&
     post.categories.length === expected.categories.length && expected.categories.every(id => post.categories.includes(id)) &&

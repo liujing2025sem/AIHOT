@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { sha256 } from '../lib/ids.ts';
 import { load } from 'cheerio';
 import {
   belongsToSite,
@@ -54,7 +54,7 @@ export function extractPageFacts(html: string): PageFacts {
     $(e).after(' ');
   });
   return {
-    contentHash: createHash('sha256').update(html).digest('hex'),
+    contentHash: sha256(html),
     bytes: Buffer.byteLength(html),
     title: clean($('title').first().text()),
     headings: body
