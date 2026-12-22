@@ -16,7 +16,8 @@ import { GeoConversionKitCard } from '../../features/admin/geo-conversion-kit-ca
 import { GeoOutcomesPanel } from '../../features/admin/geo-outcomes-panel';
 import { InterlockPreflightPanel } from '../../features/admin/interlock-preflight-panel';
 import type { Route } from './+types/studio-seo-geo';
-import { GeoPanePage, GeoNavigation, paneNames } from '../../features/admin/geo-v4-views';
+import { paneNames, selectedGeoSite } from '../../lib/geo';
+import { GeoPanePage, GeoNavigation } from '../../features/admin/geo-v4-views';
 import { loadGeoOverview } from '../../lib/geo-v4.server';
 import { adminGet } from '../../lib/admin.server';
 import { useAdminAction } from '../../features/admin/action';
@@ -34,7 +35,7 @@ export async function loader({ request }: Route.LoaderArgs) {
   const view = tab === 'preflight' || tab === 'ops' || tab === 'outcomes' ? tab : 'discover';
   const pane = params.get('pane');
   if (pane && Object.hasOwn(paneNames, pane)) {
-    const requested=params.get('site'),site=requested==='us'||requested==='eu'?requested:'global';
+    const site = selectedGeoSite(params);
     return {view:'v4',pane:pane as keyof typeof paneNames,site,runId:params.get('runId'),first:await loadGeoOverview(request,site,params.get('runId'))} as const;
   }
   const window = period === '7d' || period === 'all' ? period : '30d';

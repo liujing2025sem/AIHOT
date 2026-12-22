@@ -5,7 +5,7 @@ import { PlanEditor } from './geo-plan-editor';
 import { ReportImporter } from './geo-report-importer';
 import { copyText } from '../../lib/clipboard';
 import { useAdminAction } from './action';
-import { readGeo, urlFor } from './geo-v4-views';
+import { geoApi, readGeo, urlFor } from '../../lib/geo';
 
 const names: Record<string, string> = {
   audit: '体检一页',
@@ -77,7 +77,7 @@ export function GeoDrawer({
   const [selected, setSelected] = useState(params.get('runId') ?? ''),
     [compare, setCompare] = useState('prev');
   const stableRequest = useRef({ payload: '', id: '' }),
-    base = '/api/admin/studio/seo-geo/v4/' + site;
+    base = geoApi(site);
   function close() {
     if (fromLink) {
       void navigate(-1);

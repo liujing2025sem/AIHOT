@@ -13,6 +13,7 @@ import {
   type Site,
 } from '@aihot/contracts/geo-v4';
 import { IntentLink } from '../../components/ui/IntentLink';
+import { paneNames, selectedGeoSite, urlFor } from '../../lib/geo';
 import { copyText } from '../../lib/clipboard';
 import { AdminPage } from './ui';
 import { EvidencePanel, ObservationPanel, ProductEvidence, RunPicker } from './geo-insights';
@@ -20,9 +21,7 @@ import { GeoDrawer } from './geo-v4-drawer';
 import { Channels, CitationRadar, GscPanel, Remediation, RewritePanel } from './geo-v5-panels';
 import './geo-v4.css';
 
-const viewFor = { visibility: 'discover', audit: 'preflight', workshop: 'ops', impact: 'outcomes' } as const;
-export const paneNames = { visibility: '可见度洞察', audit: '官网体检', workshop: '内容工坊', impact: '回报观察' };
-export const siteNames = { global: '全球站', us: '美国站', eu: '欧洲站' };
+const siteNames = { global: '全球站', us: '美国站', eu: '欧洲站' };
 const dimensionNames: Record<Dimension, string> = {
   FI: '自然提及',
   LO: '选型推荐',
@@ -30,13 +29,10 @@ const dimensionNames: Record<Dimension, string> = {
   WS: '官网就绪',
   SI: '发布成果',
 };
-export const statuses = { PASS: '通过', FAIL: '待修', PENDING_PM: '待批签', GRAY: '未判', NA: '不适用' };
-export const urlFor = (site: Site, pane: GeoPane, drawer?: string) =>
-  '/admin/studio/seo-geo?' + new URLSearchParams({ view: viewFor[pane], pane, site, ...(drawer ? { drawer } : {}) });
+const statuses = { PASS: '通过', FAIL: '待修', PENDING_PM: '待批签', GRAY: '未判', NA: '不适用' };
 export function GeoNavigation({ active }: { active?: GeoPane }) {
   const [params] = useSearchParams();
-  const requested = params.get('site');
-  const site = requested === 'us' || requested === 'eu' ? requested : 'global';
+  const site = selectedGeoSite(params);
   return <nav aria-label="GEO 运营流程" className="geo-switch">
     {(Object.keys(paneNames) as GeoPane[]).map(key =>
       <IntentLink key={key} to={urlFor(site, key)} aria-current={key === active ? 'page' : undefined}>{paneNames[key]}</IntentLink>)}
@@ -49,21 +45,6 @@ export function GeoNavigation({ active }: { active?: GeoPane }) {
       </div>
     </details>}
   </nav>;
-}
-export async function readGeo<T>(site: Site, path: string, signal?: AbortSignal): Promise<T> {
-  const r = await fetch('/api/admin/studio/seo-geo/v4/' + site + path, {
-    credentials: 'same-origin',
-    headers: { accept: 'application/json' },
-    signal,
-  });
-  if (!r.ok) {
-    if (r.headers.get('content-type')?.includes('json')) {
-      const body = await r.json();
-      if (typeof body.detail === 'string') throw Error(body.detail);
-    }
-    throw Error('证据读取失败，请重试');
-  }
-  return r.json();
 }
 type FirstRead = { data?: Overview; error?: string };
 function ReadState({ error, reload }: { error?: string; reload: () => void }) {
@@ -235,7 +216,7 @@ function FlowBars({ data }: { data: Overview }) {
     </section>
   );
 }
-export const markdownOrder = (r: Rule) =>
+const markdownOrder = (r: Rule) =>
   r.order
     ? [
         '## ' + r.title,

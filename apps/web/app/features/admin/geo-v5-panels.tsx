@@ -7,7 +7,7 @@ import {
 } from '@aihot/contracts/geo-v5';
 import { copyText } from '../../lib/clipboard';
 import { useAdminAction } from './action';
-import { readGeo } from './geo-v4-views';
+import { geoApi, readGeo } from '../../lib/geo';
 
 function Unknown() {
   return <span className="geo-unknown">UNKNOWN</span>;
@@ -44,7 +44,7 @@ function usePanel<T>(site: Site, schema: { safeParse: (value: unknown) => { succ
   }, [site, path]);
   async function post(endpoint: string, payload: unknown) {
     setError('');
-    const value = await action.run('POST', '/api/admin/studio/seo-geo/v4/' + site + endpoint, payload, { revalidate: false });
+    const value = await action.run('POST', geoApi(site) + endpoint, payload, { revalidate: false });
     if (value !== null) receive(value);
     else setError(action.getLastOutcome()?.message || '未确认操作结果，请重新读取。');
   }

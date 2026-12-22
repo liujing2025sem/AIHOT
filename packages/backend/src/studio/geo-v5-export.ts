@@ -1,6 +1,6 @@
 import { zipSync, strToU8 } from 'fflate';
 import type { FlowResult, Overview, Run, Site } from '@aihot/contracts/geo-v4';
-import { reportColumns, type GeoCopilotQuery, type GeoCopilotResult, type GeoCopilotCard, type GeoExportDataset, type GeoExportQuery } from '@aihot/contracts/geo-v5';
+import { reportColumns, workspaceIdentity, type GeoCopilotQuery, type GeoCopilotResult, type GeoCopilotCard, type GeoExportDataset, type GeoExportQuery } from '@aihot/contracts/geo-v5';
 import { GeoProblem, readDraftContext } from './geo-v4-store.ts';
 import { readConfig, readReport } from './geo-v4-service.ts';
 import type { Sql } from '../db.ts';
@@ -150,11 +150,12 @@ export function buildGeoExport(run: Run, flow: FlowResult, board: Overview, quer
 }
 
 export async function reportTemplate(db: Sql, site: Site, format: 'csv' | 'xlsx' | 'json') {
-  if (site !== 'global') throw new GeoProblem(422, '工作间 255 只属于全球站');
+  const { market, workspaceId, domain, samplingMarket } = workspaceIdentity;
+  if (site !== market) throw new GeoProblem(422, '工作间 255 只属于全球站');
   const { plan } = await readConfig(db, site);
   if (!plan?.concepts.length || !plan.engines.length) throw new GeoProblem(409, '请先保存问题和监测模型');
   const rows = plan.concepts.flatMap(c => plan.engines.map(engine =>
-    [255,'chipshow.com','US',plan.version,c.conceptId,c.topic,c.track,c.prompt,engine,'MISSING','','','','','','','']));
+    [workspaceId,domain,samplingMarket,plan.version,c.conceptId,c.topic,c.track,c.prompt,engine,'MISSING','','','','','','','']));
   const sheet: ExportSheet = { name: 'answers', columns: [...reportColumns], rows };
   if (format === 'json') return Buffer.from(JSON.stringify(rows.map(row =>
     Object.fromEntries(reportColumns.map((key, i) => [key, row[i]]))), null, 2));

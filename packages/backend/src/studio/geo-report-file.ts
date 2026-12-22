@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { load } from 'cheerio';
 import { unzipSync } from 'fflate';
 import { observation, geoId } from '@aihot/contracts/geo-v4';
-import { reportColumns, type ReportImport } from '@aihot/contracts/geo-v5';
+import { reportColumns, reportModels, workspaceIdentity, workspace255, type ReportImport } from '@aihot/contracts/geo-v5';
 import { CsvParseError, readCsv } from './studio-demand-csv.ts';
 import { GeoProblem } from './geo-v4-store.ts';
 
@@ -94,19 +94,17 @@ function parseJson(text: string, line?: number): unknown {
   }
 }
 
+const engines = new Map(Object.entries(reportModels).flatMap(([id, label]) => [[id, id], [label, id]] as const));
 const rowSchema = z.strictObject({
-  workspaceId: z.coerce.string().pipe(z.literal('255')), domain: z.literal('chipshow.com'), samplingMarket: z.literal('US'),
+  workspaceId: z.coerce.string().pipe(z.literal(String(workspaceIdentity.workspaceId))), domain: workspace255.shape.domain, samplingMarket: workspace255.shape.samplingMarket,
   planVersion: z.coerce.number().int().positive(), conceptId: geoId, topic: z.string().min(1), track: z.enum(['NC', 'BC']),
-  prompt: z.string().min(1), engineId: z.enum(['AI Overview','ChatGPT','Gemini','google_aio','chatgpt','gemini']),
+  prompt: z.string().min(1), engineId: z.string().refine(id => engines.has(id)).transform(id => engines.get(id)!),
   status: z.enum(['OK','FAILED','MISSING']), observedAt: z.string(), text: z.string(),
   rank: z.union([observation.shape.rank, z.literal('')]).optional(),
   recommendation: z.enum(['YES', 'NO', '']).optional(),
   claims: observation.shape.claims, citations: observation.shape.citations,
   links: z.array(observation.shape.citations.unwrap().element.shape.url).max(80).default([]),
 });
-const modelId = { 'AI Overview': 'google_aio', ChatGPT: 'chatgpt', Gemini: 'gemini',
-  google_aio: 'google_aio', chatgpt: 'chatgpt', gemini: 'gemini' };
-
 export function parseReportFile(format: ReportImport['format'], bytes: Uint8Array) {
   if (bytes.byteLength > 2097152) throw new GeoProblem(413, '文件超过 2 MiB');
   const rows = readRows(format, bytes);
@@ -125,7 +123,7 @@ export function parseReportFile(format: ReportImport['format'], bytes: Uint8Arra
     if (row.status !== 'OK' && (row.text || row.observedAt || row.rank || row.recommendation ||
         row.claims.length || row.citations.length || row.links.length))
       throw invalid('第 ' + line + ' 行未完成，请清空回答、时间、排名和引用');
-    return { ...row, line, engineId: modelId[row.engineId] };
+    return { ...row, line };
   });
 }
 

@@ -139,8 +139,22 @@ const ratio = z.string().regex(/^\d+\/[1-9]\d*$/).refine(value => {
   const [n, d] = value.split('/').map(Number);
   return Number.isSafeInteger(n) && Number.isSafeInteger(d) && n <= d;
 });
+export const workspaceIdentity = {
+  workspaceId: 255, workspace: 'Chipshow Global LED Display', brand: 'Chipshow',
+  domain: 'chipshow.com', market: 'global', samplingMarket: 'US',
+} as const;
+export const workspace255 = z.strictObject({
+  workspaceId: z.literal(workspaceIdentity.workspaceId),
+  workspace: z.literal(workspaceIdentity.workspace),
+  brand: z.literal(workspaceIdentity.brand),
+  domain: z.literal(workspaceIdentity.domain),
+  market: z.literal(workspaceIdentity.market),
+  samplingMarket: z.literal(workspaceIdentity.samplingMarket),
+});
+export const reportModels = { google_aio: 'AI Overview', chatgpt: 'ChatGPT', gemini: 'Gemini' } as const;
+
 export const workspaceSummary = z.strictObject({
-  source: summaryText, workspace_id: z.literal(255), brand: z.literal('Chipshow'),
+  source: summaryText, workspace_id: workspace255.shape.workspaceId, brand: workspace255.shape.brand,
   domain: z.literal('https://www.chipshow.com'), market: z.literal('United States (US)'),
   flows_overall: percent,
   dimensions: z.strictObject({ FI_findability: percent, LO_leading_orientation: percent,
@@ -161,7 +175,7 @@ export type PMItem = {
   detail: string; source: string | null;
 };
 export const creditJournal = z.strictObject({
-  workspaceId: z.literal(255), period: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/),
+  workspaceId: workspace255.shape.workspaceId, period: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/),
   asOf: instant, balance: z.number().nonnegative().nullable(),
   events: z.array(z.strictObject({
     id: geoId, jobId: geoId, kind: z.enum(['grant','hold','settle','release','refund','unknown']),
@@ -186,14 +200,6 @@ export function summarizeCredits(journal: CreditJournal) {
       net: unknown || !settled ? null : (paid - refund) / 10000, unknown };
   });
 }
-export const workspace255 = z.strictObject({
-  workspaceId: z.literal(255),
-  workspace: z.literal('Chipshow Global LED Display'),
-  brand: z.literal('Chipshow'),
-  domain: z.literal('chipshow.com'),
-  market: z.literal('global'),
-  samplingMarket: z.literal('US'),
-});
 export const brandKnowledgeSyncWrite = z.strictObject({
   requestId: z.uuid(), expectedRevision: count, sourceBatchId: geoId, identity: workspace255,
   narratives: z.array(narrative).max(80).refine(rows => new Set(rows.map(row => row.entityId)).size === rows.length),
@@ -208,7 +214,7 @@ export const reportColumns = [
 ] as const;
 export const reportImport = z.strictObject({
   requestId: z.uuid(), identity: workspace255, sourceBatchId: geoId, planVersion: z.int().positive(),
-  sampling: sampling.extend({ market: z.literal('US') }),
+  sampling: sampling.extend({ market: workspace255.shape.samplingMarket }),
   windowStart: instant, windowEnd: instant, supersedesRunId: geoId.nullable().default(null),
   status: z.enum(['SCORING', 'READY']).default('READY'),
   format: z.enum(['csv','xlsx','json']), file: z.base64().min(4).max(2796204),

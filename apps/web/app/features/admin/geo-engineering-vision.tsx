@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useAdminAction, useAdminMe } from './action';
-import { readGeo } from './geo-v4-views';
+import { geoApi, readGeo } from '../../lib/geo';
 import type { Site } from '@aihot/contracts/geo-v4';
 import { visualTemplates, visionSelection, visionTemplate, type VisionContext, type VisionPreview, type VisionSelection } from '@aihot/contracts/geo-v5';
 
@@ -62,7 +62,7 @@ function RightsPanel({ context, asset, refresh }: { context: VisionContext; asse
         owner: value(form,'owner'), evidenceRef: value(form,'reference'), evidenceSha256: value(form,'proof'),
         expiresAt: expiry ? new Date(expiry).toISOString() : null, purposes: form.has('storyboard') ? ['web','storyboard'] : ['web'],
         licenseScope: asset.scope, portrait: 'not_applicable', confirmed: form.has('confirmed') };
-    const result = await action.run('POST', '/api/admin/studio/seo-geo/v4/' + site + '/vision/' + (active ? 'revoke' : 'rights'), body,
+    const result = await action.run('POST', geoApi(site) + '/vision/' + (active ? 'revoke' : 'rights'), body,
       { revalidate: false });
     if (result) refresh();
     else setError(action.getLastOutcome()?.message ?? '授权登记未完成。');
@@ -99,7 +99,7 @@ function VisionBuilder({ context, asset }: { context: VisionContext; asset: Asse
   const [preview, setPreview] = useState<{ selection: VisionSelection; result: VisionPreview }>();
   const [error, setError] = useState('');
   const [downloading, setDownloading] = useState(false);
-  const base = '/api/admin/studio/seo-geo/v4/' + context.site + '/vision/';
+  const base = geoApi(context.site) + '/vision/';
   async function render(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);

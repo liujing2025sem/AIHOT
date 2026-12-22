@@ -6,6 +6,7 @@ export const SI_MIN_PAGES = 5;
 export const SI_MATURE_DAYS = 28;
 export const FLOW_WEIGHTS = Object.freeze({ FI: 25, LO: 25, OV: 20, WS: 15, SI: 15 });
 export const dimensions = ['FI', 'LO', 'OV', 'WS', 'SI'] as const;
+export const GEO_API_ROOT = '/api/admin/studio/seo-geo/v4/';
 export const geoSite = z.enum(['global', 'us', 'eu']);
 export const pageKind = z.enum(['PRODUCT', 'SOLUTION', 'ARTICLE', 'FAQ', 'INDEX', 'ABOUT']);
 export const checkState = z.enum(['PASS', 'FAIL', 'PENDING_PM', 'GRAY', 'NA']);

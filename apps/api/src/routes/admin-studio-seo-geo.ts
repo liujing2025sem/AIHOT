@@ -27,7 +27,7 @@ import {
 import { sendProblem } from '../http/respond.ts';
 import { adminHandler } from './admin-auth.ts';
 import { body, orNotFound, param } from './admin.ts';
-import { baselineWrite,checkWrite,configWrite,generateWrite,geoId,geoSite,liveAudit,offlineAudit,runWrite,type Site } from '@aihot/contracts/geo-v4';
+import { GEO_API_ROOT,baselineWrite,checkWrite,configWrite,generateWrite,geoId,geoSite,liveAudit,offlineAudit,runWrite,type Site } from '@aihot/contracts/geo-v4';
 import { createAudit,contentCheck,contentGenerate,importRun,overview,readConfig,readRun,requireSiteUrl } from '@aihot/backend/studio/geo-v4-service';
 import {
   brandKnowledgeSyncWrite, reportImport, draftReference, monitorWrite, rightsGrant, rightsRevoke, visionSelection, visionDownload, channelRegistryWrite, channelWithdrawWrite, geoCopilotQuery, geoExportQuery, gscPreflightWrite, remediationDecisionWrite, rewritePreviewWrite,
@@ -199,7 +199,7 @@ function geoHandler(fn: Action) {
   });
 }
 export function registerGeoV4(app: FastifyInstance) {
-  const base = '/api/admin/studio/seo-geo/v4/:site';
+  const base = GEO_API_ROOT + ':site';
   app.get(base + '/reports/template', geoHandler(async (req, reply, site) => {
     const { format } = z.strictObject({ format: z.enum(['json','csv','xlsx']) }).parse(req.query);
     const file = await reportTemplate(sql, site, format);

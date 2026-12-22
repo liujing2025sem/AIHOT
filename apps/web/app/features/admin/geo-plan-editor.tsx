@@ -2,22 +2,16 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 import { CHIPSHOW_SITES } from '@aihot/contracts/chipshow-sites';
 import { configWrite, geoPlan, planPackage, type Config, type Plan, type Site } from '@aihot/contracts/geo-v4';
-import { brandKnowledgeSyncWrite, workspace255, type BrandKnowledgeSyncWrite } from '@aihot/contracts/geo-v5';
+import { brandKnowledgeSyncWrite, workspaceIdentity as identity, reportModels as modelNames, type BrandKnowledgeSyncWrite } from '@aihot/contracts/geo-v5';
 import { useAdminAction } from './action';
-import { urlFor } from './geo-v4-views';
+import { geoApi, sources, stages, urlFor } from '../../lib/geo';
 
 type Question = Plan['concepts'][number];
 type Buyer = NonNullable<Question['buyer']>;
 const steps = ['品牌与产品', '买家问题', '模型与频次', '确认计划'];
-export const stages = { awareness: '认识需求', interest: '比较方案', validation: '技术验证', purchase: '采购决策' };
-export const sources = { editor: '编辑拟题', voc: '买家原声', paa: '相关问题', gsc: '搜索词', ads: '广告搜索词', crm: '询盘聚合' };
 const split = (value: string) => value.split(/[,，\n]/).map(v => v.trim()).filter(Boolean);
-const modelNames = { google_aio: 'AI Overview', chatgpt: 'ChatGPT', gemini: 'Gemini' };
 const replace = <T,>(rows: T[], index: number, row: T) => rows.map((original, i) => i === index ? row : original);
 const without = <T,>(rows: T[], index: number) => rows.filter((_, i) => i !== index);
-export const identity = workspace255.parse({ workspaceId: 255, workspace: 'Chipshow Global LED Display',
-  brand: 'Chipshow', domain: 'chipshow.com', market: 'global', samplingMarket: 'US' });
-
 export function PlanEditor({ config, site, saved }: { config: Config; site: Site; saved: (config: Config) => void }) {
   const [step, setStep] = useState(0);
   const [plan, setPlan] = useState<Plan>(() => config.plan ?? {
@@ -33,7 +27,7 @@ export function PlanEditor({ config, site, saved }: { config: Config; site: Site
   const [batch, setBatch] = useState<BrandKnowledgeSyncWrite>();
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
   const command = useAdminAction();
-  const base = '/api/admin/studio/seo-geo/v4/' + site;
+  const base = geoApi(site);
   const owner = Object.values(CHIPSHOW_SITES).find(row => row.geoKey === site)!;
   const { concepts, engines, targets } = plan;
   const current = concepts[selected];

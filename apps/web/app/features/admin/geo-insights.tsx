@@ -4,13 +4,12 @@ import { beijingStamp } from '@aihot/contracts/time';
 import type { GeoPane, ObservationGroup, Overview, Run } from '@aihot/contracts/geo-v4';
 import type { PMItem, GeoCopilotQuery, GeoCopilotResult } from '@aihot/contracts/geo-v5';
 import { useAdminAction } from './action';
-import { readGeo, urlFor } from './geo-v4-views';
-import { sources, stages } from './geo-plan-editor';
+import { geoApi, readGeo, sources, stages, urlFor } from '../../lib/geo';
+import { reportModels } from '@aihot/contracts/geo-v5';
 
 const statusNames = { unplanned: '尚未配置', ready: '等待首期', paused: '已暂停', active: '复测中', completed: '已结束' };
-const labels = { ...stages, ...sources, google_aio: 'AI Overview', chatgpt: 'ChatGPT', gemini: 'Gemini' };
+const labels = { ...stages, ...sources, ...reportModels };
 const tasks = { why: '解释五维', citations: '查引文', risks: '查冲突', next: '建议下一步' };
-const bySite = (data: Overview) => '/api/admin/studio/seo-geo/v4/' + data.site;
 
 export function RunPicker({ data, selected }: { data: Overview; selected?: string }) {
   const [params, set] = useSearchParams();
@@ -19,7 +18,7 @@ export function RunPicker({ data, selected }: { data: Overview; selected?: strin
   const { site, schedule } = data;
   const [ending, setEnding] = useState(false);
   async function change(status: 'active' | 'paused' | 'completed') {
-    const result = await command.run('PUT', bySite(data) + '/monitoring',
+    const result = await command.run('PUT', geoApi(data.site) + '/monitoring',
       { requestId: crypto.randomUUID(), expectedRevision: schedule.revision, status });
     setEnding(false);
     setMessage(result ? '已更新复测状态' : command.getLastOutcome()?.message ?? '复测状态尚未更新');
@@ -101,7 +100,7 @@ export function ObservationPanel({ data, id }: { data: Overview; id?: string }) 
   if (params.get('runId')) query.set('runId', id);
   if (engine) query.set('engineId', engine);
   if (concept) query.set('conceptId', concept);
-  const exportUrl = bySite(data) + '/export?' + query + '&datasets=' + (engine || concept ? 'topics,answers' : 'topics,answers,scores,priorities');
+  const exportUrl = geoApi(data.site) + '/export?' + query + '&datasets=' + (engine || concept ? 'topics,answers' : 'topics,answers,scores,priorities');
   return <section className="geo-section">
     <header className="geo-heading"><h2>谁在回答买家的问题</h2><span>已收 {data.flow.observed} / {data.flow.planned}</span></header>
     <div className="geo-actions" aria-label="回答分组">{groups.map(label =>

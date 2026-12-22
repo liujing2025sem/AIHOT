@@ -1,10 +1,9 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { runWrite, type Config, type Overview, type Site } from '@aihot/contracts/geo-v4';
-import { creditJournal, summarizeCredits, type CreditJournal, workspaceSummary, type ReportPreview, type WorkspaceSummary } from '@aihot/contracts/geo-v5';
+import { workspaceIdentity as identity, creditJournal, summarizeCredits, type CreditJournal, workspaceSummary, type ReportPreview, type WorkspaceSummary } from '@aihot/contracts/geo-v5';
 import { useAdminAction } from './action';
-import { urlFor } from './geo-v4-views';
-import { identity } from './geo-plan-editor';
+import { geoApi, urlFor } from '../../lib/geo';
 
 type Props = { site: Site; config: Config; data?: Overview; done: (id: string) => void };
 type Preview = { body: object; path: string; report?: ReportPreview; observed: number };
@@ -31,7 +30,7 @@ export function ReportImporter({ site, config, data, done }: Props) {
   const [error, setError] = useState('');
   const [reading, setReading] = useState(false);
   const command = useAdminAction();
-  const base = '/api/admin/studio/seo-geo/v4/' + site;
+  const base = geoApi(site);
   const report = preview?.report;
   const ready = plan && plan.concepts.length > 0 && engines.length > 0;
   const busy = reading || command.busy;
