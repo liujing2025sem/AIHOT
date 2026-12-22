@@ -7,7 +7,7 @@ import { questionSchema, type StudioQuestionRow } from '../packages/backend/src/
 import { summarizeDemandSignals } from '../packages/backend/src/studio/studio-demand.ts';
 import { parseDemandCsv,demandCsvTemplate, type DemandRecord } from '../packages/backend/src/studio/studio-demand-csv.ts';
 import { parseSearchSignals, type SearchSignal } from '../packages/backend/src/admin/studio-search-signals.ts';
-import { evaluateNewsEligibility, classifyNewsKind, newsCardExpired } from '../industry/news-eligibility.ts';
+import { evaluateNewsEligibility, classifyNewsKind, newsCardExpired, newsVersions } from '../industry/news-eligibility.ts';
 
 const now='2026-11-03T12:00:00Z';
 const q=(extra:Record<string,unknown>={}):StudioQuestionRow=>({id:'question-1',version:1,created_at:new Date(now),updated_at:new Date(now),document:questionSchema.parse({question:'户外招牌电费怎么估算？',roles:['集成商/安装商/招牌制作商'],scenario:'户外招牌',dimension:'费用',keywords:['电费','power'],...extra})});
@@ -378,6 +378,20 @@ test('G3 unknown, invalid and future dates do not become news from discovery tim
   assert.equal(evaluateNewsEligibility({...input,publishedAt:'2026-11-04T00:00:00Z'}).reason,'future_date');
   assert.equal(evaluateNewsEligibility({...input,publishedAt:'2026-11-02',referenceOnly:true}).reason,'reference_only');
   assert.equal(evaluateNewsEligibility({...input,publishedAt:'2026-11-02',alreadyPublished:true}).reason,'already_published');
+});
+
+test('the software release marker can be in the body without turning dates, sizes or operating systems into editions', () => {
+  const title = 'LEDVISION release notes';
+  const details = 'Updated 2026.10.23. Requires Windows 10.0 and 25.5 MB. Supports 2.5 mm at 59.9 Hz.';
+  assert.deepEqual(newsVersions(title, details), []);
+  assert.deepEqual(newsVersions(title, 'Version 9.8.1. ' + details), ['9.8.1']);
+  assert.deepEqual(newsVersions(title, 'LEDVISION V9.8, compatible with Windows v10.0.'), ['9.8']);
+  assert.deepEqual(newsVersions('HDPlayer.7.11.18.0', 'HDPlayer V7.0'), ['7.11.18.0']);
+  const input = { title, versionSource:true, publishedAt:null, now, discoveredAt:'2026-11-02T00:00:00Z',
+    sourceBaselineAt:'2026-11-01T00:00:00Z' };
+  assert.equal(evaluateNewsEligibility({ ...input, bodyText:details }).reason, 'missing_date');
+  const latest = evaluateNewsEligibility({ ...input, bodyText:'LEDVISION V9.8. ' + details });
+  assert.deepEqual([latest.kind,latest.windowDays,latest.dateBasis], ['upstream_update',30,'observed_version']);
 });
 
 test('G3 new undated software needs a real prior baseline and retains the observation window',()=>{

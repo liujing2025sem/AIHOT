@@ -6,6 +6,7 @@ import { config } from '@aihot/backend/config';
 import { saveStudioQuestion } from '@aihot/backend/admin/studio-questions';
 import { setRecommendationCapacity,refreshRecommendations,recommendationOverview,decideRecommendation,bindRecommendationEvidence,createManualRecommendation } from '@aihot/backend/admin/studio-recommendations';
 import { createStudioTask,bindStudioTaskMaterials,exportStudioTask,generateStudioTask,receiveStudioTask } from '@aihot/backend/studio/studio';
+import { inspectBriefSelection } from '@aihot/backend/studio/studio-brief';
 import { editorialMaterials } from '@aihot/backend/studio/studio-materials';
 import { importDemandCsv } from '@aihot/backend/studio/studio-demand';
 import { demandCsvFields } from '@aihot/backend/studio/studio-demand-csv';
@@ -25,6 +26,29 @@ async function material(id:string,body='The manufacturer describes LED power con
   await sql`INSERT INTO articles(id,source_id,identity_key,url,title,discovered_at,timeline_at,published_at,body_status,body_text) VALUES(${id},${sourceId},${id},${`https://example.com/${id}`},'LED power supply update',now(),now(),${publishedAt},'ok',${body})`;
   return id;
 }
+
+test('fixed software titles use the first proven body version and never refresh an edition on a minor edit', async () => {
+  await setRecommendationCapacity({ weekly_limit: 10, lookback_days: 30 }, actor);
+  const id = await material('release-history', 'LEDVISION V9.8. Corrected download instructions.');
+  const observed = new Date(Date.now() - 20 * 86400000);
+  const title = 'LEDVISION release notes', software = 'web-colorlight-ledvision';
+  await sql`INSERT INTO sources(id,name,kind,enabled) VALUES(${software},'Software feed','web_list',false)`;
+  await sql`UPDATE articles SET source_id=${software},title=${title},revision=4,backfill_reason='first-import',
+    published_at=NULL,discovered_at=now()-interval '70 days',updated_at=now()-interval '1 hour' WHERE id=${id}`;
+  await sql`INSERT INTO article_revisions(article_id,revision,title,body_text,created_at) VALUES
+    (${id},1,${title},NULL,now()-interval '70 days'),
+    (${id},2,${title},'LEDVISION V9.7.',now()-interval '65 days'),
+    (${id},3,${title},'LEDVISION V9.8.',${observed})`;
+  assert.equal((await inspectBriefSelection([id])).materials[0].code, 'eligible');
+  assert.equal((await refreshRecommendations(actor)).created, 1);
+  const [card] = (await recommendationOverview()).rows;
+  assert.equal(card.document.news?.observed_version_at, observed.toISOString());
+  assert.equal(card.document.evidence[0].date, null);
+  await sql`UPDATE article_revisions SET created_at=now()-interval '40 days' WHERE article_id=${id} AND revision=3`;
+  assert.equal((await inspectBriefSelection([id])).materials[0].code, 'expired');
+  await sql`UPDATE articles SET body_text='LEDVISION V9.7. Updated 2026.10.20. Download size 18.5 MB.' WHERE id=${id}`;
+  assert.equal((await inspectBriefSelection([id])).materials[0].code, 'first_import_baseline');
+});
 
 test('recommendations and brief inspection agree on public coverage, body versions and non-mention facts', async () => {
   await setRecommendationCapacity({ weekly_limit: 10, lookback_days: 30 }, actor);

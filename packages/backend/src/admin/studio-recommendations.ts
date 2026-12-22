@@ -14,7 +14,7 @@ import { createStudioTask } from '../studio/studio.ts';
 import { keywordMatch } from './studio-question-match.ts';
 import { editorialOwnedDomains, pageOwnership } from '../../../../site/editorial-ownership.ts';
 import { editorialSourceIds, editorialVersionSourceIds } from '../../../../site/editorial-sources.ts';
-import { classifyNewsKind, evaluateNewsEligibility, newsCardExpired, newsVersions, type NewsKind } from '../../../../industry/news-eligibility.ts';
+import { classifyNewsKind, evaluateNewsEligibility, newsCardExpired, newsVersions, versionContext, type NewsKind } from '../../../../industry/news-eligibility.ts';
 export { editorialSourceIds } from '../../../../site/editorial-sources.ts';
 
 const invalid=(message:string):never=>{throw Object.assign(new Error(message),{statusCode:400});};
@@ -43,7 +43,7 @@ export function enrichRecommendation(card:Recommendation,materials:PlanningMater
   const relevant=question?paragraphs.map(text=>({text,n:keywordMatch(question,text)})).filter(p=>p.n>0).sort((a,b)=>b.n-a.n)[0]?.text:null;
   const checklist={source_body:card.article_id?source.some(m=>m.id===card.article_id):source.some(m=>m.url!==card.existing_url),existing_page_body:card.existing_url?!!page&&bound.has(page.id):null,first_party:card.requires_first_party?source.some(m=>m.first_party&&m.source_kind==='external'):null};
   const current=materials.find(m=>m.id===card.article_id);
-  return {...card,...(current&&['D','E'].includes(card.trigger)?{news:{kind:card.news?.kind??classifyNewsKind({title:current.title,bodyText:current.body_text,category:current.category}),observed_version_at:card.news?.observed_version_at??null,already_published:current.already_published??card.news?.already_published}}:{}),...(card.trigger==='M'?{evidence:source.map(m=>({url:m.url,date:dateValue(m.published_at),revision:m.revision}))}:{}),evidence_checklist:checklist,needs_material:Object.values(checklist).some(value=>value===false),
+  return {...card,...(current&&['D','E'].includes(card.trigger)?{news:{kind:card.news?.kind??classifyNewsKind({title:current.title,bodyText:current.body_text,category:current.category,versionSource:editorialVersionSourceIds.includes(current.source_id)}),observed_version_at:card.news?.observed_version_at??null,already_published:current.already_published??card.news?.already_published}}:{}),...(card.trigger==='M'?{evidence:source.map(m=>({url:m.url,date:dateValue(m.published_at),revision:m.revision}))}:{}),evidence_checklist:checklist,needs_material:Object.values(checklist).some(value=>value===false),
     affected_page:card.existing_url?{url:card.existing_url,paragraph:relevant?.slice(0,600)??null,article_id:page?.id??null,revision:page?.revision??null}:null};
 }
 export function planRecommendations(input:{questions:StudioQuestionRow[];materials:PlanningMaterial[];profiles:DemandProfiles;search:SearchSignal[];now:string;ownedDomains?:readonly string[]}):Recommendation[]{
@@ -57,7 +57,7 @@ export function planRecommendations(input:{questions:StudioQuestionRow[];materia
     const versionSource=editorialVersionSourceIds.includes(material.source_id),currentVersions=newsVersions(material.title,material.body_text);
     const previousVersions=newsVersions(material.previous_title??'', material.previous_body);
     const hasPrevious=!!material.previous_title||!!material.previous_body;
-    const isVersion=(versionSource||/NovaLCT|ViPlex|LEDVISION|LEDStudio|HDPlayer|firmware|固件|软件版本/i.test(text))&&currentVersions.length>0;
+    const isVersion=(versionSource||versionContext.test(text))&&currentVersions.length>0;
     const hasVersionChange=hasPrevious&&currentVersions.some(v=>!previousVersions.includes(v));
     // The first revision keeps the baseline even after a later version receives body-only edits.
     const baselineTitle=material.baseline_title??material.previous_title,baselineBody=material.baseline_body??material.previous_body;

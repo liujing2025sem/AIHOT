@@ -34,11 +34,27 @@ const time = (value: string | Date | number | null | undefined) => {
   const date = Date.parse(value), day = Date.parse(value.slice(0, 10));
   return Number.isFinite(date) && Number.isFinite(day) && new Date(day).toISOString().slice(0, 10) === value.slice(0, 10) ? date : NaN;
 };
+// Prefer the supplier's heading. In a body, require a release marker so a download size or
+// a platform requirement cannot create an edition on a permanent download URL.
 export function newsVersions(title: string, body?: string | null): string[] {
-  const versions = [...new Set((title.match(/\bv?\d+\.\d+(?:\.\d+){0,2}\b/gi) ?? []).map(v => v.toLowerCase().replace(/^v/, '')))].sort();
-  return versions.length || !body ? versions : newsVersions(body);
+  const versions = new Set<string>();
+  for (const text of [title, body]) {
+    if (versions.size) break;
+    if (!text) continue;
+    for (const match of text.matchAll(/\bv?(\d+(?:\.\d+){1,3})\b/gi)) {
+      const prefix = text.slice(Math.max(0, match.index - 50), match.index);
+      const suffix = text.slice(match.index + match[0].length);
+      if (/^(?:19|20)\d{2}\.\d{1,2}\.\d{1,2}$/.test(match[1])) continue;
+      if (/^\s*(?:[kmgt]?b\b|mm\b|[km]?hz\b|%|兆字节|毫米)/i.test(suffix)) continue;
+      if (/\b(?:windows|macos|android|ios|linux)(?:\s+version)?\s*$/i.test(prefix)) continue;
+      if (text !== title && !/^v/i.test(match[0]) &&
+          !/(?:\b(?:version|release|firmware|NovaLCT|ViPlex|LEDVISION|LEDSETTING|LEDStudio|HDPlayer)|版本号?|固件)[\s:：.-]*$/i.test(prefix)) continue;
+      versions.add(match[1]);
+    }
+  }
+  return [...versions].sort();
 }
-const versionContext = /\b(?:NovaLCT|ViPlex|LEDVISION|LEDStudio|HDPlayer|firmware|software|release notes)\b|固件|软件|版本更新/iu;
+export const versionContext = /\b(?:NovaLCT|ViPlex|LEDVISION|LEDSETTING|LEDStudio|HDPlayer|firmware|software|release notes)\b|固件|软件|版本更新/iu;
 const component = /\b(?:driver\s+ics?|led\s+drivers?|integrated\s+circuits?|ics?|led\s+(?:chips?|packages?|beads?)|power\s+suppl(?:y|ies)|receiv(?:er|ing)\s+cards?|send(?:er|ing)\s+cards?|video\s+processors?|display\s+controllers?|controller\s+(?:cards?|firmware)|SMD|COB|MiP|microLED\s+chips?)\b|驱动芯片|驱动\s*IC|灯珠|封装|电源|芯片|接收卡|发送卡|视频处理器|控制器|箱体材料/iu;
 const release = /\b(?:launch(?:es|ed|ing)?|introduc(?:e|es|ed|ing)|releas(?:e|es|ed|ing)|unveil(?:s|ed|ing)?|announc(?:e|es|ed|ing|ement)|new|updat(?:e|es|ed|ing)|revis(?:ed|ion)|specification\s+changes?)\b|发布|推出|新款|新品|更新|修订|规格变更|参数变更|新增支持/iu;
 const market = /\b(?:revenue|earnings|financial|profit|fiscal|quarterly|acquisition|merger|investment|partnership|awards?|exhibition|trade\s+show|exhibit(?:s|ed|ing)?|showcase(?:s|d)?|projects?|install(?:s|ed|ation)?|deploy(?:s|ed|ment)?|stadium|billboard|factory|plant|production\s+capacity)\b|营收|财报|利润|订单|收购|并购|签约|展会|参展|展示|项目|安装|交付|亮屏|球场|工厂|产能/iu;
@@ -51,8 +67,8 @@ export function classifyNewsKind(input: Pick<NewsEligibilityInput, 'title' | 'bo
   const title = input.title, text = `${title}\n${input.bodyText ?? ''}`;
   // A maker's financial result, project, or trade-show attendance is still a 14-day event.
   if (market.test(title) && !(explicitLaunch.test(title) && component.test(title) && !projectOrBusiness.test(title))) return 'project_market';
-  const titledVersions = newsVersions(title);
-  if (!reference.test(title) && titledVersions.length && (input.versionSource || versionContext.test(title))) return 'upstream_update';
+  const versions = newsVersions(title, input.versionSource ? input.bodyText : null);
+  if (!reference.test(title) && versions.length && (input.versionSource || versionContext.test(title))) return 'upstream_update';
   if (!reference.test(title) && release.test(title) && component.test(title)) return 'upstream_update';
   // A short launch headline may name only the model. Require component evidence in its actual body.
   if (!reference.test(title) && release.test(title) && component.test(text)
