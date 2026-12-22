@@ -81,6 +81,17 @@ test('PG17 reconciles page windows, citation evidence and sales coverage under c
   // Page grouping must never grant a URL-prefix property a different host.
   assert.equal((await post('/gsc-clicks', { ...observation, canonicalUrl: alternate,
     property: 'https://www.chipshow.com/' })).statusCode, 400);
+  const otherResource = { ...observation, canonicalUrl: alternate, property: 'https://chipshow.com/',
+    observedAt: '2026-12-02', clicks: 2 };
+  assert.equal((await post('/gsc-clicks', otherResource)).statusCode, 409);
+  assert.equal((await get(fixture)).summary.googleOrganicClicksTotal, 12);
+  // Earlier releases could persist separate resources under different host spellings.
+  await sql`UPDATE settings SET value=value || ${sql.json([{ ...otherResource, id:'other-resource' }])}::jsonb
+    WHERE key=${GEO_PAGE_CLICKS_SETTINGS_KEY}`;
+  const conflict = await get(fixture);
+  assert.equal(conflict.summary.googleOrganicClicksTotal, null);
+  assert.equal(conflict.outcomes[0].clickConflict, true);
+  await sql`UPDATE settings SET value=value - (jsonb_array_length(value) - 1) WHERE key=${GEO_PAGE_CLICKS_SETTINGS_KEY}`;
   const modelUrl = registration.publishedUrl + '?model=c-max-a';
   const model = (await ok('', {...registration, id:undefined, publishedUrl:modelUrl})).json<PublishedGeoOutcomeView>();
   assert.notEqual(model.id, created.id);

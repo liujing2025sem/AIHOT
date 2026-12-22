@@ -18,7 +18,7 @@ import {
   type Site,
 } from '@aihot/contracts/geo-v4';
 import { claimResults, mentions, scoreFlows, slot, type ScoredAudit } from './geo-flows-engine.ts';
-import type { GscPageClickObservation } from '@aihot/contracts/studio-geo-revenue';
+import { pageClickEvidence, sameGscScope, type GscPageClickObservation } from '@aihot/contracts/studio-geo-revenue';
 
 export function weekWindow(asOf: string) {
   return isoWeekRange(isoWeekLabel(beijingDate(asOf)))!;
@@ -224,34 +224,31 @@ export function monitorTrends(
           (track === 'NC' ? '无品牌提及' : '品牌回答核验') + (trend.alert ? '连续两期显著下降' : '出现实质性下降'),
       });
   }
-  function total(r: Run) {
-    const first = beijingDate(r.input.windowStart),
-      last = beijingDate(Date.parse(r.input.windowEnd) - 1),
-      targets = new Set(r.plan.targets.map((t) => geoPageKey(t.url)));
-    const rows = new Map<string, GscPageClickObservation>();
-    for (const c of clicks) {
-      const k = geoPageKey(c.canonicalUrl);
-      if (
-        c.windowStart !== first ||
-        c.windowEnd !== last ||
-        !targets.has(k) ||
-        Date.parse(c.observedAt) > Date.parse(asOf)
-      )
-        continue;
-      if (!rows.has(k) || Date.parse(c.observedAt) > Date.parse(rows.get(k)!.observedAt)) rows.set(k, c);
+  function observations(r: Run) {
+    const first = beijingDate(r.input.windowStart), last = beijingDate(Date.parse(r.input.windowEnd) - 1);
+    const rows = clicks.filter(c => c.windowStart === first && c.windowEnd === last && Date.parse(c.observedAt) <= Date.parse(asOf));
+    return Map.groupBy(rows, c => geoPageKey(c.canonicalUrl));
+  }
+  const targets = new Set(run.plan.targets.map(t => geoPageKey(t.url)));
+  if (!targets.size) return;
+  const before = observations(baseline), after = observations(run);
+  let from = 0, to = 0;
+  for (const key of targets) {
+    const left = pageClickEvidence(before.get(key) ?? []), right = pageClickEvidence(after.get(key) ?? []);
+    if (left.conflict || right.conflict || (left.total && right.total && !sameGscScope(left.total, right.total))) {
+      lamps[1]!.reason = 'GSC 资源或时区不一致，请核对两期来源';
+      return;
     }
-    return targets.size && rows.size === targets.size ? [...rows.values()].reduce((s, c) => s + c.clicks, 0) : null;
+    if (!left.total || !right.total) return;
+    from += left.total.clicks;
+    to += right.total.clicks;
   }
-  const from = total(baseline),
-    to = total(run);
-  if (from !== null && to !== null) {
-    const down = from >= 30 && from - to >= 10 && to <= 0.8 * from;
-    Object.assign(lamps[1]!, {
-      state: down ? 'YELLOW' : 'GREEN',
-      value: to + ' 次',
-      reason: down ? '同范围监测页点击下降' : '完整监测页窗口 · 搜索点击',
-    });
-  }
+  const down = from >= 30 && from - to >= 10 && to <= 0.8 * from;
+  Object.assign(lamps[1]!, {
+    state: down ? 'YELLOW' : 'GREEN',
+    value: to + ' 次',
+    reason: down ? '同范围监测页点击下降' : '完整监测页窗口 · 搜索点击',
+  });
 }
 export function opportunities(run: Run | null) {
   if (!run) return [];

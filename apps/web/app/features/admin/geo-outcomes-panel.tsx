@@ -272,7 +272,7 @@ function OutcomeCard({item,command,window}: OutcomeProps) {
       })}
     </div>
 
-    <p className="mt-3 text-sm">Google 页面点击（GSC 页级去重） <strong>{item.googleOrganicClicks ?? '未测'}</strong></p>
+    <p className="mt-3 text-sm">Google 页面点击（GSC 页级去重） <strong>{item.clickConflict ? 'GSC 资源或时区不一致，请核对来源' : item.googleOrganicClicks ?? '未测'}</strong></p>
     {item.clickObservation && <p className="text-xs text-ink-2">{item.clickObservation.windowStart} 至 {item.clickObservation.windowEnd}
       {' · '}{item.clickObservation.timezone} · {item.clickObservation.property} · {item.clickObservation.sourceBatch}
       {' · '}<Badge tone="info">{item.versionAttribution === 'mixed_versions' ? '跨版本 · 页级' : '单版本'} / {item.versionAttribution}</Badge>

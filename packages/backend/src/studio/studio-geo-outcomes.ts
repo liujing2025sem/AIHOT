@@ -5,7 +5,7 @@ import {
   CHIPSHOW_CRM_WIN_BASELINE,
   GscPageClickObservationSchema, qualifiedInquiryCommand, normalizedCitationQuery, chipshowOwnedUrlSchema,
   type GeoOutcomesFilter, type GeoWindow, type GscPageClickObservation,
-  latestPlatformCitationStatus,
+  latestPlatformCitationStatus, pageClickEvidence, sameGscScope,
   PublishedGeoOutcomeSchema,
   recordAiCitationCheckCommand,
   summarizeGeoOutcomes,
@@ -292,16 +292,10 @@ export async function listPublishedGeoOutcomes(db: Db = sql, scope?: GeoOutcomes
     })));
     const lastBefore = window && events.reduce((last,e) => e.date <= window.windowStart && e.date > last ? e.date : last, '');
     const versions = new Set(events.filter(e => !window || e.date <= window.windowEnd && (!lastBefore || e.date >= lastBefore)).map(e => e.version));
-    let latest:GscPageClickObservation | null = null;
-    let total:GscPageClickObservation | null = null;
-    for (const click of clicksByPage.get(key) ?? []) {
-      if (!window || !sameWindow(click,window)) continue;
-      if (!latest || Date.parse(click.observedAt) > Date.parse(latest.observedAt)) latest = click;
-      if (click.granularity === 'page_total' && (!total || Date.parse(click.observedAt) > Date.parse(total.observedAt))) total = click;
-    }
+    const clicks = pageClickEvidence((clicksByPage.get(key) ?? []).filter(c => window && sameWindow(c, window)));
     const confirmed = confirmationsByPage.get(key) ?? [];
     const count = confirmed.at(-1)?.count == null ? null : confirmed.reduce((sum,c) => sum + (c.count ?? 0), 0);
-    return [key, {versions, total, timezone:latest?.timezone ?? 'UTC', count,
+    return [key, {versions, ...clicks, count,
       confirmationIds:confirmed.map(c => c.confirmationId)}] as const;
   }));
 
@@ -333,6 +327,7 @@ export async function listPublishedGeoOutcomes(db: Db = sql, scope?: GeoOutcomes
       draftTitleZh:draft?.titleZh ?? null, draftTitleEn:draft?.titleEn ?? null,
       qualifiedInquiriesCount:count, inquiryCoverage:count === null ? 'unmeasured' : 'covered',
       confirmationIds:page.confirmationIds,
+      ...(page.conflict && { clickConflict: true }),
       clickObservation, googleOrganicClicks:clickObservation?.clicks ?? null,
       versionAttribution:page.versions.size > 1 ? 'mixed_versions' : 'single_version',
     };
@@ -494,10 +489,13 @@ export async function recordGscPageClickObservation(db: Db, input: unknown, acto
   const property = chipshowOwnedUrlSchema.parse(propertyUrl);
   assertSiteMatchesUrl(row.site,property);
   const prefix = new URL(property);
-  const canonical = new URL(row.canonicalUrl);
-  if (row.property.startsWith('sc-domain:') ? row.property !== 'sc-domain:' + prefix.hostname ||
-    !(canonical.hostname === prefix.hostname || canonical.hostname.endsWith('.' + prefix.hostname))
-    : prefix.origin !== canonical.origin || !canonical.href.startsWith(prefix.href)) {
+  function coveredByProperty(raw: string) {
+    const canonical = new URL(raw);
+    if (row.property.startsWith('sc-domain:')) return row.property === 'sc-domain:' + prefix.hostname &&
+      (canonical.hostname === prefix.hostname || canonical.hostname.endsWith('.' + prefix.hostname));
+    return prefix.origin === canonical.origin && canonical.href.startsWith(prefix.href);
+  }
+  if (!coveredByProperty(row.canonicalUrl)) {
     throw Object.assign(new Error('GSC property does not cover this page'), {statusCode:400});
   }
   try {
@@ -517,8 +515,10 @@ export async function recordGscPageClickObservation(db: Db, input: unknown, acto
       && geoPageKey(c.canonicalUrl) === geoPageKey(row.canonicalUrl) && c.granularity === row.granularity
       && (row.granularity === 'page_total' || c.sourceBatch === row.sourceBatch && c.id === sampleId));
     const existing = clicks[index];
+    if (existing && !sameGscScope(existing, row)) throw new Conflict('同一页面与窗口的 GSC 资源或报表时区不同，请核对来源');
     if (existing && Date.parse(existing.observedAt) > Date.parse(row.observedAt)) return existing;
-    const updated = {...row, canonicalUrl:existing?.canonicalUrl ?? row.canonicalUrl, id:existing?.id ?? (row.granularity === 'query_sample' ? sampleId : row.id ?? 'gsc-' + newUuid())};
+    const canonicalUrl = existing && coveredByProperty(existing.canonicalUrl) ? existing.canonicalUrl : row.canonicalUrl;
+    const updated = {...row, canonicalUrl, id:existing?.id ?? (row.granularity === 'query_sample' ? sampleId : row.id ?? 'gsc-' + newUuid())};
     if (existing && Date.parse(existing.observedAt) === Date.parse(row.observedAt) && existing.clicks !== row.clicks) {
       throw new Conflict('同一采集时刻存在不同点击数，请核对来源批次');
     }

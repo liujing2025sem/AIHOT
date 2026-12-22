@@ -41,6 +41,24 @@ export const GscPageClickObservationSchema = geoWindowSchema.safeExtend({
 });
 export type GscPageClickObservation = z.infer<typeof GscPageClickObservationSchema>;
 
+export function sameGscScope(a: GscPageClickObservation, b: GscPageClickObservation) {
+  return a.property === b.property && a.timezone === b.timezone;
+}
+
+// One site, page and date window. Samples give a timezone but never replace a page total.
+export function pageClickEvidence(rows: GscPageClickObservation[]) {
+  let latest: GscPageClickObservation | null = null;
+  let total: GscPageClickObservation | null = null;
+  let conflict = false;
+  for (const row of rows) {
+    if (!latest || Date.parse(row.observedAt) > Date.parse(latest.observedAt)) latest = row;
+    if (row.granularity !== 'page_total') continue;
+    if (total && !sameGscScope(total, row)) conflict = true;
+    if (!total || Date.parse(row.observedAt) > Date.parse(total.observedAt)) total = row;
+  }
+  return { total: conflict ? null : total, conflict, timezone: latest?.timezone ?? 'UTC' };
+}
+
 export const qualifiedInquiryCommand = geoWindowSchema.safeExtend({
   confirmationId: opaqueId.regex(/^[a-z0-9][a-z0-9_.:-]*$/i, 'Opaque confirmation ID required').optional(), channelEventType: z.literal('sales_confirmed_crm_qualified', {error:'NOT_QUALIFIED_INQUIRY'}),
   inquiryCoverage: z.enum(['unmeasured', 'covered']).optional(), covered: z.boolean().optional(),
@@ -126,6 +144,7 @@ export type RecordAiCitationCheckCommand = z.infer<typeof recordAiCitationCheckC
 type GeoPageMetrics = {
   googleOrganicClicks: number | null;
   clickObservation: GscPageClickObservation | null;
+  clickConflict?: boolean;
   versionAttribution: VersionAttributionMode;
   inquiryCoverage: 'covered' | 'unmeasured';
   confirmationIds: string[];

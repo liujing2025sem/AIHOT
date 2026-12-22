@@ -398,6 +398,27 @@ test('comparable observations require the same prompt and sampling profile, with
   assert.equal(pair().deltas.FI,null);
 });
 
+test('different GSC properties never turn a change of measurement into a traffic warning', () => {
+  const before = structuredClone(run), after = structuredClone(run);
+  const first = '2026-12-01', second = '2026-12-08';
+  before.input.windowStart = first + 'T00:00:00Z';
+  before.input.windowEnd = first + 'T12:00:00Z';
+  after.id = 'second';
+  after.input.windowStart = second + 'T00:00:00Z';
+  after.input.windowEnd = second + 'T12:00:00Z';
+  const clicks = (date:string, count:number, property:string) => ({
+    property, canonicalUrl:url, site:'global', origin:'production_measured', timezone:'UTC', sourceSystem:'gsc',
+    granularity:'page_total', clicks:count, windowStart:date, windowEnd:date, observedAt:date, sourceBatch:'test',
+  } as const);
+  const status = (property:string) => deriveOperations({
+    site:'global', asOf:after.input.windowEnd, run:after, flow:score(after), audits:[], liveAudits:[], pages:[],
+    money:moneyLine(after.input.windowEnd,null), diff:null,
+    trends:{ baseline:before, runs:[after,before], evidence, clicks:[clicks(first,50,'sc-domain:chipshow.com'), clicks(second,3,property)] },
+  }).lamps.find(l => l.id === 'search')!.state;
+  assert.equal(status('sc-domain:chipshow.com'), 'YELLOW');
+  assert.equal(status(new URL(url).origin + '/'), 'GRAY');
+});
+
 test('two confirmed drops generate both the red light and its comparison action', () => {
   const periods = ['01', '08', '15'].map((date, n) => {
     const r = structuredClone(run);
