@@ -1,3 +1,4 @@
+import { SHA256_HEX } from '../lib/ids.ts';
 import type { ChipshowReleaseKey } from '@aihot/contracts/chipshow-sites';
 export * from '@aihot/contracts/chipshow-sites';
 export type Site = ChipshowReleaseKey;
@@ -27,8 +28,34 @@ export const wave12InterlockPreset: Readonly<GateConfig> = Object.freeze({
   requireMediaLineage:true,
 });
 
+export const QUARANTINED_MEDIA_RE = /(?:IMG-0006|IMG-0008|VID-0179|VID-0180|IMG-0046|CS-SRC-0873|CS-SRC-0903)/i;
+
+export interface MediaLineageAssetInput {
+  asset_id: string;
+  source_origin: 'HOME_SQLITE_VAULT' | 'COMPANY_NAS_BAY0' | 'LOCAL_E_FACTORY' | 'DUCKDB_TOP30_MIRROR';
+  source_sha256: string;
+  derivative_sha256: string;
+  webp_sha256: string;
+  ocr_pixel_cjk_clean: boolean;
+  exif_stripped: boolean;
+  quarantine_state: 'APPROVED' | 'APPROVED_CROP_ONLY' | 'HOLD' | 'QUARANTINED';
+  region_scope: Exclude<Region, 'UNSCOPED'>;
+  vms_roadway_only: boolean;
+  publishable: boolean;
+}
+
+export function validMediaHashes(asset: MediaLineageAssetInput) {
+  return SHA256_HEX.test(asset.source_sha256)
+    && SHA256_HEX.test(asset.derivative_sha256)
+    && SHA256_HEX.test(asset.webp_sha256);
+}
+
+export function includesSite(scope: Exclude<Region, 'UNSCOPED'>, site: Site) {
+  return scope === site || scope === 'GLOBAL' || (scope === 'US_EU' && site !== 'GLOBAL');
+}
+
 export function regionCompatible(scope: Region, site: Site, type: string, reviewedNeutral: boolean, policy: GateConfig) {
   if (scope === 'UNSCOPED') return policy.unscopedRegionPolicy === 'reviewed_physical_spec'
     && type === 'SPEC_PARAM' && reviewedNeutral === true;
-  return scope === site || scope === 'GLOBAL' || (scope === 'US_EU' && site !== 'GLOBAL');
+  return includesSite(scope, site);
 }

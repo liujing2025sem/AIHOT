@@ -51,6 +51,9 @@ test('T8 Wave-12 v2.2 dual-hash media lineage, F7 OCR CJK, VMS lock, and US/EU h
   const mediaCases: [string, Partial<BoundMediaAsset>][] = [
     ['MEDIA_DUAL_HASH', { source_sha256: 'not-a-hash' }],
     ['MEDIA_DUAL_HASH', { derivative_sha256: 'short' }],
+    ['MEDIA_DUAL_HASH', { webp_sha256: 'A'.repeat(64) }],
+    ['MEDIA_DUAL_HASH', { jsonld_sha256: 'short' }],
+    ['MEDIA_QUARANTINED', { publishable: false }],
     ['MEDIA_F7_OCR_CJK', { ocr_pixel_cjk_clean: false }],
     ['MEDIA_EXIF_NOT_STRIPPED', { exif_stripped: false }],
     ['MEDIA_QUARANTINED', { asset_id: 'CS-MEDIA-W2-IMG-0006' }],

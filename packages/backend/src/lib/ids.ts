@@ -16,7 +16,9 @@ export function newShortId(bytes = 9): string {
   return randomBytes(bytes).toString("base64url");
 }
 
-export function sha256(value: string | Buffer): string {
+export const SHA256_HEX = /^[0-9a-f]{64}$/;
+
+export function sha256(value: string | Uint8Array): string {
   return createHash("sha256").update(value).digest("hex");
 }
 

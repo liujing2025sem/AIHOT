@@ -147,6 +147,12 @@ test("the web reaches the backend only over HTTP", () => {
   assert.deepEqual(found, [], "apps/web imports backend code; read it through /api/site or /api/admin instead");
 });
 
+test("knowledge ingestion owns the evidence used by release checks", () => {
+  const found = violations(sources(BACKEND + "/kb-ingest"), (file, spec) =>
+    backendPath(file, spec)?.startsWith("geo-gate/") === true);
+  assert.deepEqual(found, [], "keep common evidence rules in the knowledge ingestion policy");
+});
+
 test("packages never import the apps, and nothing below the admin imports it", () => {
   assert.deepEqual(violations(sources("packages"), (_file, spec) => /(^|\/)apps\//.test(spec)), []);
   const found = violations([...sources("packages/backend/src"), ...sources("apps/worker")], (file, spec) =>

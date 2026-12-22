@@ -1,5 +1,5 @@
 import { isChipshowReleaseHost } from '@aihot/contracts/chipshow-sites';
-import { createHash } from 'node:crypto';
+import { sha256, SHA256_HEX } from '../lib/ids.ts';
 import { httpUrl, evaluateSeoGeoReadiness, type SeoGeoDraftAuditInput } from '@aihot/contracts/studio-seo-geo';
 import { evaluateCommercialConversionReadiness, type StructuredEvidenceRef } from '@aihot/contracts/studio-geo-revenue';
 import { regionCompatible, strictPolicy, type GateConfig, type Region, type Site } from '../kb-ingest/policy.ts';
@@ -7,8 +7,7 @@ import { hygieneFailures } from './hygiene.ts';
 import { mediaLineageFailures, type BoundMediaAsset } from './media.ts';
 import { extractSchema, publicBody, schemaFailures } from './schema.ts';
 
-export const sha256 = (text:string) => createHash('sha256').update(text,'utf8').digest('hex');
-const SHA256_HEX = /^[0-9a-f]{64}$/;
+export { sha256 };
 
 export interface BoundRecord {
   record_id:string; publishable:boolean; normalized_state:string; record_type:string; region_scope:Region;

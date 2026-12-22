@@ -1,7 +1,7 @@
+import { SHA256_HEX } from '../lib/ids.ts';
 import type postgres from 'postgres';
 import type { Site } from './policy.ts';
 
-const SHA256_RE = /^[0-9a-f]{64}$/;
 const QUESTION_ID_RE = /^CS-(?:KBQ|GEO)-[A-Z0-9-]+$/;
 const ALLOWED_STATUSES = new Set(['READY_FOR_REVIEW', 'DRAFT_PENDING_LAB_EVIDENCE', 'QUEUED', 'HOLD']);
 
@@ -41,7 +41,7 @@ export function assertCommunitySignalIsolated(signal: CommunitySignalGuardInput)
 }
 
 export async function syncTopicBridge322(db: postgres.Sql, snapshot: TopicBridgeSnapshot) {
-  if (!SHA256_RE.test(snapshot.source_sqlite_sha256)) throw Error('Invalid 322-topic SQLite SHA-256');
+  if (!SHA256_HEX.test(snapshot.source_sqlite_sha256)) throw Error('Invalid 322-topic SQLite SHA-256');
   if (!snapshot.topics.length) throw Error('Empty topic bridge snapshot');
 
   const seen = new Set<string>();
