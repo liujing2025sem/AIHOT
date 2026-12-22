@@ -8,6 +8,7 @@ type Props = { site: Site; draftId: string; draftVersion: number };
 type Asset = VisionContext['assets'][number];
 const value = (f: FormData, key: string) => String(f.get(key) ?? '').trim();
 const failures: Record<string, string> = {
+  FIGURE_ADOPTION: '请先采用当前版本的配图', MEDIA_LICENSE_SCOPE: '图片许可未覆盖本站', MEDIA_VMS_MISUSE: '仅限道路信息屏选题',
   MEDIA_AUTH_MISSING: '未登记授权', MEDIA_AUTH_BINDING: '授权与稿件版本不符', MEDIA_AUTH_PURPOSE: '用途未获批准',
   MEDIA_AUTH_EXPIRED: '授权已到期', MEDIA_AUTH_REVOKED: '授权已撤销', MEDIA_AUTH_SCOPE: '授权地区不符',
   MEDIA_AUTH_SCHEMATIC_ONLY: '需使用工程示意图', MEDIA_AUTH_PORTRAIT: '缺少肖像许可', FIGURE_LINEAGE: '素材版本不匹配',

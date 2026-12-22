@@ -182,10 +182,9 @@ async function remediation(tx: Tx, site: Site, auditId: string,
   const { targetUrl, facts: { contentHash } } = saved;
   if (change && change.input.contentHash !== contentHash) throw new GeoProblem(409, '体检内容已更新，请重新读取');
   const { facts, mediaAt } = await geoEvidence(tx, site);
-  const now = new Date();
-  const { assets } = mediaAt(now);
+  const { assets } = mediaAt();
   const ruleResults = evaluate18(saved.facts, saved.pageKind, {
-    ...saved, facts, assets, independent: new Set(), asOf: now.toISOString(),
+    ...saved, facts, assets, independent: new Set(), asOf: new Date().toISOString(),
   });
   const fixes = buildFourPartRemediations({ site, targetUrl, ruleResults });
   const key = decisionKey(site);
@@ -263,7 +262,7 @@ export function previewGeoRewrite(db: Sql, site: Site, input: RewritePreviewWrit
       }
     }
     const { bindingStates, ...policy } = checkContent({ mode, source, candidate, bindings, assets: input.assets },
-      { facts, independent: new Set() }, mediaAt(new Date()).authorized, config.brand.narratives);
+      { facts, independent: new Set() }, mediaAt().authorized, config.brand.narratives);
     const evaluated = bindings.map((b, i) => ({ ...b, state: bindingStates[i] }));
     const verified = evaluated.filter(b => b.state === 'PASS');
     const eeat = runEeatSelfCheck({ site, locale, title, hero, body: candidate, factIds: [...selected],

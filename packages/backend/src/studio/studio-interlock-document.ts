@@ -105,7 +105,8 @@ export async function readAdoptedFigures(tx: Tx, studio: StudioInterlockDocument
     const asset = assets.find(a => a.asset_id === pick.assetId);
     const spec = draft.figures?.[pick.figureIndex];
     if (!sidecar || !asset || !spec || pick.state !== 'bound' || !pick.ocrPixelCjkClean || pick.artifactId !== review.artifactId
-      || pick.adoptedVersion > request.draftVersion || !matchesFigure(sidecar, asset)) {
+      || pick.adoptedVersion > request.draftVersion || pick.sourceSha256 !== asset.source_sha256
+      || pick.derivativeSha256 !== asset.derivative_sha256 || !matchesFigure(sidecar, asset)) {
       failures.add('FIGURE_LINEAGE');
       continue;
     }

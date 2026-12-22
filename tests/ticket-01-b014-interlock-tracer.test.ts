@@ -10,6 +10,7 @@ import { unzipSync, strFromU8 } from 'fflate';
 import { config } from '@aihot/backend/config';
 import { closeDb, sql } from '@aihot/backend/db';
 import { artifactHash } from '@aihot/backend/geo-gate/index';
+import type { VisionContext } from '@aihot/contracts/geo-v5';
 import { geoEvidence } from '@aihot/backend/studio/geo-evidence';
 import { readBoundClaims } from '@aihot/backend/geo-gate/bindings';
 import { sha256, stableJson } from '@aihot/backend/lib/ids';
@@ -290,6 +291,17 @@ test('B014 · isolated GSC signal to adopted GLOBAL draft, local RFQ and indepen
     evidenceSha256:sha256('previous license'), expiresAt:'2026-01-02T00:00:00Z' },'fixture','2026-01-01T00:00:00Z');
   const beforeGrant = await sql.begin('read only', tx => currentRights(tx, 'global', { ...grant, draftVersion:3 }));
   assert.equal(beforeGrant,null);
+  const imageState = async () => {
+    const query = new URLSearchParams({ draftId:row.id, draftVersion:'2' });
+    const response = await app.inject(geo + 'v4/global/vision?' + query);
+    assert.equal(response.statusCode, 200, response.body);
+    return response.json<VisionContext>().assets[0].failures;
+  };
+  await sql`UPDATE studio_drafts SET document=jsonb_set(document,'{figures,0,alt_en}','"changed after selection"')
+    WHERE id=${row.id}`;
+  assert.ok((await imageState()).includes('FIGURE_ADOPTION'));
+  assert.equal((await post(vision+'rights', grant)).statusCode, 409);
+  await sql`UPDATE studio_drafts SET document=jsonb_set(document,'{figures}',${sql.json(draft.figures)}::jsonb) WHERE id=${row.id}`;
   const registeredRights = await post(vision+'rights', grant);
   assert.equal(registeredRights.statusCode,200,registeredRights.body);
   assert.equal((await post(vision+'rights', grant)).statusCode,409);
@@ -316,6 +328,32 @@ test('B014 · isolated GSC signal to adopted GLOBAL draft, local RFQ and indepen
   assert.equal((await mediaCheck()).json().checks[0].state, 'GRAY', 'slot changed after adoption');
   await sql`UPDATE studio_drafts SET document=jsonb_set(document,'{figures}',${sql.json(draft.figures)}::jsonb) WHERE id=${row.id}`;
   assert.equal((await mediaCheck()).json().checks[0].state,'PASS');
+  for (const figures of [null, { bad:1 }, [controlled, controlled], [{ ...controlled, unexpected:true }]]) {
+    await sql`UPDATE studio_drafts SET document=jsonb_set(document,'{interlock,figures}',${JSON.stringify(figures)}::jsonb)
+      WHERE id=${row.id}`;
+    const check = await mediaCheck();
+    assert.equal(check.statusCode, 200, check.body);
+    assert.equal(check.json().checks[0].state, 'GRAY');
+    assert.equal((await app.inject(geo + 'v4/global/overview')).statusCode, 200);
+  }
+  await sql`UPDATE studio_drafts SET document=jsonb_set(document,'{interlock}',${sql.json(approvedReview)}::jsonb)
+    WHERE id=${row.id}`;
+  const [rightsRow] = await sql`SELECT subject FROM audit_log WHERE action='studio.figure.rights' ORDER BY id DESC LIMIT 1`;
+  const [broken] = await sql`INSERT INTO audit_log(actor,action,subject,after)
+    VALUES('fixture','studio.figure.rights',${rightsRow.subject},'{"revokedAt":"invalid"}') RETURNING id`;
+  const brokenCheck = await mediaCheck();
+  assert.equal(brokenCheck.statusCode, 200, brokenCheck.body);
+  assert.equal(brokenCheck.json().checks[0].state, 'GRAY', 'a damaged revocation cannot revive an earlier grant');
+  await sql`DELETE FROM audit_log WHERE id=${broken.id}`;
+  assert.deepEqual(await imageState(), []);
+  await sql`UPDATE media_lineage_assets SET vms_roadway_only=true WHERE asset_id=${figure.assetId}`;
+  assert.ok((await imageState()).includes('MEDIA_VMS_MISUSE'));
+  assert.equal((await mediaCheck()).json().checks[0].state, 'GRAY');
+  await sql`UPDATE topic_bridge_322 SET is_vms_topic=true WHERE work_item_id=${review.workItemId}`;
+  assert.deepEqual(await imageState(), []);
+  assert.equal((await mediaCheck()).json().checks[0].state, 'PASS');
+  await sql`UPDATE topic_bridge_322 SET is_vms_topic=false WHERE work_item_id=${review.workItemId}`;
+  await sql`UPDATE media_lineage_assets SET vms_roadway_only=false WHERE asset_id=${figure.assetId}`;
   const licensedAt = new Date();
   const frame = await post(vision+'preview', selection);
   assert.equal(frame.statusCode,200,frame.body.slice(0,300));
@@ -329,6 +367,10 @@ test('B014 · isolated GSC signal to adopted GLOBAL draft, local RFQ and indepen
   assert.equal((await post(vision+'download', download)).statusCode,422);
   assert.equal((await post(vision+'rights', grant)).statusCode,409);
   await blocked('MEDIA_AUTH_REVOKED');
+  // The database may record a revocation later than its effective time.
+  await sql`UPDATE audit_log SET created_at=now()+interval '15 minutes'
+    WHERE subject=${rightsRow.subject} AND after->>'revokedAt' IS NOT NULL`;
+  assert.equal((await mediaCheck()).json().checks[0].state,'GRAY');
   const evidence = await sql.begin('read only', tx => geoEvidence(tx, 'global'));
   assert.equal(evidence.mediaAt(new Date('2025-01-01T00:00:00Z')).assets.size, 0, 'no credit before adoption');
   assert.equal(evidence.mediaAt(licensedAt).assets.get(figure.webpPath)?.authorized, true, 'licensed during the earlier window');

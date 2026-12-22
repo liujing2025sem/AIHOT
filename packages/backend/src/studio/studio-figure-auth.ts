@@ -5,7 +5,7 @@ import { audit } from '../audit.ts';
 import type { Sql, Tx } from '../db.ts';
 import { sha256, stableJson } from '../lib/ids.ts';
 import { mediaLineageFailures, type BoundMediaAsset } from '../geo-gate/media.ts';
-import { readBoundMediaAssets } from '../geo-gate/bindings.ts';
+import { approvedFigureBindings } from './studio-figure-lineage.ts';
 import { type Site as GeoSite } from '@aihot/contracts/geo-v4';
 import { GeoProblem, readDraftContext, withSiteTx } from './geo-v4-store.ts';
 import type { Site } from '../kb-ingest/policy.ts';
@@ -96,15 +96,16 @@ export function writeRights(db: Sql, site: GeoSite, input: z.infer<typeof rights
     const parent = await readDraftContext(tx, site, fields.draftId, fields.draftVersion);
     if (parent.status !== 'approved') throw new GeoProblem(409, '仅已批准稿可登记授权');
     const releaseSite = Object.values(CHIPSHOW_SITES).find(s => s.geoKey === site)!.releaseKey;
-    const assets = await readBoundMediaAssets(tx, fields.artifactId);
-    const asset = assets.find(a => a.asset_id === fields.assetId);
-    if (!asset || asset.source_sha256 !== fields.sourceSha256 || mediaLineageFailures([asset], releaseSite, false, true).length)
-      throw new GeoProblem(409, '素材版本、地区或隔离状态不符');
     if (!parent.review || parent.review.site !== releaseSite || parent.review.artifactId !== fields.artifactId || parent.review.draftVersion !== fields.draftVersion)
       throw new GeoProblem(409, '该素材不属于已审成品');
     const figure = parent.review.figures.find(f => f.assetId === fields.assetId);
+    const slots = await approvedFigureBindings(tx, releaseSite, fields.draftId);
+    const selected = slots.find(s => s.slot === figure?.slot && s.artifact === fields.artifactId);
+    if (!selected || selected.asset.source_sha256 !== fields.sourceSha256 ||
+        mediaLineageFailures([selected.asset], releaseSite, selected.roadway, true).length)
+      throw new GeoProblem(409, '素材尚未采用，或版本、区域、用途不符');
     const next = { ...fields, site, revokedAt: null };
-    if (!figure || !matchesFigure(figure, asset) ||
+    if (!figure || !matchesFigure(figure, selected.asset) ||
         checkRights(next, figure, { ...fields, site: releaseSite }, 'web', new Date(asOf)).length)
       throw new GeoProblem(422, '请核对授权原件、期限、区域和网页用途');
     const expired = old?.expiresAt && Date.parse(old.expiresAt) <= Date.parse(asOf);

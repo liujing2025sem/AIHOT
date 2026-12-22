@@ -16,7 +16,7 @@ import {
 } from '@aihot/contracts/geo-v4';
 import { config } from '../config.ts';
 import type { Sql } from '../db.ts';
-import { geoEvidence } from './geo-evidence.ts';
+import { geoEvidence, geoFacts } from './geo-evidence.ts';
 import { markdownBody } from '../content/markdown.ts';
 import { sha256, stableJson } from '../lib/ids.ts';
 import { readGeoOutcomeProjection } from './studio-geo-outcomes.ts';
@@ -74,7 +74,7 @@ function deriveOverview(
           : records.find(r => r.id === comparison));
   if (comparison !== 'prev' && comparison !== 'baseline' && !prior) throw new GeoProblem(404, '本站没有对应比较期');
   const auditsAt = (cutoff: string) => {
-    const assets = context?.truth.mediaAt(new Date(cutoff)).assets;
+    const assets = context?.truth.mediaAt(selected || cutoff !== now ? new Date(cutoff) : undefined).assets;
     return (state?.audits ?? []).filter(a => Date.parse(a.observedAt) <= Date.parse(cutoff)).map(a => ({
       audit: a,
       rules: evaluate18(a.facts, a.pageKind, { ...a, ...evidence, asOf: cutoff, assets }),
@@ -234,7 +234,7 @@ export async function contentCheck(db: Sql, site: Site, input: z.infer<typeof ch
     const { bindingStates: _, ...policy } = checkContent(
       input,
       { facts: truth.facts, independent: new Set() },
-      truth.mediaAt(new Date()).authorized,
+      truth.mediaAt().authorized,
       config.brand.narratives,
     );
     return policy;
@@ -242,10 +242,10 @@ export async function contentCheck(db: Sql, site: Site, input: z.infer<typeof ch
 }
 export async function contentGenerate(db: Sql, site: Site, input: z.infer<typeof generateWrite>) {
   return db.begin('isolation level repeatable read read only', async (tx) => {
-    const truth = await geoEvidence(tx, site),
+    const facts = await geoFacts(tx, site),
       panel = await readGeoOutcomeProjection(tx, site);
     const owner = Object.values(CHIPSHOW_SITES).find((s) => s.geoKey === site)!;
-    return generateContent(input, site, { facts: truth.facts, independent: new Set() }, [
+    return generateContent(input, site, { facts, independent: new Set() }, [
       { url: 'https://' + owner.canonicalHost + '/', title: 'Chipshow' },
       ...panel.outcomes
         .filter((o) => o.publicationState === 'published_verified')

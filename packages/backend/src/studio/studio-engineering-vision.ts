@@ -3,13 +3,14 @@ import { visualTemplates, type VisionSelection, type VisionContext } from '@aiho
 import type { Site } from '@aihot/contracts/geo-v4';
 import { CHIPSHOW_SITES } from '@aihot/contracts/chipshow-sites';
 import type { Sql, Tx } from '../db.ts';
-import { readBoundClaims, readBoundMediaAssets } from '../geo-gate/bindings.ts';
+import { approvedFigureBindings } from './studio-figure-lineage.ts';
+import { readBoundClaims } from '../geo-gate/bindings.ts';
 import { mediaLineageFailures } from '../geo-gate/media.ts';
 import { sha256, stableJson } from '../lib/ids.ts';
 import { readPreflight } from '../interlock/release.ts';
 import { checkRights, currentRights, matchesFigure } from './studio-figure-auth.ts';
 import { readDraftContext, GeoProblem } from './geo-v4-store.ts';
-import { geoEvidence } from './geo-evidence.ts';
+import { geoFacts } from './geo-evidence.ts';
 import { finalizeReceipt, zipDraftFiles } from './draft-pack-assembler.ts';
 import { rasterizeDeterministicFigure } from './studio-figures-render.ts';
 
@@ -128,16 +129,21 @@ export async function visionContext(tx: Tx, site: Site, reference: Ref): Promise
   const claims = await readBoundClaims(tx, review.claimIds);
   const ids = new Set(claims.filter(c => c.site === review.site && sha256(c.text) === c.text_sha256)
     .flatMap(c => c.records.filter(r => r.publishable).map(r => r.record_id)));
-  const truth = await geoEvidence(tx, site);
-  const facts = [...truth.facts.values()].filter(f => ids.has(f.id) && f.approved && f.publicAllowed && f.sourceUrl)
+  const truth = await geoFacts(tx, site);
+  const facts = [...truth.values()].filter(f => ids.has(f.id) && f.approved && f.publicAllowed && f.sourceUrl)
     .map(({ id, field, value, sourceUrl }) => ({ id, field, value, sourceUrl }));
-  const media = await readBoundMediaAssets(tx, artifactId);
+  const media = await approvedFigureBindings(tx, review.site, reference.draftId);
+  const now = new Date();
   const assets = await Promise.all(review.figures.map(async item => {
     const grant = await currentRights(tx, site, { ...reference, artifactId, assetId: item.assetId });
-    const asset = media.find(m => m.asset_id === item.assetId);
-    const failures = checkRights(grant, item, { ...reference, site: review.site, artifactId }, 'web', new Date());
-    failures.push(...mediaLineageFailures(asset ? [asset] : [], review.site, false, true));
-    if (!asset || !matchesFigure(item, asset)) failures.push('FIGURE_LINEAGE');
+    const slot = media.find(m => m.slot === item.slot && m.artifact === artifactId);
+    const failures = grant ? checkRights(grant, item, { ...reference, site: review.site, artifactId }, 'web', now)
+      : ['MEDIA_AUTH_MISSING'];
+    if (!slot) failures.push('FIGURE_ADOPTION');
+    else {
+      failures.push(...mediaLineageFailures([slot.asset], review.site, slot.roadway, true));
+      if (!matchesFigure(item, slot.asset)) failures.push('FIGURE_LINEAGE');
+    }
     if (item.evidenceLevel !== 'schematic') failures.push('MEDIA_AUTH_SCHEMATIC_ONLY');
     return { assetId: item.assetId, sourceSha256: item.sourceSha256, scope: item.licenseScope,
       provenanceId: item.provenanceId, rightsId: item.rightsId, grant, failures };

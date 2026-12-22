@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { z } from 'zod';
+import type { BoundMediaAsset } from '../geo-gate/media.ts';
+import type { Site } from '../kb-ingest/policy.ts';
 import type { StudioFigureLineage } from '@aihot/contracts/studio-ledger';
 import { storedFigureSpec } from '@aihot/contracts/studio-pitch';
 import { audit, Conflict } from '../audit.ts';
@@ -53,9 +55,9 @@ export async function selectStudioFigure(id: string, input: unknown, actor: stri
 }
 
 // Pick the last decision before matching the current spec. A replacement cannot revive an older slot.
-export function selectedFigureBindings(db: Tx, id?: string) {
+function selectedFigureBindings(db: Tx, id?: string) {
   return db`SELECT d.id,d.version,d.status,d.reviewed_at,d.document->'interlock' AS review,
-      slot,pick,selected_at,b.article_is_vms,m.ocr_pixel_cjk_clean,
+      slot,pick,selected_at,m.ocr_pixel_cjk_clean,
       to_jsonb(m) || jsonb_build_object('public_jpg_url',b.public_jpg_url,'public_webp_url',b.public_webp_url,
         'jsonld_sha256',b.jsonld_sha256) AS asset
     FROM (SELECT DISTINCT ON (subject,(after->>'figureIndex')::int) subject,(after->>'figureIndex')::int AS slot,
@@ -66,6 +68,27 @@ export function selectedFigureBindings(db: Tx, id?: string) {
     LEFT JOIN artifact_media_bindings b ON b.artifact_id=pick->>'artifactId' AND b.asset_id=pick->>'assetId'
     LEFT JOIN media_lineage_assets m ON m.asset_id=b.asset_id AND m.source_sha256=pick->>'sourceSha256'
       AND m.derivative_sha256=pick->>'derivativeSha256'`;
+}
+
+// All engineering entry points use the same adopted slot and the topic owner's road-use decision.
+export function approvedFigureBindings(db: Tx, site: Site, draftId?: string) {
+  return db<{
+    id: string; version: number; slot: number; artifact: string; available: Date;
+    asset: BoundMediaAsset; figure: unknown; roadway: boolean;
+  }[]>`SELECT s.id,s.version,s.slot,s.pick->>'artifactId' AS artifact,s.asset,
+      greatest(s.selected_at,s.reviewed_at) AS available,reviewed.figure,
+      EXISTS(SELECT 1 FROM topic_bridge_322 t JOIN interlock_artifacts a ON a.work_item_id=t.work_item_id
+        WHERE t.question_id=s.review->>'questionId' AND t.work_item_id=s.review->>'workItemId'
+          AND a.id=s.pick->>'artifactId' AND t.owner_site=${site} AND t.is_vms_topic) AS roadway
+    FROM (${selectedFigureBindings(db, draftId)}) s
+    CROSS JOIN LATERAL (
+      SELECT jsonb_agg(f)->0 AS figure FROM jsonb_array_elements(
+        CASE WHEN jsonb_typeof(s.review->'figures')='array' THEN s.review->'figures' ELSE '[]' END) f
+      WHERE f->>'slot'=s.slot::text HAVING count(*)=1
+    ) reviewed
+    WHERE s.status='approved' AND s.asset IS NOT NULL AND s.review->>'site'=${site}
+      AND s.review->>'draftVersion'=s.version::text AND s.review->>'artifactId'=s.pick->>'artifactId'
+      AND (s.pick->>'adoptedVersion')::int<=s.version`;
 }
 
 export async function studioFigureLineage(id: string, db: Tx): Promise<StudioFigureLineage[]> {
