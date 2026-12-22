@@ -3,7 +3,8 @@
 const tracking = /^utm_|^(?:gclid|gbraid|wbraid|fbclid|msclkid|mc_cid|mc_eid|yclid|_hsenc|_hsmi|igshid|si)$/i;
 
 function clean(raw: string) {
-  const u = new URL(raw);
+  // Percent-encoded bytes have case-insensitive hex digits. Keep the path itself case-sensitive.
+  const u = new URL(raw.replace(/%[0-9a-f]{2}/gi, byte => byte.toUpperCase()));
   for (const key of new Set(u.searchParams.keys())) {
     if (tracking.test(key)) u.searchParams.delete(key);
   }

@@ -9,10 +9,10 @@ type AttributionDraft = Pick<EditorialDraft, 'brief' | 'body_en' | 'evidence'> &
 // Historical receipts supply only these fields. Do not load an entire editing packet to recover them.
 const sourceEvidence = z.object({
   articles: z.array(z.object({
-    binding: z.object({ article_id: safeId, url: z.url() }), title: z.string(), body_text: z.string().nullable(),
+    binding: z.object({ article_id: safeId, url: z.url() }), title: z.string(), body_text: z.string().nullish(),
   })),
-  primary: safeId.optional(), body: z.string(), quotes: z.array(z.string().min(1)),
-  facts: z.array(z.object({ id: z.string(), article_id: safeId.optional() })),
+  primary: safeId.optional(), body: z.string(), quotes: z.array(z.string()),
+  facts: z.array(z.object({ id: z.string(), article_id: z.string().nullish() })),
   used: z.array(z.string()).nullable(),
 });
 
@@ -20,6 +20,7 @@ function creditedSources({ articles, primary, body, quotes, facts, used }: z.inf
   const ids = new Set<string>(), cited = new Set<string>(), matched = new Set<string>();
   // A common quote cannot identify a secondary source by itself.
   for (const quote of quotes) {
+    if (!quote.trim()) continue;
     const hits = articles.filter(a => a.title.includes(quote) || a.body_text?.includes(quote));
     for (const article of hits) cited.add(article.binding.article_id);
     if (hits.length) matched.add(quote);
@@ -43,7 +44,9 @@ function creditedSources({ articles, primary, body, quotes, facts, used }: z.inf
 }
 
 export function historicalSourceIds(value: unknown) {
-  return creditedSources(sourceEvidence.parse(value)).ids;
+  const parsed = sourceEvidence.safeParse(value);
+  if (!parsed.success) return null;
+  return creditedSources(parsed.data).ids;
 }
 
 export function publicationAttribution(packet: Pick<Packet, 'articles' | 'pitch'>, draft: AttributionDraft) {

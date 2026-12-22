@@ -33,7 +33,7 @@ function eventKey(eventId: string | null, versions: string[]) {
   return eventId && versions.length ? eventId + ':version:' + versions.join(',') : eventId;
 }
 
-type Release = { sources: UsedSource[]; legacy: unknown };
+type Release = { primary_id: string; sources: UsedSource[]; legacy: unknown };
 
 // One query reads all public versions, but only returns candidates relevant to this selection.
 // Older receipts lack frozen credits. Reconstruct those from the published body and the original
@@ -43,7 +43,8 @@ async function reportedCoverage(db: Db, materials: Pick<Material, 'id' | 'event_
   const eventIds = materials.flatMap(row => row.event_id ? [row.event_id] : []);
   const releases = await db<Release[]>`WITH snapshots AS (
       SELECT d.article_id, t.request, t.response, r.source_ids, r.published_body,
-        CASE WHEN r.version IS NULL OR r.version=d.version::text THEN d.document ELSE (
+        CASE WHEN r.version=d.version::text OR (r.version IS NULL AND d.version=1) THEN d.document
+          WHEN r.version='1' THEN (
           SELECT item FROM jsonb_array_elements(t.response->'drafts') item
           WHERE item#>>'{source,article_id}'=d.article_id LIMIT 1
         ) END AS doc
@@ -59,7 +60,7 @@ async function reportedCoverage(db: Db, materials: Pick<Material, 'id' | 'event_
           ELSE jsonb_build_array(article_id) END AS credited
       FROM snapshots
     )
-    SELECT matches.sources,
+    SELECT article_id AS primary_id, matches.sources,
       CASE WHEN credited IS NULL THEN jsonb_build_object(
         'articles', request->'articles', 'primary', article_id, 'body', body,
         'quotes', coalesce(jsonb_path_query_array(doc,'$.evidence[*].quote'), '[]'::jsonb),
@@ -84,10 +85,13 @@ async function reportedCoverage(db: Db, materials: Pick<Material, 'id' | 'event_
       WHERE a.id=ANY(${ids}) OR split_part(frozen.event_id,':version:',1)=ANY(${eventIds})
         OR 'fact-'||live.fact_id::text=ANY(${eventIds})
     ) matches WHERE matches.sources IS NOT NULL`;
-  const records = releases.flatMap(({ sources, legacy }) => {
+  const records = releases.flatMap(({ primary_id, sources, legacy }) => {
     if (legacy === null) return sources;
     const used = historicalSourceIds(legacy);
-    return sources.filter(row => used.has(row.article_id));
+    if (used) return sources.filter(row => used.has(row.article_id));
+    // The draft's own binding is proven independently. Do not infer any secondary credit.
+    console.warn(JSON.stringify({ level: 'warn', msg: 'invalid historical source evidence', articleId: primary_id }));
+    return sources.filter(row => row.article_id === primary_id);
   });
   const events = new Set<string>();
   const editions = new Map<string, string[][]>();
@@ -137,12 +141,14 @@ export async function editorialMaterials(scope: Selection, db: Db = sql): Promis
     const used = editions.get(row.id)?.some(old => !old.length || versions.every(v => old.includes(v)));
     const prior = history.get(row.id);
     const first = prior?.find(r => r.versions.length);
-    // Adding a reference to the baseline edition must not refresh a version already observed.
+    // Keep each edition's first observation, even when a later revision lists several old versions together.
     const added = versions.filter(v => !first?.versions.includes(v));
-    const observed = prior?.find(r => added.length && added.every(v => r.versions.includes(v)));
+    const dates = added.map(v => prior?.find(r => r.versions.includes(v))?.created_at);
+    const observed = dates.length && dates.every(d => d !== undefined)
+      ? new Date(Math.max(...dates.map(d => d.getTime()))) : row.version_observed_at;
     return { ...row, event_id, already_published: !!used || (event_id !== null && events.has(event_id)),
       baseline_title: first ? first.title : row.previous_title, baseline_body: first ? first.body_text : row.previous_body,
-      version_observed_at: observed?.created_at ?? row.version_observed_at };
+      version_observed_at: observed };
   });
   if (!('ids' in scope) || urls.length) return materials;
   const byId = new Map(materials.map(row => [row.id, row]));

@@ -137,6 +137,11 @@ test('one-click publication retains manual draft state, reads back, corrects and
   assert.equal((await editorialMaterials({ids:[unused]}))[0].already_published,false,'later edits cannot rewrite release history');
   await runStudioMaterialPublication({id:queued.id,actor,article_ids:selection,kind:'article',section:'components-ics'});
   assert.equal(modelCalls,1,'completed work is not regenerated');
+  const revised = '<p>Compare installation conditions in <a href="https://source.example.test/'+unused+'">this report</a>.</p>';
+  const correction = await actOnStudioPublishingReview(queued.id,{action:'correct',content:revised},actor);
+  assert.equal(correction!.status,'published');
+  assert.equal((await editorialMaterials({ids:[unused]}))[0].already_published,true,
+    'a new source in a verified correction counts in publication history');
   // Wrong readback is demoted automatically.
   badRead=true;
   await sql`UPDATE studio_drafts SET version=version+1 WHERE id=${id}`;

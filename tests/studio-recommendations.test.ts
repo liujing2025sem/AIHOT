@@ -53,6 +53,12 @@ test('fixed software titles use the first proven body version and never refresh 
   assert.equal(new Date((await editorialMaterials({ids:[id]}))[0].version_observed_at!).toISOString(), observed.toISOString());
   await sql`UPDATE article_revisions SET created_at=now()-interval '40 days' WHERE article_id=${id} AND revision=3`;
   assert.equal((await inspectBriefSelection([id])).materials[0].code, 'expired');
+  await sql`INSERT INTO article_revisions(article_id,revision,title,body_text,created_at)
+    VALUES (${id},4,${title},'LEDVISION V9.9.',now()-interval '36 days')`;
+  await sql`UPDATE articles SET body_text='LEDVISION V9.9. Upgrade from V9.8.' WHERE id=${id}`;
+  assert.equal((await inspectBriefSelection([id])).materials[0].code, 'expired', 'old editions cannot become news when listed together');
+  await sql`UPDATE articles SET body_text='LEDVISION V10.0. Upgrade from V9.9.' WHERE id=${id}`;
+  assert.equal((await inspectBriefSelection([id])).materials[0].code, 'eligible', 'a genuinely new edition uses the current observation');
   await sql`UPDATE articles SET body_text='LEDVISION V9.7. Updated 2026.10.20. Download size 18.5 MB.' WHERE id=${id}`;
   assert.equal((await inspectBriefSelection([id])).materials[0].code, 'first_import_baseline');
 });
@@ -114,7 +120,7 @@ test('historical coverage credits cited articles, retains old story links and ex
       ? { pitch: { fragments_plan: { facts: [{ id: 'a', article_id: 'frag-a' }, { id: 'b', article_id: 'frag-b' }],
           fragments: [{ used_facts: ['b'] }] } } }
       : { brief: { events: [{ article_id: id, event_id: 'story-old' }] } }) };
-    const document = { source: { article_id: id }, body_en: fragments ? 'Update' : '[Link](https://example.com/linked) [Notes](https://example.com/spec(v2)/%E8%B5%84%E6%96%99) https://example.com/query?model=2',
+    const document = { source: { article_id: id }, body_en: fragments ? 'Update' : '[Link](https://example.com/linked) [Notes](https://example.com/spec(v2)/%e8%b5%84%e6%96%99) https://example.com/query?model=2',
       evidence: [{ quote: fragments ? 'Shared phrase' : 'The quoted detail' }] };
     const response = { producer: { agent_id: fragments ? 'studio-fragment-worker' : 'studio-one-click' },
       decisions: ids.map(article_id => ({ article_id, decision:'KEEP' })) };
@@ -139,6 +145,21 @@ test('historical coverage credits cited articles, retains old story links and ex
   assert.deepEqual(await covered(), [true,false,true], 'use original publication, never a later unsent edit');
   await sql`UPDATE studio_drafts SET document=jsonb_set(document,'{evidence}','null') WHERE id='primary'`;
   assert.deepEqual(await covered(), [true,false,true], 'old null evidence cannot break selection');
+  await sql`UPDATE studio_tasks SET response=response||${sql.json({ drafts:[{
+    source:{article_id:'primary'},body_en:'First handoff', evidence:[{quote:'The quoted detail'}],
+  }] })} WHERE id='primary'`;
+  await sql`UPDATE studio_drafts SET version=3 WHERE id='primary'`;
+  await sql`UPDATE audit_log SET after=after||'{"version":2}'::jsonb
+    WHERE subject='studio-publication:primary' AND action='studio.publishing.receipt'`;
+  assert.equal((await editorialMaterials({ids:['quoted']}))[0].already_published,false,
+    'first handoff quotes cannot stand in for a later published snapshot');
+  await sql`UPDATE studio_tasks SET request=jsonb_set(request,'{pitch,fragments_plan,facts,0,article_id}', 'null')
+    WHERE id='frag-main'`;
+  assert.deepEqual((await editorialMaterials({ids:['frag-main','frag-b']})).map(x=>x.already_published),[true,true]);
+  await sql`UPDATE studio_tasks SET request=jsonb_set(request, '{articles,1,binding,url}', '"corrupt"')
+    WHERE id='frag-main'`;
+  assert.deepEqual((await editorialMaterials({ids:['frag-main','linked','unrelated']})).map(x=>x.already_published),
+    [true,true,false], 'damaged evidence must not break unrelated choices or drop the primary source');
   await sql`INSERT INTO audit_log(actor,action,subject,after) VALUES
     (${actor},'studio.publishing.receipt','studio-publication:primary',${sql.json({
       draft_id:'primary',source_ids:['primary','query'],status:'published',visibility:'public',wp_status:'publish',version:2

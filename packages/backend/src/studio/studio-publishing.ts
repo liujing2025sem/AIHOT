@@ -309,12 +309,21 @@ async function actOnReview(id: string, action: Action, actor: string, auditActio
     if (current.status !== 'publish' && current.status !== 'private' && current.status !== 'draft') {
       return invalid('这篇 WordPress 文章当前状态不支持抽查操作。');
     }
+    let correction: Awaited<ReturnType<typeof loadDraft>> = null;
     let payload: { status: Visibility; title?: string; content?: string; excerpt?: string } = { status: current.status };
     if (action.action === 'unpublish') payload = { status: 'draft' };
     else if (action.action === 'rollback') {
       if (!before.canRollback) return invalid('仅升级稿或私密测试支持回滚。');
       const prior = await wpPreviousRevision(request, current);
       if (!prior) return invalid('WordPress 没有可恢复的上一版。');
+      // A restored body can predate this draft. Only credit a matching readback on this post.
+      const [snapshot] = await tx<{ source_ids: string[] | null }[]>`SELECT after->'source_ids' AS source_ids
+        FROM audit_log WHERE subject=${subject(id)} AND action=${auditAction}
+          AND after->>'postId'=${String(current.id)} AND after->>'site'=${target.base.href}
+          AND after->>'content'=${prior.content.raw} AND after->>'status'='published'
+        ORDER BY id DESC LIMIT 1`;
+      if (!snapshot?.source_ids) after.issues.push(issue('source_unverified', '上一版缺少来源快照，未给本次回滚追加来源归属。'));
+      after.source_ids = snapshot?.source_ids ?? [];
       // Core REST exposes revisions for reading. Restore the revision fields on the same parent.
       payload = { status: current.status, title: prior.title.raw, content: prior.content.raw,
         ...(prior.excerpt ? { excerpt: prior.excerpt.raw } : {}) };
@@ -337,6 +346,7 @@ async function actOnReview(id: string, action: Action, actor: string, auditActio
         packet: row.packet, html: true, correction: true,
         existingUrl: existing ? row.packet.articles.find(a => equivalentPage(a.binding.url, existing))?.binding.url : undefined });
       const changedBody = action.content !== undefined || !!action.replace;
+      if (changedBody) correction = row;
       if (changedBody && copy.retained < .6 && before.existing_url && before.visibility === 'public' && before.delivery !== 'shadow_draft') {
         throw new Conflict('纠错后的可保留正文不足，原页面保持现状；请先交付影子稿再核对。');
       }
@@ -359,6 +369,14 @@ async function actOnReview(id: string, action: Action, actor: string, auditActio
       after.wp_status = verified.status;
       after.title = verified.title.raw;
       after.content = verified.content.raw;
+      if (correction) {
+        const {packet, draft, version} = correction;
+        const exact = version === before.version;
+        after.source_ids = publicationAttribution(exact ? packet : { articles: packet.articles }, {
+          source: draft.source, body_en: after.content, evidence: exact ? draft.evidence : [],
+          brief: exact ? draft.brief : undefined,
+        }).sourceIds;
+      }
       after.status = verified.status === 'draft' ? 'draft' : 'published';
       after.url = verified.status === 'publish' ? verified.link : null;
     } catch (error) {
