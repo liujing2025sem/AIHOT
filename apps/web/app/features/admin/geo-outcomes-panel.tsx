@@ -155,6 +155,36 @@ function CitationRecordForm({ outcome, command }: { outcome: ReconciledGeoOutcom
 const publicationLabel = {published_verified:'已核验发布', draft_unreleased:'草稿未发布', unverified_registration:'登记待核验'};
 type OutcomeProps = {item:ReconciledGeoOutcome; command:Command; window:GeoOutcomesPanelData['window']};
 
+function PageClicksForm({item, command, window}: OutcomeProps) {
+  const owner = Object.values(CHIPSHOW_SITES).find(s => s.geoKey === item.site)!;
+  async function submit(event:FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    const impressions = data.get('impressions');
+    await command.run('POST', OUTCOMES_ENDPOINT + '/gsc-clicks', {
+      site:item.site, origin:item.origin, canonicalUrl:item.publishedUrl, sourceSystem:'gsc', granularity:'page_total',
+      windowStart:data.get('windowStart'), windowEnd:data.get('windowEnd'), property:data.get('property'),
+      clicks:Number(data.get('clicks')), ...(impressions && { impressions:Number(impressions) }),
+      sourceBatch:data.get('sourceBatch'), timezone:data.get('timezone'), observedAt:data.get('observedAt'),
+    }, { label:'gsc-page-' + item.id, success:'已核对本页点击记录，请按采样日期查看最新批次。' });
+  }
+  return <details className="mt-3 text-sm">
+    <summary>登记 Google 搜索点击</summary>
+    <p className="mt-2 text-xs text-ink-2">使用搜索控制台页面总计。不同关键词的点击数不在此叠加。</p>
+    <form className="mt-2 grid gap-2 sm:grid-cols-2" onSubmit={submit}>
+      <Field label="起始日期"><Input name="windowStart" type="date" required defaultValue={window?.windowStart}/></Field>
+      <Field label="截止日期"><Input name="windowEnd" type="date" required defaultValue={window?.windowEnd}/></Field>
+      <Field label="GSC 资源"><Input name="property" required defaultValue={'sc-domain:' + owner.ownedDomain}/></Field>
+      <Field label="报表时区"><Input name="timezone" required defaultValue={item.clickObservation?.timezone} placeholder="例如 America/Los_Angeles"/></Field>
+      <Field label="整页点击次数"><Input name="clicks" type="number" min="0" required/></Field>
+      <Field label="整页展示次数"><Input name="impressions" type="number" min="0"/></Field>
+      <Field label="脱敏批次编号"><Input name="sourceBatch" maxLength={200} required/></Field>
+      <Field label="取数日期"><Input name="observedAt" type="date" required/></Field>
+      <Button type="submit" size="sm" tone="primary" busy={command.busy}>保存本页点击</Button>
+    </form>
+  </details>;
+}
+
 function InquiryForm({item,command,window}: OutcomeProps) {
   async function submit(event:FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -251,6 +281,7 @@ function OutcomeCard({item,command,window}: OutcomeProps) {
       canonicalUrl:item.publishedUrl,...window})}>查看此页汇总</Link>
     <Link className="text-accent-ink underline" to={`/admin/studio/drafts/${encodeURIComponent(item.draftId)}?stage=review`}>查看稿件</Link>
     {item.confirmationIds.length > 0 && <p className="text-xs">销售核查编号 {item.confirmationIds.join('、')}</p>}
+    <PageClicksForm item={item} command={command} window={window} />
     <InquiryForm item={item} command={command} window={window} />
     <CitationRecordForm outcome={item} command={command} />
 

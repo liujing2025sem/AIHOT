@@ -69,13 +69,14 @@ test('gap requires a cited rival without Chipshow in the NC answer or its citati
   const rival = 'https://help.rival.test/board';
   const result = buildCitationRadar({ site: 'global', competitors, observations: [
     answer('gap', [rival, 'https://rival.test/second', 'https://reddit.com/thread']),
-    answer('ours', [rival, euPage]), { ...answer('mentioned', [rival]), text: 'CHIPSHOW is another option.' },
+    answer('ours', [rival, globalPage]), { ...answer('mentioned', [rival]), text: 'CHIPSHOW is another option.' },
     { ...answer('direct', [rival]), track: 'BC' }, answer('lookalike', ['https://rival.test.example.org/post']),
   ] });
   assert.deepEqual(result.gapPrompts, [{
     conceptId: 'gap', engineId: 'chatgpt', prompt: 'How many cabinets fit gap?', competitors: ['Rival'],
   }]);
   assert.ok(!result.seedingTargets.some(t => t.domain.endsWith('rival.test')));
+  assert.equal(buildCitationRadar({ site: 'global', competitors, observations: [answer('other', [rival, euPage])] }).gapPrompts.length, 1);
 });
 
 test('channel classification uses host boundaries, with a stable seven-day priority queue and no input mutation', () => {
@@ -92,13 +93,17 @@ test('channel classification uses host boundaries, with a stable seven-day prior
   const result = buildCitationRadar({ site: 'global', competitors, observations });
   for (const [name, channel] of Object.entries(samples))
     assert.equal(result.domains.find(d => d.domain === name.replace(/^www\./, ''))?.channel, channel);
-  assert.equal(result.seedingTargets[0].domain, 'github.com');
-  assert.deepEqual(result.seedingTargets.map(t => t.day), [1, 2, 3, 4, 5, 6, 7]);
+  const chat = result.seedingTargets.filter(t => t.engines.includes('chatgpt'));
+  const gemini = result.seedingTargets.filter(t => t.engines.includes('gemini'));
+  assert.equal(chat[0].domain, 'reddit.com');
+  assert.deepEqual(chat.map(t => t.day), [1, 4, 7]);
+  assert.equal(gemini[0].domain,'github.com');
+  assert.equal(gemini[0].citationCount,1);
   assert.ok(result.seedingTargets.every(t => t.backlink === 'https://www.chipshow.com/' && t.action));
   assert.deepEqual(result, buildCitationRadar({ site: 'global', competitors, observations: observations.toReversed() }));
-  assert.equal(buildCitationRadar({ site: 'global', competitors, observations, topLimit: 1 }).seedingTargets.length, 1);
-  const extended = buildCitationRadar({ site: 'global', competitors, observations, topLimit: 11 });
-  assert.deepEqual([...new Set(extended.seedingTargets.map(t => t.day))], [1, 2, 3, 4, 5, 6, 7]);
+  assert.equal(buildCitationRadar({ site: 'global', competitors, observations, topLimit: 1 }).seedingTargets.length, 2);
+  const self = new Set(['github.com/b']);
+  assert.ok(!buildCitationRadar({ site: 'global', competitors, observations }, self).seedingTargets.some(t => t.engines.includes('gemini')));
   assert.deepEqual(observations, before);
 });
 
@@ -311,7 +316,6 @@ const post = {
 test('registry validates all channels and preserves attributed backlinks under one owned canonical', () => {
   const input: z.input<typeof multiChannelDistributionInputSchema> = {
     ...distribution, entries: [
-      { channel: 'official_site', url: globalPage, backlink: globalPage, publishedAt },
       post,
       { channel: 'youtube', url: 'https://www.youtube.com/watch?v=123', backlink: globalPage, source: 'youtube', publishedAt },
       { channel: 'github', url: 'https://github.com/org/repo', backlink: globalPage, source: 'github', publishedAt },
@@ -321,10 +325,11 @@ test('registry validates all channels and preserves attributed backlinks under o
     ],
   };
   const registry = registerMultiChannelDistribution(input);
-  assert.equal(registry.channels.length, 7);
-  assert.equal(registry.entries[1].backlink, post.backlink);
-  assert.equal(registry.entries[1].source, 'linkedin');
-  assert.equal(registry.entries[2].url, 'https://www.youtube.com/watch?v=123');
+  assert.equal(registry.channels.length, 6);
+  assert.throws(() => registerMultiChannelDistribution({ ...distribution, entries: [{ ...post, url: globalPage }] }), z.ZodError);
+  assert.equal(registry.entries[0].backlink, post.backlink);
+  assert.equal(registry.entries[0].source, 'linkedin');
+  assert.equal(registry.entries[1].url, 'https://www.youtube.com/watch?v=123');
   assert.deepEqual(registry, registerMultiChannelDistribution(input));
   assert.deepEqual(registry, registerMultiChannelDistribution({ ...input, entries: registry.entries }));
   assert.ok(!('source' in post));

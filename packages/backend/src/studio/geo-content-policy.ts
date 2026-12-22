@@ -10,6 +10,9 @@ import {
   type Site,
 } from '@aihot/contracts/geo-v4';
 
+export const incorrectCabinetRatio = (text: string) =>
+  /\b640\s*[×x]\s*480\s*mm\s+(?:16\s*:\s*9\s+(?:cabinet|panel)|(?:cabinet|panel)\s+(?:is\s+)?16\s*:\s*9)\b/i.test(text);
+
 export function checkContent(
   input: z.infer<typeof checkWrite>,
   evidence: RawEvidence,
@@ -20,6 +23,7 @@ export function checkContent(
     pending: string[] = [],
     source = input.source.split(/\r?\n/),
     candidate = input.candidate.split(/\r?\n/);
+  if (incorrectCabinetRatio(input.candidate)) issues.push('单箱和整墙比例混用，请按尺寸和列行数复算');
   const verified = new Set<string>();
   if (input.mode === 'BRAND_RESTRUCTURE') {
     for (const rule of narratives) {
@@ -45,22 +49,22 @@ export function checkContent(
     verified.add(fact.id);
     return 'PASS';
   });
-  const tokens = (s: string) =>
-    [
-      ...s.matchAll(
-        /\b(?:[A-Z][A-Z\d]*[-/][A-Z\d-]+|UL\s*\d+|EN\s*\d+|FCC|CE|EU|US|maximum|minimum|typical|up to|at least|\d+(?:\.\d+)?(?:\s*[-–/]\s*\d+(?:\.\d+)?)?\s*(?:kW|W|V|Hz|mm|m²|kg|%|nits)?)\b/gi,
-      ),
-    ]
-      .map((m) => m[0].toLowerCase())
-      .sort()
-      .join('\0');
-  if (tokens(input.source) !== tokens(input.candidate)) issues.push('数值、型号、限定词或适用地区发生变化');
-  if (input.mode === 'FAITHFUL_TRANSLATION')
-    for (const b of input.bindings) {
-      const before = source[b.sourceLine - 1] ?? '',
-        after = candidate[b.candidateLine - 1] ?? '';
-      if (tokens(before) !== tokens(after)) issues.push(b.entityId + ' 对应段落的数值、单位或限定词发生变化');
-    }
+  const tokens = (s: string) => {
+    const values = s.match(/\b(?:UL\s*\d+|EN\s*\d+|FCC|CE|EU|US|[A-Z]+[-/][A-Z\d-]*\d[A-Z\d-]*|[A-Z]+\d[A-Z\d-]*)\b/g) ?? [];
+    const quantities = s.match(/\b\d+(?:\.\d+)?(?:\s*[-–/:]\s*\d+(?:\.\d+)?)?(?:\s*(?:kW|W|V|Hz|mm|m²|kg|%|nits)(?![a-zA-Z]))?/gi) ?? [];
+    const conditions = s.match(/\b(?:maximum|minimum|typical|up to|at least|at most|not|never|without|optional|standard|only|unless|except)\b/gi) ?? [];
+    return [...values, ...quantities, ...conditions].map(t => t.toLowerCase().replace(/\s+/g, '')).sort().join('\0');
+  };
+  const before = source.filter(s => s.trim()).map(tokens);
+  const after = candidate.filter(s => s.trim()).map(tokens);
+  if (input.mode === 'FAITHFUL_TRANSLATION' && before.length !== after.length)
+    issues.push('忠实改写须保留原文的段落数量与顺序');
+  const signature = (rows: string[]) => (input.mode === 'BRAND_RESTRUCTURE' ? rows.filter(Boolean).toSorted() : rows).join('\n');
+  if (signature(before) !== signature(after)) issues.push('数值、型号、限定词或适用地区发生变化');
+  for (const b of input.bindings) {
+    const a = source[b.sourceLine - 1] ?? '', c = candidate[b.candidateLine - 1] ?? '';
+    if (tokens(a) !== tokens(c)) issues.push(b.entityId + ' 对应段落的数值、单位或限定词发生变化');
+  }
   const visuals = input.assets.map((a) => {
     if ((a.kind === 'RENDER' && /实拍|real photo|on.site photo/i.test(a.label)) || /AI\s*模特|假实拍/i.test(a.label))
       return 'FAIL';
@@ -123,7 +127,7 @@ export function generateContent(
       !f.publicAllowed ||
       f.site !== site ||
       (input.entityId && f.entity !== input.entityId) ||
-      !f.sourceUrl
+      !f.sourceUrl || incorrectCabinetRatio(f.value)
     ) {
       pending.push(id);
       continue;

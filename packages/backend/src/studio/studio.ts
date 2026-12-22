@@ -14,6 +14,7 @@ import { chatJson } from '../providers/llm.ts';
 import { resolveChannel } from '../providers/channel.ts';
 import { config, credential } from '../config.ts';
 import { editorialGate, evaluateDraft, type GateReport } from './editorial-gate.ts';
+import { inferChipshowSiteFromUrl } from '@aihot/contracts/chipshow-sites';
 import { camosMethods } from './camos-methods.ts';
 import { documentIdentity } from './studio-review.ts';
 import { aggregateWritingProfile } from './studio-demand.ts';
@@ -390,7 +391,9 @@ export async function studioDraft(id: string, db: Db = sql) {
     db<{id:string}[]>`SELECT id FROM studio_recommendations WHERE task_id=${row.task_id} ORDER BY created_at DESC LIMIT 1`,
     studioMaterial(row.article_id, db), auditHistory(`studio-draft:${id}`, 20, db),
   ]);
-  return { ...row, ...state, pitch_id:pitch?.id??null, currentVersion:row.version, approvedVersion:approval?.after.version??null,
+  const geoTarget = packet.writing?.target_url || packet.pitch?.existing_url || packet.editorial_plan?.existing_url;
+  const geoSite = geoTarget ? inferChipshowSiteFromUrl(geoTarget) : draft.interlock?.site.toLowerCase() ?? 'global';
+  return { ...row, geoSite, ...state, pitch_id:pitch?.id??null, currentVersion:row.version, approvedVersion:approval?.after.version??null,
     manual_edit_recovery:reconciled&&reconciled!==packet?{available:true as const}:null,
     suggestions:reviewEditSuggestions(packet,draft,state.issues),
     review_sync:row.document.review_sync??null, upgrade_context:studioUpgradeContext(packet),

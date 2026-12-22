@@ -136,7 +136,7 @@ export function compileRewritePlan(input: z.input<typeof rewritePlanInputSchema>
 }
 
 function channelMatches(name: z.infer<typeof channel>, host: string) {
-  if (chipshowSiteForHostname(host)) return name === 'official_site';
+  if (chipshowSiteForHostname(host)) return false;
   const kind = seedingChannelFor(host).channel;
   if (name === 'trade_press') return kind === 'trade_media' || kind === 'other';
   if (name === 'medium') return host === 'medium.com' || host.endsWith('.medium.com');
@@ -147,8 +147,6 @@ function attribution(row: z.infer<typeof entry>, canonicalUrl: string) {
   const link = new URL(row.backlink);
   const params = link.searchParams;
   if (link.hash || normalizedGeoUrl(row.backlink) !== normalizedGeoUrl(canonicalUrl)) return false;
-  if (row.channel === 'official_site') return row.url === canonicalUrl && row.backlink === canonicalUrl &&
-    (!row.source || row.source === row.channel);
   if (row.source && row.source !== row.channel) return false;
   if (!params.size) return row.source === row.channel;
   return params.get('utm_source') === row.channel && params.has('utm_medium') && params.has('utm_campaign') &&

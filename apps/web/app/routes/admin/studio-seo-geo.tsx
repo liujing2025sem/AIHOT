@@ -2,7 +2,7 @@ import { TenderNoticePanel } from '../../features/admin/tender-notice-panel';
 import { CustomerAssets } from '../../features/admin/customer-assets';
 import { useState, type ReactNode } from 'react';
 import { ArrowUpRight, Cable } from 'lucide-react';
-import { Link, useNavigate } from 'react-router';
+import { Link, useNavigate, useSearchParams } from 'react-router';
 import {
   CHIPSHOW_CRM_WIN_BASELINE, CHIPSHOW_STRATEGIC_LANES, SEO_GEO_RUBRIC, type DraftPreflightSources, type CostBucket, type DraftAudit, type GscRow,
   type OrphanReceiptCategory, type SearchBatch, type SeedCounts, type ScopedSeoGeoBoard, type SeoGeoBoardResponse, type SignalKind,
@@ -16,7 +16,7 @@ import { GeoConversionKitCard } from '../../features/admin/geo-conversion-kit-ca
 import { GeoOutcomesPanel } from '../../features/admin/geo-outcomes-panel';
 import { InterlockPreflightPanel } from '../../features/admin/interlock-preflight-panel';
 import type { Route } from './+types/studio-seo-geo';
-import { GeoPanePage, PaneSwitch, panes } from '../../features/admin/geo-v4-views';
+import { GeoPanePage, GeoNavigation, paneNames } from '../../features/admin/geo-v4-views';
 import { loadGeoOverview } from '../../lib/geo-v4.server';
 import { adminGet } from '../../lib/admin.server';
 import { useAdminAction } from '../../features/admin/action';
@@ -32,9 +32,10 @@ export async function loader({ request }: Route.LoaderArgs) {
   const params = new URL(request.url).searchParams;
   const tab = params.get('view'), period = params.get('window');
   const view = tab === 'preflight' || tab === 'ops' || tab === 'outcomes' ? tab : 'discover';
-  if (params.get('pane') === panes[view]) {
+  const pane = params.get('pane');
+  if (pane && Object.hasOwn(paneNames, pane)) {
     const requested=params.get('site'),site=requested==='us'||requested==='eu'?requested:'global';
-    return {view:'v4',pane:panes[view],site,first:await loadGeoOverview(request,site)} as const;
+    return {view:'v4',pane:pane as keyof typeof paneNames,site,runId:params.get('runId'),first:await loadGeoOverview(request,site,params.get('runId'))} as const;
   }
   const window = period === '7d' || period === 'all' ? period : '30d';
   const query = new URLSearchParams({view, window});
@@ -332,16 +333,19 @@ const views = [
 
 export default function SeoGeoBoard({loaderData: data}: Route.ComponentProps) {
   const command = useAdminAction();
-  if (data.view==='v4')return <GeoPanePage key={data.site+data.pane} site={data.site} pane={data.pane} first={data.first}/>;
+  const [params] = useSearchParams();
+  const currentSite = params.get('site');
+  if (data.view==='v4')return <GeoPanePage key={data.site+data.pane+(data.runId ?? '')} site={data.site} pane={data.pane} first={data.first}/>;
   const selectedAudit = data.view === 'preflight'
     ? data.draftAudits.find(a => a.draftId === data.personas.selectedDraftPersonaInput?.draftId)
     : undefined;
-  return <AdminPage title="SEO 与 GEO 增长作战台" actions={<><span className="seo-connector-status"><Cable aria-hidden="true"/>GSC 使用 CSV 快照 · GA4、Bing 未接入</span><PaneSwitch view={data.view}/></>}>
+  return <AdminPage title="SEO 与 GEO 增长作战台" actions={<><span className="seo-connector-status"><Cable aria-hidden="true"/>GSC 使用 CSV 快照 · GA4、Bing 未接入</span></>}>
     <div className="seo-geo-board">
+      <GeoNavigation />
       <WorkflowStepper active={data.view === 'outcomes' ? 4 : data.view === 'preflight' ? 3 : 1}/>
       <Funnel board={data.funnel}/>
       <nav className="operator-tabs" aria-label="SEO 与 GEO 视图">{views.map(([view, label]) =>
-        <Link key={view} to={'?view='+view} aria-current={view === data.view ? 'page' : undefined} preventScrollReset>{label}</Link>)}</nav>
+        <Link key={view} to={'?view='+view+(currentSite ? '&site='+encodeURIComponent(currentSite) : '')} aria-current={view === data.view ? 'page' : undefined} preventScrollReset>{label}</Link>)}</nav>
       <div key={data.view} className="studio-view-enter grid min-w-0 grid-cols-1 gap-4">
         {data.view === 'discover' && <>
           <CommercialKnowledgePanel/>

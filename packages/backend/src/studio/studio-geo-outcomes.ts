@@ -200,7 +200,9 @@ export async function readGeoOutcomeProjection(db:Db,site:NonNullable<GeoOutcome
     SELECT id,version,status,document->>'title_en' AS "titleEn",document->>'title_zh' AS "titleZh" FROM studio_drafts WHERE id IN (SELECT r->>'draftId' FROM selected)
   ), latest AS (
     SELECT DISTINCT ON(subject) after AS r FROM audit_log WHERE action='studio.publishing.receipt'
-    AND subject IN (SELECT 'studio-publication:'||(r->>'publishReceiptId') FROM selected) ORDER BY subject,id DESC
+    AND subject IN (SELECT 'studio-publication:'||(r->>'publishReceiptId') FROM selected
+      UNION ALL SELECT 'studio-publication:'||(v->>'publishReceiptId') FROM selected
+      CROSS JOIN LATERAL jsonb_array_elements(r->'versionHistory') v) ORDER BY subject,id DESC
   ), receipts AS (
     SELECT r->>'id' AS id,r->>'draft_id' AS draft,r->>'version' AS version,r->>'url' AS url FROM latest
     WHERE r->>'status'='published' AND r->>'visibility'='public' AND r->>'url' IS NOT NULL
@@ -209,17 +211,34 @@ export async function readGeoOutcomeProjection(db:Db,site:NonNullable<GeoOutcome
   const raw=decodeOutcomeSettings(projection!.settings);
   const panel=await listPublishedGeoOutcomes(db,{site},projection!,raw);
   const checks = Map.groupBy(raw.citations, c => c.outcomeId);
-  const confirmations = Map.groupBy(raw.confirmations, c => c.outcomeId);
   const registrations = new Map(raw.outcomes.map(o => [o.id, o]));
-  const history = panel.outcomes.map(o => {
-    const citations = checks.get(o.id) ?? registrations.get(o.id)!.citations;
+  const byPage = Map.groupBy(panel.outcomes, o => canonicalUrl(o.publishedUrl));
+  const receipts = new Map(projection!.receipts.map(r => [r.id, r]));
+  const published = new Map<string,string>();
+  for (const row of panel.outcomes) {
+    const key = canonicalUrl(row.publishedUrl);
+    const dates = [row, ...row.versionHistory ?? []].flatMap(v => {
+      const receipt = v.publishReceiptId && receipts.get(v.publishReceiptId);
+      return receipt && receipt.draft === row.draftId && receipt.version === String(v.draftVersion) &&
+        canonicalUrl(receipt.url) === key ? [v.publishedAt] : [];
+    });
+    if (dates.length) published.set(row.id, dates.sort()[0]);
+  }
+  const targets = new Map(panel.outcomes.filter(o => published.has(o.id)).map(o => [o.id, canonicalUrl(o.publishedUrl)]));
+  const confirmations = Map.groupBy(raw.confirmations.filter(c => targets.has(c.outcomeId) &&
+    (c.origin ?? registrations.get(c.outcomeId)!.origin) === 'production_measured'), c => targets.get(c.outcomeId)!);
+  // Page age follows confirmed publications, never unverified manual registrations.
+  const history = [...byPage].map(([key, versions]) => {
+    const owner = versions.find(o => o.publicationState === 'published_verified') ?? versions[0];
+    const verified = versions.filter(o => published.has(o.id));
+    const first = verified.map(o => published.get(o.id)!).sort()[0];
+    const citations = verified.flatMap(o => checks.get(o.id) ?? registrations.get(o.id)!.citations);
     return {
-      url: o.publishedUrl, publishedAt: o.publishedAt, conceptId: o.targetGeoTopicId ?? null,
-      verified: o.publicationState === 'published_verified',
-      citations: citations.filter(c => (c.origin ?? o.origin) === 'production_measured' && c.status !== 'unmeasured')
-        .map(c => ({ checkedAt: c.checkedAt, cited: c.status === 'cited' && !!c.citedUrl && canonicalUrl(c.citedUrl) === canonicalUrl(o.publishedUrl) })),
-      inquiries: (confirmations.get(o.id) ?? []).filter(c => (c.origin ?? o.origin) === 'production_measured')
-        .map(({ windowStart, windowEnd, count }) => ({ windowStart, windowEnd, count })),
+      url: owner.publishedUrl, publishedAt: first ?? owner.publishedAt, conceptId: owner.targetGeoTopicId ?? null,
+      verified: owner.publicationState === 'published_verified',
+      citations: citations.filter(c => (c.origin ?? owner.origin) === 'production_measured' && c.status !== 'unmeasured')
+        .map(c => ({ checkedAt: c.checkedAt, cited: c.status === 'cited' && !!c.citedUrl && canonicalUrl(c.citedUrl) === key })),
+      inquiries: (confirmations.get(key) ?? []).map(({ windowStart, windowEnd, count }) => ({ windowStart, windowEnd, count })),
     };
   });
   return {...panel,history,pageClicks:raw.clicks.filter(c=>c.site===site && c.origin==='production_measured' && c.granularity==='page_total')};
@@ -364,7 +383,7 @@ export async function upsertPublishedGeoOutcome(
     const next: PublishedGeoOutcome = {
       id: existing?.id ?? parsed.id ?? 'geo-outcome-' + newUuid(),
       origin:parsed.origin, publishReceiptId:parsed.publishReceiptId ?? (changedVersion ? undefined : existing?.publishReceiptId),
-      versionHistory:changedVersion ? [...existing.versionHistory ?? [], {draftVersion:existing.draftVersion, publishedAt:existing.publishedAt}] : existing?.versionHistory,
+      versionHistory:changedVersion ? [...existing.versionHistory ?? [], {draftVersion:existing.draftVersion, publishedAt:existing.publishedAt, publishReceiptId:existing.publishReceiptId}] : existing?.versionHistory,
       draftId: parsed.draftId,
       draftVersion: parsed.draftVersion,
       publishedUrl: parsed.publishedUrl,

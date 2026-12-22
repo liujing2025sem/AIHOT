@@ -30,7 +30,7 @@ export const citationRadarInputSchema = z.strictObject({
     aliases: z.array(z.string().trim().min(1)).max(20).optional(),
   })).max(30),
   ownedDomains: z.array(domain).max(64).default([]),
-  topLimit: z.int().min(1).max(100).default(7),
+  topLimit: z.int().min(1).max(3).default(3),
 });
 
 const channels = [
@@ -57,7 +57,7 @@ export function seedingChannelFor(hostname: string) {
 type Edge = z.infer<typeof citation> & { answerExcerpt: string; conceptId: string; engineId: string; prompt: string; position: number };
 type Gap = Pick<Edge, 'conceptId' | 'engineId' | 'prompt'> & { competitors: string[] };
 
-export function buildCitationRadar(input: z.input<typeof citationRadarInputSchema>) {
+export function buildCitationRadar(input: z.input<typeof citationRadarInputSchema>, seeded: ReadonlySet<string> = new Set()) {
   const { site, observations, competitors, ownedDomains, topLimit } = citationRadarInputSchema.parse(input);
   const references: (Edge & { domain: string; owner?: z.infer<typeof geoSite>; rival?: string })[] = [];
   const byDomain = new Map<string, Edge[]>();
@@ -80,7 +80,7 @@ export function buildCitationRadar(input: z.input<typeof citationRadarInputSchem
       const edge = { ...ref, conceptId, prompt, engineId, position: index + 1, answerExcerpt: text.slice(0, 360) };
       references.push({ ...edge, domain: name, owner, rival: rival?.name });
       if (own) {
-        covered = true;
+        if (owner === site) covered = true;
         continue;
       }
       if (rival) {
@@ -107,11 +107,18 @@ export function buildCitationRadar(input: z.input<typeof citationRadarInputSchem
   }).sort((a, b) => b.citationCount - a.citationCount || b.engineCount - a.engineCount ||
     b.promptCount - a.promptCount || a.domain.localeCompare(b.domain, 'en'));
 
-  const targets = domains.slice(0, topLimit);
-  const days = Math.min(7, targets.length);
-  const seedingTargets = targets.map(({ domain, channel, action, citationCount, engines }, i) => ({
-    rank: i + 1, day: 1 + Math.floor(i * days / targets.length),
-    domain, channel, action, citationCount, engines, backlink: 'https://' + CHIPSHOW_SITES.GLOBAL.canonicalHost + '/',
-  }));
+  const eligible = references.filter(r => !r.owner && !r.rival && byDomain.has(r.domain) &&
+    !seeded.has(canonicalUrl(normalizedGeoUrl(r.url))));
+  const seedingTargets = [...Map.groupBy(eligible, r => r.engineId)].flatMap(([engineId, refs]) => {
+    const targets = Array.from(Map.groupBy(refs, r => r.domain), ([domain, rows]) => ({
+      domain, citationCount: rows.length, questions: new Set(rows.map(e => e.conceptId)).size,
+      quotes: rows.filter(e => e.factId && e.quote).length,
+    })).sort((a,b) => b.citationCount - a.citationCount || b.questions - a.questions ||
+      b.quotes - a.quotes || a.domain.localeCompare(b.domain,'en'));
+    return targets.slice(0, topLimit).map(({domain, citationCount}, i) => ({
+      rank: i + 1, day: 1 + i * 3, domain, ...seedingChannelFor(domain), citationCount,
+      engines: [engineId], backlink: 'https://' + CHIPSHOW_SITES.GLOBAL.canonicalHost + '/',
+    }));
+  });
   return { site, ncAnswers: nc.length, totalCitations, domains, gapPrompts, seedingTargets, references };
 }

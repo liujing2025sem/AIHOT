@@ -25,6 +25,7 @@ import {
   canonicalUrl,
   attributedWeek,
   breakdown,
+  opportunities,
   compareRuns,
   deriveOperations,
   pagesAt,
@@ -33,52 +34,53 @@ import {
 import { scoreFlows } from './geo-flows-engine.ts';
 import { checkContent, generateContent } from './geo-content-policy.ts';
 import { captureAuditPage } from './live-url-sentinel.ts';
-import { GeoProblem, NewerGeoVersion, readSiteState, saveAudit, saveRun } from './geo-v4-store.ts';
+import { GeoProblem, NewerGeoVersion, readDraftContext, readSiteState, saveAudit, saveRun } from './geo-v4-store.ts';
 
-type Media = { asset: string; artifact: string; jpg: string; webp: string; real: boolean };
-type Cached = { fingerprint: string; facts: Map<string, Fact>; count: number; approved: number };
-const caches = new WeakMap<Sql, Map<Site, Cached>>();
-/** In this immutable import the only in-place fact update is a promotion, timestamped by kb_promotions.ts. */
-export async function projection(tx: Tx, db: Sql, site: Site): Promise<Cached & { media: Media[] }> {
-  let cache = caches.get(db);
-  if (!cache) {
-    cache = new Map();
-    caches.set(db, cache);
-  }
-  const cached = cache.get(site);
-  const [row] = await tx<{ fingerprint: string; count: number; rows: Fact[] | null; media: Media[] }[]>`
+type Media = { provenanceId: string | null; rightsId: string | null; jpg: string; webp: string; real: boolean };
+export async function projection(tx: Tx, site: Site) {
+  const [row] = await tx<{ rows: Fact[]; media: Media[] }[]>`
     WITH records AS MATERIALIZED (
       SELECT r.record_id AS id,r.cfg_id AS entity,r.item_label AS field,r.source_value AS value,r.scope_text AS scope,
         r.source_url AS "sourceUrl",lower(coalesce(p.target_site,r.region_scope)) AS site,
-        p.ts AS updated_at,(r.publishable AND r.normalized_state='VERIFIED' AND p.to_state='VERIFIED'
+        (r.publishable AND r.normalized_state='VERIFIED' AND p.to_state='VERIFIED'
         AND p.target_site=${site.toUpperCase()} AND (r.region_scope IN (${site.toUpperCase()},'GLOBAL') OR
         (r.region_scope='US_EU' AND p.target_site IN ('US','EU')) OR (r.region_scope='UNSCOPED' AND p.neutral_physical_spec))) IS TRUE AS approved
       FROM kb_records r LEFT JOIN kb_promotions p USING(record_id)
-    ), stamp AS (SELECT count(*)::int AS n,count(*)::text||'/'||coalesce(max(updated_at)::text,'') AS fp FROM records)
-    SELECT n AS count,fp AS fingerprint,CASE WHEN fp IS DISTINCT FROM ${cached?.fingerprint ?? null}
-      THEN (SELECT coalesce(jsonb_agg(jsonb_build_object('id',id,'entity',entity,'field',field,'value',value,
+    )
+    SELECT (SELECT coalesce(jsonb_agg(jsonb_build_object('id',id,'entity',entity,'field',field,'value',value,
         'sourceUrl',"sourceUrl",'scope',scope,'site',CASE WHEN site IN ('us','eu','global') THEN site ELSE ${site} END,'approved',approved,'publicAllowed',approved)), '[]') FROM records)
-      ELSE NULL END AS rows,(SELECT coalesce(jsonb_agg(jsonb_build_object('asset',m.asset_id,'artifact',b.artifact_id,'webp',b.public_webp_url,'jpg',b.public_jpg_url,'real',figure->>'evidenceLevel'='photograph')),'[]')
+      AS rows,(SELECT coalesce(jsonb_agg(jsonb_build_object('provenanceId',figure->>'provenanceId','rightsId',figure->>'rightsId','webp',b.public_webp_url,'jpg',b.public_jpg_url,'real',figure->>'evidenceLevel'='photograph')),'[]')
         FROM media_lineage_assets m JOIN artifact_media_bindings b USING(asset_id)
         JOIN studio_drafts d ON d.document->'interlock'->>'artifactId'=b.artifact_id AND d.status='approved'
         CROSS JOIN LATERAL jsonb_array_elements(d.document->'interlock'->'figures') figure
-        WHERE m.publishable AND d.document->'interlock'->>'site'=${site.toUpperCase()} AND figure->>'assetId'=m.asset_id
+        LEFT JOIN LATERAL (
+          SELECT after AS evidence FROM audit_log
+          WHERE action='studio.figure.rights' AND subject=concat_ws('/', 'studio.geo.rights', ${site}::text, d.id, d.version, b.artifact_id, m.asset_id)
+          ORDER BY id DESC LIMIT 1
+        ) permission ON true
+        WHERE m.publishable AND m.ocr_pixel_cjk_clean AND m.exif_stripped
+        AND m.quarantine_state IN ('APPROVED','APPROVED_CROP_ONLY')
+        AND (m.region_scope IN ('GLOBAL',${site.toUpperCase()}) OR (m.region_scope='US_EU' AND ${site}<>'global'))
+        AND figure->>'derivedJpgSha256'=m.derivative_sha256
+        AND d.document->'interlock'->>'draftVersion'=d.version::text
+        AND (figure->>'expiresAt' IS NULL OR (figure->>'expiresAt')::timestamptz > now())
+        AND (figure->>'revokedAt' IS NULL OR (figure->>'revokedAt')::timestamptz > now())
+        AND ((permission.evidence IS NULL AND NOT (figure ?| ARRAY['rightsId','provenanceId']) AND (figure->>'deterministic') IS DISTINCT FROM 'true')
+          OR (permission.evidence->>'rightsId'=figure->>'rightsId' AND permission.evidence->>'provenanceId'=figure->>'provenanceId'
+          AND permission.evidence->>'sourceSha256'=m.source_sha256 AND permission.evidence->>'artifactId'=b.artifact_id
+          AND permission.evidence->>'licenseScope'=figure->>'licenseScope'
+          AND permission.evidence->>'draftVersion'=d.version::text AND permission.evidence->>'draftId'=d.id
+          AND permission.evidence->>'revokedAt' IS NULL AND permission.evidence->'purposes' ? 'web'
+          AND (permission.evidence->>'expiresAt' IS NULL OR (permission.evidence->>'expiresAt')::timestamptz > now())))
+        AND d.document->'interlock'->>'site'=${site.toUpperCase()} AND figure->>'assetId'=m.asset_id
         AND figure->>'sourceSha256'=m.source_sha256 AND figure->>'webpSha256'=m.webp_sha256 AND figure->>'webpPath'=b.public_webp_url
-        AND (figure->>'licenseScope' IN ('GLOBAL_WEB',${site.toUpperCase() + '_WEB'}) OR (figure->>'licenseScope'='US_EU_WEB' AND ${site}<>'global'))) AS media FROM stamp`;
-  if (!row) throw Error('缺少事实投影指纹');
-  if (row.rows === null) {
-    if (!cached) throw Error('事实投影缓存不一致');
-    return { ...cached, media: row.media };
-  }
-  const facts = new Map(row.rows.map((f) => [f.id, f])),
-    value = {
-      fingerprint: row.fingerprint,
-      count: row.count,
-      approved: row.rows.filter((f) => f.approved).length,
-      facts,
-    };
-  cache.set(site, value);
-  return { ...value, media: row.media };
+        AND (figure->>'licenseScope' IN ('GLOBAL_WEB',${site.toUpperCase() + '_WEB'}) OR (figure->>'licenseScope'='US_EU_WEB' AND ${site}<>'global'))) AS media`;
+  if (!row) throw Error('未取得品牌事实与素材记录');
+  const facts = new Map(row.rows.map(f => [f.id, f]));
+  return { facts, media: row.media, count: facts.size, approved: row.rows.filter(f => f.approved).length };
+}
+export function authorizedMedia(media: Media[]) {
+  return new Map(media.filter(m => m.provenanceId && m.rightsId).map(m => [m.provenanceId + '\0' + m.rightsId, m.real]));
 }
 export function requireSiteUrl(raw: string, site: Site) {
   if (!belongsToSite(raw, site)) throw new GeoProblem(422, '网址不属于当前站点，或属于独立的语言站');
@@ -112,7 +114,7 @@ export async function importRun(db: Sql, site: Site, input: z.infer<typeof runWr
 async function readContext(db: Sql, site: Site) {
   return db.begin('isolation level repeatable read read only', async (tx) => {
     const state = await readSiteState(tx, site),
-      truth = await projection(tx, db, site),
+      truth = await projection(tx, site),
       outcomes = await readGeoOutcomeProjection(tx, site);
     return { state, truth, outcomes };
   });
@@ -122,7 +124,7 @@ function deriveOverview(
   site: Site,
   now: string,
   selected?: string,
-  comparison: 'prev' | 'baseline' = 'prev',
+  comparison: string = 'prev',
 ): Overview {
   if (!context && selected) throw new NewerGeoVersion();
   const evidence = { facts: context?.truth.facts ?? new Map<string, Fact>(), independent: new Set<string>() };
@@ -140,7 +142,10 @@ function deriveOverview(
       run &&
       (comparison === 'baseline'
         ? records.find((r) => r.id === state?.index.baseline)
-        : runs.find((r) => Date.parse(r.input.windowEnd) <= Date.parse(run.input.windowStart)));
+        : comparison === 'prev'
+          ? runs.find((r) => Date.parse(r.input.windowEnd) <= Date.parse(run.input.windowStart))
+          : records.find(r => r.id === comparison));
+  if (comparison !== 'prev' && comparison !== 'baseline' && !prior) throw new GeoProblem(404, '本站没有对应比较期');
   const assets = new Map(
     (context?.truth.media ?? []).flatMap((m) =>
       [m.jpg, m.webp].map((url) => [url, { authorized: true, real: m.real }] as const),
@@ -164,8 +169,15 @@ function deriveOverview(
       counts[r.state]++;
       groups.find((g) => r.id.startsWith(g.prefix))!.counts[r.state]++;
     }
-    return { id: a.id, targetUrl: a.targetUrl, observedAt: a.observedAt, rules, counts, groups };
+    return { id: a.id, pageKind: a.pageKind, contentHash: a.facts.contentHash, targetUrl: a.targetUrl, observedAt: a.observedAt, rules, counts, groups };
   });
+  const plan = state?.config.plan;
+  const latest = runs.find(r => r.plan.version === plan?.version);
+  const status = !plan?.concepts.length || !plan.engines.length ? 'unplanned' :
+    state?.config.monitoring === 'completed' || state?.config.monitoring === 'paused' ? state.config.monitoring :
+    latest ? 'active' : 'ready';
+  const dueAt = status === 'active' && latest && plan ?
+    new Date(Date.parse(latest.input.windowEnd) + plan.cadenceDays * 86400000).toISOString() : null;
   const ops = deriveOperations({
     site,
     asOf,
@@ -190,6 +202,7 @@ function deriveOverview(
     revision: state?.index.revision ?? 0,
     baseline: state?.index.baseline ?? null,
     newer: !context,
+    schedule: { status, revision: state?.config.revision ?? 0, version: plan?.version ?? null, dueAt },
     valves: {
       studioDeliveryMode: config.studioDeliveryMode,
       wpDraftPushEnabled: config.wpDraftPushEnabled,
@@ -201,16 +214,17 @@ function deriveOverview(
     audits: views,
     runs: runs.map((r) => ({ id: r.id, start: r.input.windowStart, end: r.input.windowEnd })),
     breakdown: breakdown(run),
+    opportunities: opportunities(run),
     pages,
     facts: { available: context?.truth.count ?? 0, approved: context?.truth.approved ?? 0 },
   };
 }
-export async function overview(db: Sql, site: Site, asOf: string) {
+export async function overview(db: Sql, site: Site, asOf: string, selected?: string) {
   const context = await readContext(db, site).catch((e) => {
     if (e instanceof NewerGeoVersion) return null;
     throw e;
   });
-  return deriveOverview(context, site, asOf);
+  return deriveOverview(context, site, asOf, selected);
 }
 export async function readConfig(db: Sql, site: Site) {
   return db.begin('isolation level repeatable read read only', async (tx) => {
@@ -218,12 +232,17 @@ export async function readConfig(db: Sql, site: Site) {
     return state.config;
   });
 }
-export async function readRun(db: Sql, site: Site, id: string, asOf: string, compare: 'prev' | 'baseline') {
-  const context = await readContext(db, site),
-    data = deriveOverview(context, site, asOf, id, compare);
-  const raw = context.state.runs.find((r) => r.id === id);
-  if (!raw) throw new GeoProblem(404, '本站没有这期监测');
-  return { run: raw, asOf: data.asOf, flow: data.flow, diff: data.diff, breakdown: data.breakdown };
+export async function readReport(db: Sql, site: Site, asOf: string, selected?: string, compare = 'prev') {
+  const context = await readContext(db, site);
+  const board = deriveOverview(context, site, asOf, selected, compare);
+  const id = selected ?? board.runs[0]?.id;
+  const run = context.state.runs.find(r => r.id === id);
+  return { board, run };
+}
+export async function readRun(db: Sql, site: Site, id: string, asOf: string, compare: string) {
+  const { run, board } = await readReport(db, site, asOf, id, compare);
+  if (!run) throw new GeoProblem(404, '本站没有这期监测');
+  return { run, asOf: board.asOf, flow: board.flow, diff: board.diff, breakdown: board.breakdown };
 }
 export async function createAudit(
   db: Sql,
@@ -254,14 +273,8 @@ export async function createAudit(
     origin = input.source.kind;
     if (input.source.kind === 'LOCAL_DRAFT') {
       const { draftId, draftVersion } = input.source;
-      const [r] = await db.begin(
-        'read only',
-        async (tx) => tx<
-          { title: string; body: string; canonical: string | null }[]
-        >`SELECT document->>'title_en' AS title,document->>'body_en' AS body,
-        document->'interlock'->>'canonicalUrl' AS canonical FROM studio_drafts WHERE id=${draftId} AND version=${draftVersion}`,
-      );
-      if (!r) throw new GeoProblem(404, '没有找到该版本草稿');
+      const r = await db.begin('read only', tx => readDraftContext(tx, site, draftId, draftVersion));
+      if (!r.title || !r.body) throw new GeoProblem(422, '请先补齐英文标题和正文');
       if (r.canonical && canonicalUrl(r.canonical) !== canonicalUrl(input.targetUrl))
         throw new GeoProblem(422, '草稿网址与当前页面不符');
       const title = r.title.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
@@ -269,7 +282,10 @@ export async function createAudit(
         '<title>' + title + '</title><main><h1>' + title + '</h1>' + markdownBody(r.body, input.targetUrl) + '</main>';
     } else {
       html = input.source.html;
-      if (input.source.kind === 'IMPORTED_SNAPSHOT') observedAt = input.source.observedAt;
+      if (input.source.kind === 'IMPORTED_SNAPSHOT') {
+        observedAt = input.source.observedAt;
+        if (Date.parse(observedAt) > Date.parse(asOf)) throw new GeoProblem(422, '采样时间晚于当前时间');
+      }
     }
   }
   if (Buffer.byteLength(html) > 2097152) throw new GeoProblem(413, '源代码超过 2 MB');
@@ -290,12 +306,12 @@ export async function createAudit(
 }
 export async function contentCheck(db: Sql, site: Site, input: z.infer<typeof checkWrite>) {
   return db.begin('isolation level repeatable read read only', async (tx) => {
-    const truth = await projection(tx, db, site);
+    const truth = await projection(tx, site);
     const { config } = await readSiteState(tx, site);
     const { bindingStates: _, ...policy } = checkContent(
       input,
       { facts: truth.facts, independent: new Set() },
-      new Map(truth.media.map((m) => [m.asset + '\0' + m.artifact, m.real])),
+      authorizedMedia(truth.media),
       config.brand.narratives,
     );
     return policy;
@@ -303,7 +319,7 @@ export async function contentCheck(db: Sql, site: Site, input: z.infer<typeof ch
 }
 export async function contentGenerate(db: Sql, site: Site, input: z.infer<typeof generateWrite>) {
   return db.begin('isolation level repeatable read read only', async (tx) => {
-    const truth = await projection(tx, db, site),
+    const truth = await projection(tx, site),
       panel = await readGeoOutcomeProjection(tx, site);
     const owner = Object.values(CHIPSHOW_SITES).find((s) => s.geoKey === site)!;
     return generateContent(input, site, { facts: truth.facts, independent: new Set() }, [

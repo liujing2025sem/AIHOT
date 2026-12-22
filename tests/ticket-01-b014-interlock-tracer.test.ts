@@ -21,6 +21,7 @@ import { dryRunInterlockPreflight } from '@aihot/backend/interlock/release';
 import { downgradeUnverifiedPhysicalClaims } from '@aihot/backend/interlock/physical-claims';
 import { projectSiteCopy, signedDocumentHash } from '@aihot/backend/interlock/site-copy';
 import { exportStudioTask } from '@aihot/backend/studio/studio';
+import { currentRights, writeRights } from '@aihot/backend/studio/studio-figure-auth';
 import { studioReleaseDocument } from '@aihot/backend/studio/studio-interlock-document';
 import { interlockPreflightDryRunResult, localDraftPackResult, type GeoOutcomesPanel } from '@aihot/contracts/studio-seo-geo';
 import { registerAdminStudio } from '../apps/api/src/routes/admin-studio.ts';
@@ -255,6 +256,62 @@ test('B014 · isolated GSC signal to adopted GLOBAL draft, local RFQ and indepen
   assert.equal(measured.summary.qualifiedInquiriesTotal, null);
   assert.equal(fetchSpy.mock.callCount(), 0);
   assert.deepEqual(await readFile(jpgPath), jpg);
+
+  // Bind a schematic and independently verify that a later revocation stops the original download.
+  const controlled = { ...figure, deterministic: true, provenanceId: 'fixture-source', rightsId: 'fixture-web' };
+  const approvedReview = { ...review, figures: [controlled] };
+  await sql`UPDATE studio_drafts SET status='approved', document=jsonb_set(document,'{interlock}',${sql.json(approvedReview)}::jsonb)
+    WHERE id=${row.id}`;
+  await sql`UPDATE artifact_media_bindings SET jsonld_sha256=${sha256(stableJson(controlled))}
+    WHERE artifact_id=${doc.artifactId} AND asset_id=${figure.assetId}`;
+  const selectedDoc = studioReleaseDocument(row.id, draft, approvedReview);
+  const candidate = projectSiteCopy(selectedDoc, approvedReview, [{media:{...controlled, adoptedVersion:2, ocrCjkHits:0},
+    jpg, alt:draft.figures[0].alt_en, caption:draft.figures[0].caption_en}], await readBoundClaims(sql,review.claimIds), wave12InterlockPreset);
+  await sql`UPDATE interlock_artifacts SET content_hash=${artifactHash(candidate.candidate)} WHERE id=${doc.artifactId}`;
+  for (const [factId, field, value] of [['opening','opening','10 x 5 m'], ['panel','cabinet','960 x 960 mm']]) {
+    await sql`INSERT INTO kb_records(record_id,cfg_id,record_type,display_title,item_label,source_value,commercial_copy,record_status,
+      use_permission,scope_text,source_family,requested_family,source_locator,source_doc_ref,source_snapshot_ref,source_url,
+      content_hash,normalized_state,region_scope,publishable) VALUES(${factId},'','ANSWER','Fixture',${field},${value},'',
+      'ORIGINAL_DOCUMENT_READ','EDUCATIONAL','Inspection','drawing','drawing','sheet 1','fixture','fixture',${url},
+      ${sha256(value)},'CANDIDATE','GLOBAL',false)`;
+    await promoteKbRecord(sql, {recordId:factId,contentHash:sha256(value),target:'GLOBAL',actor:'fixture',reason:'Fixture dimensions'}, wave12InterlockPreset);
+    await sql`INSERT INTO claim_bindings VALUES('B014-inspection',${factId})`;
+  }
+  const vision = geo + 'v4/global/vision/';
+  const selection = { ...input, assetId:figure.assetId, artifactId:doc.artifactId, template:'cabinet_fit',
+    purpose:'storyboard', factIds:['opening','panel'] };
+  assert.equal((await post(vision+'preview', selection)).statusCode,422);
+  const grant = { ...input, assetId:figure.assetId, artifactId:doc.artifactId, provenanceId:controlled.provenanceId,
+    rightsId:controlled.rightsId, sourceSha256:figure.sourceSha256, evidenceSha256:sha256('license fixture'),
+    evidenceRef:'fixture-grant', owner:'Fixture', confirmed:true, licenseScope:'GLOBAL_WEB',
+    purposes:['web','storyboard'], portrait:'not_applicable', expiresAt:null };
+  await writeRights(sql, 'global', { ...grant, confirmed:true, purposes:['web'], licenseScope:'GLOBAL_WEB', portrait:'not_applicable',
+    evidenceSha256:sha256('previous license'), expiresAt:'2026-01-02T00:00:00Z' },'fixture','2026-01-01T00:00:00Z');
+  const beforeGrant = await sql.begin('read only', tx => currentRights(tx, 'global', { ...grant, draftVersion:3 }));
+  assert.equal(beforeGrant,null);
+  const registeredRights = await post(vision+'rights', grant);
+  assert.equal(registeredRights.statusCode,200,registeredRights.body);
+  assert.equal((await post(vision+'rights', grant)).statusCode,409);
+  const mediaCheck = () => post(geo+'v4/global/content/check', {
+    source:'Drawing', candidate:'Drawing', mode:'BRAND_RESTRUCTURE', bindings:[],
+    assets:[{kind:'ILLUSTRATION',placement:'PRODUCT',label:'Drawing',
+      provenanceId:controlled.provenanceId,rightsId:controlled.rightsId}],
+  });
+  assert.equal((await mediaCheck()).json().checks[0].state,'PASS');
+  const frame = await post(vision+'preview', selection);
+  assert.equal(frame.statusCode,200,frame.body.slice(0,300));
+  assert.match(frame.json().caption,/50 cabinets.*66 cabinets/);
+  const download = { selection, signature:frame.json().signature };
+  const bundle = await post(vision+'download', download);
+  assert.equal(bundle.statusCode,200,bundle.body.slice(0,200));
+  assert.ok(unzipSync(bundle.rawPayload)['caption.vtt']);
+  assert.equal((await post(vision+'download', { ...download, signature:'0'.repeat(64) })).statusCode,409);
+  assert.equal((await post(vision+'revoke', {...input,artifactId:doc.artifactId,assetId:figure.assetId,rightsId:controlled.rightsId,reason:'Revoked fixture'})).statusCode,200);
+  assert.equal((await post(vision+'download', download)).statusCode,422);
+  assert.equal((await post(vision+'rights', grant)).statusCode,409);
+  await blocked('MEDIA_AUTH_REVOKED');
+  assert.equal((await mediaCheck()).json().checks[0].state,'GRAY');
+  assert.equal(fetchSpy.mock.callCount(),0);
 
   // Frozen B014 signing fixture. This exercises Studio's binding and revocation before authoring UI exists.
   const expectedDigest = 'ce20b53bc998dbf10b2cc5b0228880bf7d2eb48821fa810eb1fd6ce19f4a55fd';

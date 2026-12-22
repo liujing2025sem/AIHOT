@@ -1,12 +1,18 @@
 import { z } from 'zod';
+import { studioInterlockReview } from '@aihot/contracts/studio-interlock';
+import { chipshowSiteForHostname } from '@aihot/contracts/chipshow-sites';
+import { audit as recordAudit } from '../audit.ts';
+import type { monitorWrite } from '@aihot/contracts/geo-v5';
 import type { Sql, Tx } from '../db.ts';
 import { sha256, stableJson } from '../lib/ids.ts';
 import {
   auditRecord,
+  belongsToSite,
   configRecord,
   indexRecord,
   runRecord,
   type Audit,
+  type ImportedReport,
   type Config,
   type Run,
   type Site,
@@ -14,6 +20,7 @@ import {
 import { validatePanel } from './geo-flows-engine.ts';
 import type { configWrite, runWrite } from '@aihot/contracts/geo-v4';
 
+export const RUN_MAX_BYTES = 256 * 1024;
 export const NS_GEO_V4 = 0x47454f34;
 export class GeoProblem extends Error {
   readonly statusCode: number;
@@ -85,6 +92,56 @@ export async function readSiteState(tx: Tx, site: Site): Promise<SiteState> {
     throw new GeoProblem(409, '索引引用与站点快照不一致');
   return { config, index, runs, audits };
 }
+const upgrade = z.object({ existing_url: z.union([z.httpUrl(), z.literal('')]).nullish() }).nullish();
+const taskRequest = z.object({
+  pitch: upgrade, editorial_plan: upgrade,
+  writing: z.object({
+    site: z.string().trim().min(1).optional(),
+    target_url: z.string().url().optional(),
+  }).passthrough().optional(),
+}).passthrough();
+export type DraftParent = { id: string; version: number; status: string; taskRequest: unknown; boundSite: string | null };
+
+function siteFromHost(raw: string | undefined): Site | null {
+  if (!raw) return null;
+  const url = URL.parse(raw.includes('://') ? raw : 'https://' + raw);
+  if (!url || !['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.port) return null;
+  return chipshowSiteForHostname(url.hostname)?.geoKey ?? null;
+}
+
+export function assertDraftBelongsToSite(site: Site, row: DraftParent, expectedVersion?: number) {
+  const request = decode(taskRequest, row.taskRequest);
+  const writing = request.writing;
+  const declaredSite = siteFromHost(writing?.site);
+  const targetSite = siteFromHost(writing?.target_url);
+  if (writing?.site && !declaredSite) throw new GeoProblem(409, '父稿属于非 Chipshow 站点');
+  if (writing?.target_url && !targetSite) throw new GeoProblem(409, '父稿目标地址不属于 Chipshow 站点');
+  if (declaredSite && targetSite && declaredSite !== targetSite)
+    throw new GeoProblem(409, '父稿站点与目标地址不一致');
+  const oldPages = [writing?.target_url, request.pitch?.existing_url, request.editorial_plan?.existing_url].flatMap(raw => raw ? [raw] : []);
+  if (oldPages.some(raw => !belongsToSite(raw, site))) throw new GeoProblem(409, '父稿不属于当前站点或目标语言不符');
+  const bound = [declaredSite, targetSite, row.boundSite?.toLowerCase(), ...oldPages.map(() => site)].filter(Boolean);
+  if (bound.some(value => value !== site) || (!bound.length && site !== 'global'))
+    throw new GeoProblem(409, '父稿不属于当前站点');
+  if (expectedVersion !== undefined && expectedVersion > row.version)
+    throw new GeoProblem(409, '父稿版本尚未存在');
+}
+
+export async function readDraftContext(tx: Tx, site: Site, draftId: string, version: number) {
+  const [row] = await tx<(DraftParent & { title: string | null; body: string | null; canonical: string | null; review: unknown })[]>`
+    SELECT d.id, d.version, d.status, t.request AS "taskRequest", d.document->'interlock'->>'site' AS "boundSite",
+      d.document->'interlock' AS review, d.document->>'title_en' AS title, d.document->>'body_en' AS body,
+      coalesce(d.document#>>'{interlock,canonicalUrl}', t.request#>>'{writing,target_url}',
+        nullif(t.request#>>'{editorial_plan,existing_url}',''), nullif(t.request#>>'{pitch,existing_url}','')) AS canonical
+    FROM studio_drafts d JOIN studio_tasks t ON t.id = d.task_id
+    WHERE d.id=${draftId}`;
+  if (!row) throw new GeoProblem(404, '本站没有这份父稿');
+  assertDraftBelongsToSite(site, row, version);
+  if (row.canonical && !belongsToSite(row.canonical, site)) throw new GeoProblem(409, '原稿的规范页不属于当前站点');
+  if (version !== row.version) throw new GeoProblem(409, '原稿版本已更新，请重新核对');
+  return { ...row, review: row.review === null ? null : decode(studioInterlockReview, row.review) };
+}
+
 export async function put(tx: Tx, name: string, value: unknown, actor: string) {
   await tx`INSERT INTO settings(key,value,updated_by) VALUES (${name},${tx.json(value as never)},${actor})
     ON CONFLICT (key) DO UPDATE SET value=excluded.value,updated_by=excluded.updated_by,updated_at=now()`;
@@ -92,45 +149,76 @@ export async function put(tx: Tx, name: string, value: unknown, actor: string) {
 const revision = (requested: number, actual: number) => {
   if (requested !== actual) throw new GeoProblem(409, '内容已有更新，请重新读取后保存');
 };
-export async function updateConfig(
-  db: Sql,
-  site: Site,
-  input: z.infer<typeof configWrite>,
-  actor: string,
-  asOf: string,
+type ConfigChange = { expectedRevision: number; requestId: string };
+export async function editConfig(
+  db: Sql, site: Site, input: ConfigChange, actor: string, asOf: string,
+  edit: (config: Config, tx: Tx) => Promise<Pick<Config, 'plan' | 'brand' | 'monitoring'>>,
 ) {
-  return withSiteTx(db, site, async (tx) => {
-    const { config } = await readSiteState(tx, site),
-      hash = sha256(stableJson(input));
+  return withSiteTx(db, site, async tx => {
+    const { config } = await readSiteState(tx, site);
+    const hash = sha256(stableJson(input));
     if (config.lastRequest?.id === input.requestId) {
       if (config.lastRequest.hash !== hash) throw new GeoProblem(409, '请求编号已用于不同内容');
-      return config;
+      return { config, replayed: true };
     }
     revision(input.expectedRevision, config.revision);
-    if (
-      config.plan &&
-      (input.plan.version < config.plan.version ||
-        (input.plan.version === config.plan.version &&
-          (stableJson(config.plan) !== stableJson(input.plan) ||
-            stableJson(config.brand.aliases) !== stableJson(input.brand.aliases) ||
-            stableJson(config.brand.competitors) !== stableJson(input.brand.competitors))))
-    )
-      throw new GeoProblem(409, '修改监测口径需要新计划版本');
-    const problem = validatePanel(input.plan, input.brand, []);
-    if (problem) throw new GeoProblem(422, problem);
     const next: Config = {
-      schemaVersion: 1,
-      plan: input.plan,
-      brand: input.brand,
-      revision: config.revision + 1,
-      updatedAt: asOf,
-      lastRequest: { id: input.requestId, hash },
+      ...config, ...await edit(config, tx), revision: config.revision + 1,
+      updatedAt: asOf, lastRequest: { id: input.requestId, hash },
     };
-    if (Buffer.byteLength(JSON.stringify(next)) > 131072) throw new GeoProblem(413, '配置超过保存上限');
+    if (Buffer.byteLength(JSON.stringify(next)) > 131072) throw new GeoProblem(413, '配置超过 128 KiB 保存上限');
     await put(tx, key('config', site), next, actor);
-    return next;
+    return { config: next, replayed: false };
   });
 }
+
+export async function updateConfig(
+  db: Sql, site: Site, input: z.infer<typeof configWrite>, actor: string, asOf: string,
+) {
+  const { config } = await editConfig(db, site, input, actor, asOf, async (current, tx) => {
+    const { plan, brand, unlocks = [] } = input;
+    const same = current.plan?.version === plan.version;
+    if ((current.plan && plan.version < current.plan.version) ||
+        (same && (stableJson(current.plan) !== stableJson(plan) ||
+          stableJson(current.brand.aliases) !== stableJson(brand.aliases) ||
+          stableJson(current.brand.competitors) !== stableJson(brand.competitors))))
+      throw new GeoProblem(409, '修改监测口径需要新计划版本');
+    const problem = validatePanel(plan, brand, []);
+    if (problem) throw new GeoProblem(422, problem);
+    const previous = new Map(current.brand.narratives.map(n => [n.entityId, n]));
+    const incoming = new Map(brand.narratives.map(n => [n.entityId, n]));
+    for (const row of current.brand.narratives) {
+      if (!row.locked) continue;
+      const next = incoming.get(row.entityId);
+      if (!next || next.expression !== row.expression)
+        throw new GeoProblem(409, '请先单独解锁品牌表达，再修改或删除');
+      if (!next.locked && !unlocks.some(u => u.entityId === row.entityId))
+        throw new GeoProblem(409, '解锁品牌表达须填写原因');
+    }
+    for (const { entityId, reason } of unlocks) {
+      if (!previous.get(entityId)?.locked || incoming.get(entityId)?.locked !== false)
+        throw new GeoProblem(422, '解锁项与当前品牌表达不一致');
+      await recordAudit(actor, 'studio.geo.unlock', key('config', site), reason, { entityId, locked: true },
+        { entityId, locked: false }, { db: tx, requestId: input.requestId });
+    }
+    const narratives = brand.narratives.map(n =>
+      previous.get(n.entityId)?.expression === n.expression ? n : { ...n, locked: true });
+    return { plan, brand: { ...brand, narratives }, monitoring: same ? current.monitoring : 'active' };
+  });
+  return config;
+}
+
+export function changeMonitoring(db: Sql, site: Site, input: z.infer<typeof monitorWrite>, actor: string, asOf: string) {
+  return editConfig(db, site, input, actor, asOf, async (current, tx) => {
+    if (!current.plan?.concepts.length || !current.plan.engines.length) throw new GeoProblem(409, '请先保存完整问题和模型');
+    const before = current.monitoring ?? 'active';
+    if (before === 'completed' || before === input.status) throw new GeoProblem(409, '请核对计划状态，已结束计划需新建版本');
+    await recordAudit(actor, 'studio.geo.monitoring', key('config', site), null, { status: before },
+      { status: input.status, version: current.plan.version }, { db: tx, requestId: input.requestId });
+    return { plan: current.plan, brand: current.brand, monitoring: input.status };
+  });
+}
+
 async function storeSnapshot(
   tx: Tx,
   site: Site,
@@ -144,7 +232,7 @@ async function storeSnapshot(
     list = isRun ? state.index.runs : state.index.audits,
     limit = isRun ? 24 : 20;
   const bytes = Buffer.byteLength(JSON.stringify(item));
-  if (bytes > (isRun ? 262144 : 65536)) throw new GeoProblem(413, '快照超过保存上限，请缩小输入范围');
+  if (bytes > (isRun ? RUN_MAX_BYTES : 65536)) throw new GeoProblem(413, '快照超过保存上限，请缩小输入范围');
   if (list.length >= limit) {
     const protectedIds = isRun
       ? new Set([
@@ -168,44 +256,51 @@ function replay(state: SiteState, id: string, signature: string) {
   if (existing && existing.hash !== signature) throw new GeoProblem(409, '请求编号已用于不同内容');
   return Boolean(existing);
 }
-export async function saveRun(
-  db: Sql,
-  site: Site,
-  input: z.infer<typeof runWrite>,
-  actor: string,
-  asOf: string,
-  sentinel?: Run['sentinel'],
+export function prepareRun(
+  state: SiteState, site: Site, input: Run['input'], asOf: string, sentinel?: Run['sentinel'], report?: ImportedReport,
 ) {
-  return withSiteTx(db, site, async (tx) => {
-    const state = await readSiteState(tx, site),
-      hash = sha256(stableJson(input));
-    if (replay(state, input.requestId, hash)) return { id: input.requestId, replayed: true };
-    const plan = state.config.plan;
-    if (!plan || plan.version !== input.planVersion) throw new GeoProblem(409, '请先保存对应版本的监测计划');
-    if (input.answers.some((a) => Date.parse(a.observedAt) > Date.parse(asOf)))
-      throw new GeoProblem(422, '回答观测时间不能在未来');
-    const invalid = validatePanel(plan, state.config.brand, input.answers);
-    if (invalid) throw new GeoProblem(422, invalid);
-    if (input.auditIds.some((id) => !state.audits.some((a) => a.id === id)))
-      throw new GeoProblem(422, '体检记录不属于当前站点');
-    const same = state.runs.find(
-      (r) =>
-        Date.parse(r.input.windowStart) === Date.parse(input.windowStart) &&
-        Date.parse(r.input.windowEnd) === Date.parse(input.windowEnd),
-    );
-    if ((same?.id ?? null) !== input.supersedesRunId) throw new GeoProblem(409, '同一观测窗口需要明确指定被修订的期数');
-    const run: Run = {
-      schemaVersion: 1,
-      id: input.requestId,
-      site,
-      createdAt: asOf,
-      plan,
-      aliases: [...new Set(['Chipshow', ...state.config.brand.aliases])],
-      input,
-      ...(sentinel ? { sentinel } : {}),
-    };
-    await storeSnapshot(tx, site, state, run, hash, actor);
-    return { id: run.id, replayed: false };
+  const hash = sha256(stableJson(report ? { input, report } : input));
+  if (replay(state, input.requestId, hash)) {
+    const run = state.runs.find(r => r.id === input.requestId);
+    if (!run) throw new GeoProblem(409, '该编号不属于监测报告');
+    return { run, hash, replayed: true };
+  }
+  const { plan, brand, monitoring } = state.config;
+  if (!plan || plan.version !== input.planVersion) throw new GeoProblem(409, '请先保存对应版本的监测计划');
+  if (monitoring === 'completed' || monitoring === 'paused') throw new GeoProblem(409, '当前计划未运行，不能写入新观测');
+  if (input.answers.some(a => Date.parse(a.observedAt) > Date.parse(asOf)))
+    throw new GeoProblem(422, '回答观测时间不能在未来');
+  const invalid = validatePanel(plan, brand, input.answers);
+  if (invalid) throw new GeoProblem(422, invalid);
+  if (input.sampling) {
+    const { versions } = input.sampling;
+    if (Object.keys(versions).length !== plan.engines.length || plan.engines.some(e => !Object.hasOwn(versions, e)))
+      throw new GeoProblem(422, '每个监测模型都需要对应版本');
+  }
+  if (input.auditIds.some(id => !state.audits.some(a => a.id === id)))
+    throw new GeoProblem(422, '体检记录不属于当前站点');
+  const same = state.runs.find(r => Date.parse(r.input.windowStart) === Date.parse(input.windowStart) &&
+    Date.parse(r.input.windowEnd) === Date.parse(input.windowEnd));
+  if ((same?.id ?? null) !== input.supersedesRunId) throw new GeoProblem(409, '同一观测窗口需要明确指定被修订的期数');
+  if (report && state.runs.some(r => r.report?.sourceBatchId === report.sourceBatchId &&
+      (Date.parse(r.input.windowStart) !== Date.parse(input.windowStart) || Date.parse(r.input.windowEnd) !== Date.parse(input.windowEnd))))
+    throw new GeoProblem(409, '该来源批次已经导入，请使用原编号回放');
+  const run: Run = {
+    schemaVersion: 1, id: input.requestId, site, createdAt: asOf, plan,
+    aliases: [...new Set(['Chipshow', ...brand.aliases])], competitors: brand.competitors, input,
+    ...(sentinel ? { sentinel } : {}), ...(report ? { report } : {}),
+  };
+  return { run, hash, replayed: false };
+}
+
+export async function saveRun(
+  db: Sql, site: Site, input: z.infer<typeof runWrite>, actor: string, asOf: string, sentinel?: Run['sentinel'], report?: ImportedReport,
+) {
+  return withSiteTx(db, site, async tx => {
+    const state = await readSiteState(tx, site);
+    const { run, hash, replayed } = prepareRun(state, site, input, asOf, sentinel, report);
+    if (!replayed) await storeSnapshot(tx, site, state, run, hash, actor);
+    return { id: run.id, replayed };
   });
 }
 export async function saveAudit(db: Sql, site: Site, audit: Audit, signature: string, actor: string) {

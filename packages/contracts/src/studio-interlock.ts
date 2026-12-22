@@ -41,6 +41,10 @@ export const reviewedFigureSchema = z.strictObject({
   slot: z.number().int().min(0).max(2), assetId: id, sourceSha256: hash, derivedJpgSha256: hash,
   webpPath: z.url(), webpSha256: hash, evidenceLevel: z.enum(['schematic', 'photograph']),
   licenseScope: z.enum(['GLOBAL_WEB','US_WEB','EU_WEB','US_EU_WEB','INTERNAL_ONLY']),
+  deterministic: z.boolean().optional(),
+  provenanceId: id.optional(), rightsId: id.optional(),
+  expiresAt: z.iso.datetime({ offset: true }).nullable().optional(),
+  revokedAt: z.iso.datetime({ offset: true }).nullable().optional(),
 });
 export type ReviewedFigure = z.infer<typeof reviewedFigureSchema>;
 export const studioInterlockReview = z.strictObject({

@@ -1,13 +1,14 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { z } from 'zod';
-import { studioInterlockReview, type AdoptedMedia, type InterlockDraftRequest, type StudioInterlockReview } from '@aihot/contracts/studio-interlock';
+import { CHIPSHOW_SITES, studioInterlockReview, type AdoptedMedia, type InterlockDraftRequest, type StudioInterlockReview } from '@aihot/contracts/studio-interlock';
 import type { Tx } from '../db.ts';
 import { artifactHash, sha256, type ReleaseCandidate } from '../geo-gate/index.ts';
 import type { BoundMediaAsset } from '../geo-gate/media.ts';
 import { stableJson } from '../lib/ids.ts';
 import { studioFigureLineage } from './studio-figure-lineage.ts';
 import { studioDeliveryCapabilities } from './studio-delivery.ts';
+import { checkRights, currentRights } from './studio-figure-auth.ts';
 
 const draftFields = z.object({
   title_en: z.string(), meta_description_en: z.string(), body_en: z.string(), source: z.object({ url: z.url() }),
@@ -113,6 +114,13 @@ export async function readAdoptedFigures(tx: Tx, studio: StudioInterlockDocument
       && !(sidecar.licenseScope === 'US_EU_WEB' && review.site !== 'GLOBAL')) {
       failures.add('MEDIA_LICENSE_SCOPE');
       continue;
+    }
+    const grant = await currentRights(tx, CHIPSHOW_SITES[review.site].geoKey,
+      { ...request, artifactId: review.artifactId, assetId: sidecar.assetId });
+    if (grant || sidecar.deterministic || sidecar.rightsId || sidecar.provenanceId || sidecar.expiresAt || sidecar.revokedAt) {
+      const issues = checkRights(grant, sidecar, { ...request, site: review.site, artifactId: review.artifactId }, 'web', new Date());
+      issues.forEach(code => failures.add(code));
+      if (issues.length) continue;
     }
     const jpg = await readFile(pick.localPreviewPath).catch((error: NodeJS.ErrnoException) => {
       if (error.code === 'ENOENT') return 'FIGURE_JPG_MISSING' as const;

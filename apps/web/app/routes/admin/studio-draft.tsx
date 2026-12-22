@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback, type Ref } from 'react';
-import { Link, useSearchParams } from 'react-router';
+import { Link, useLocation, useSearchParams } from 'react-router';
 import { ExternalLink, FileCheck2, FileText, History, Link2, LocateFixed, MessageSquareText, Save, ShieldAlert } from 'lucide-react';
 import { CATEGORIES } from '@aihot/industry/taxonomy';
 import type { StudioDeliverablesSummary, StudioLedgerSummary } from '@aihot/contracts/studio-ledger';
@@ -11,6 +11,7 @@ import { AdminPage, Card, Button, Badge, Field, Input, Select, Textarea, Time } 
 import { DirectPublish } from '../../features/admin/publishing';
 import { useDelivery, type DeliveryCapability } from '../../features/admin/delivery';
 import { ArticleWorkflow, type DraftStage } from '../../features/admin/workflow';
+import { EngineeringVision } from '../../features/admin/geo-engineering-vision';
 import { DraftCovers } from '../../features/admin/draft-covers';
 import { DraftLedgerCard } from '../../features/admin/draft-ledger-card';
 import { OPERATOR_STATUS_COPY } from '../../features/admin/operator-status-copy';
@@ -102,6 +103,7 @@ type Detail = {
   confirmed_issues: { issueId: string; fingerprint: string }[];
   gate: { blocked: boolean; findings: Finding[]; mandatoryReview: string[] };
   id: string; document: Document; status: string; version: number; updated_at: string;
+  geoSite: 'global' | 'us' | 'eu' | null;
   material: { title: string; body_text: string; revision: number };
   history: { created_at: string; actor: string; action: string; reason: string | null }[];
   wordpress: { ready: boolean; message: string | null; receipt: WordPressReceipt | null;
@@ -295,6 +297,8 @@ function Editor({ row, stage, stageHeadingRef, note, setNote }: { row: Detail; s
   const remaining = row.issues.items.filter(i => !i.confirmable || !confirmed.includes(i.id)).length;
   const [substantive, setSubstantive] = useState(false), [categories, setCategories] = useState<string[]>([]), [minutes, setMinutes] = useState(''), [fullReview, setFullReview] = useState(false);
   const [timingCategory, setTimingCategory] = useState('');
+  const { state } = useLocation();
+  const proposal = state?.rewrite;
   const [d, setD] = useState(row.document), [tab, setTab] = useState('en');
   const documentInput = useRef(row.document);
   const [englishReviewed,setEnglishReviewed]=useState(false);
@@ -445,6 +449,10 @@ function Editor({ row, stage, stageHeadingRef, note, setNote }: { row: Detail; s
     <ArticleWorkflow current={stage} draftId={row.id} directionTo={row.pitch_id ? '/admin/studio/pitch?id=' + encodeURIComponent(row.pitch_id) : '/admin/studio/pitch'} onStage={setStage} stageHeadingRef={stageHeadingRef} />
     <div className="mb-5 flex flex-wrap items-center gap-x-5 gap-y-2 rounded-card border border-line bg-surface px-4 py-3 text-xs text-ink-3">
       <span className="inline-flex items-center gap-2"><FileText className="size-4 text-accent" aria-hidden="true" />中文核对，英文交付</span>
+      {row.geoSite && !dirty && stage === 'review' &&
+        <Link className="font-medium text-accent" to={'/admin/studio/seo-geo?' + new URLSearchParams({
+          view: 'ops', pane: 'workshop', site: row.geoSite, draftId: row.id, draftVersion: String(row.version),
+        })}>核对 GEO 改写</Link>}
       <span>来源发布日期：{d.source.published_at ?? '尚待核实'}</span>
       <a href={d.source.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 font-medium text-accent"><Link2 className="size-3.5" aria-hidden="true" />打开原始来源</a>
       {row.material?.revision !== d.source.revision && <span className="text-hot">原文版本已变化，请重新建立采编任务核对。</span>}
@@ -452,6 +460,14 @@ function Editor({ row, stage, stageHeadingRef, note, setNote }: { row: Detail; s
 
     {dirty && stage !== 'review' && <p role="status" className="mb-5 rounded-control bg-amber-soft p-4 text-sm leading-7 text-amber-ink">正文还有未保存的修改。先保存，再继续配图和交付。<Button className="ml-3" onClick={() => setStage('review')}>返回审稿</Button></p>}
     <div hidden={stage !== 'review'}>
+    {proposal?.draftId === row.id && typeof proposal.candidate === 'string' && !dirty && proposal.candidate !== row.document.body_en &&
+      <Card title="工坊候选稿" className="mb-5">
+        {proposal.draftVersion === row.version ? <>
+          <p>应用后仍需保存并重新审稿，原来的批准不会沿用。</p>
+          <details><summary>查看候选英文</summary><pre className="whitespace-pre-wrap break-words">{proposal.candidate}</pre></details>
+          <Button disabled={busy} onClick={() => { change('body_en', proposal.candidate); setTab('en'); setEditingEnglish(true); }}>载入编辑器</Button>
+        </> : <p role="alert">原稿版本已变化，请回工坊重新核对。</p>}
+      </Card>}
     <Card title="这篇文章要确认什么" className="mb-5 draft-decision-summary">
       <p className="text-sm font-semibold leading-6">这篇帮助读者解决：{row.editorial_context?.scope_question || row.editorial_context?.question || row.document.title_zh}</p>
       <p className="mt-2 text-sm leading-6">{row.review_sync?.status === 'stale' ? '英文已更新，中文全文对照暂未同步。请按下方原句和建议核对当前英文。' : reviewExcerpt(row.document.review_zh) || '当前没有中文正文，可查看英文稿与依据。'}</p>
@@ -645,6 +661,8 @@ function Editor({ row, stage, stageHeadingRef, note, setNote }: { row: Detail; s
     </div>
 
     <section hidden={stage !== 'cover'} aria-label="配图" className="draft-stage-content space-y-5">
+      {stage === 'cover' && row.geoSite && row.status === 'approved' && !dirty &&
+        <EngineeringVision site={row.geoSite} draftId={row.id} draftVersion={row.version}/>}
       {stage === 'cover' && <DraftCovers key={coverReset} id={row.id} version={row.version} approved={row.status === 'approved'} disabled={busy || dirty} stage="cover" onEditStateChange={navigation.reportCoverEdit} onDelivery={() => setStage('delivery')} onReview={() => setStage('review')} />}
       <DraftFigures id={row.id} version={row.version} />
     </section>

@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { useLocation, useSearchParams } from 'react-router';
+import { useState } from 'react';
+import { useLocation, useRevalidator, useSearchParams } from 'react-router';
 import { beijingStamp } from '@aihot/contracts/time';
 import {
   dimensions,
@@ -15,12 +15,11 @@ import {
 import { IntentLink } from '../../components/ui/IntentLink';
 import { copyText } from '../../lib/clipboard';
 import { AdminPage } from './ui';
+import { EvidencePanel, ObservationPanel, ProductEvidence, RunPicker } from './geo-insights';
 import { GeoDrawer } from './geo-v4-drawer';
 import { Channels, CitationRadar, GscPanel, Remediation, RewritePanel } from './geo-v5-panels';
 import './geo-v4.css';
 
-export const panes = { discover: 'visibility', preflight: 'audit', ops: 'workshop', outcomes: 'impact' } as const;
-const viewNames = { discover: '找机会', preflight: '上线前把关', ops: '运营维护', outcomes: '成效回流' };
 const viewFor = { visibility: 'discover', audit: 'preflight', workshop: 'ops', impact: 'outcomes' } as const;
 export const paneNames = { visibility: '可见度洞察', audit: '官网体检', workshop: '内容工坊', impact: '回报观察' };
 export const siteNames = { global: '全球站', us: '美国站', eu: '欧洲站' };
@@ -34,35 +33,22 @@ const dimensionNames: Record<Dimension, string> = {
 export const statuses = { PASS: '通过', FAIL: '待修', PENDING_PM: '待批签', GRAY: '未判', NA: '不适用' };
 export const urlFor = (site: Site, pane: GeoPane, drawer?: string) =>
   '/admin/studio/seo-geo?' + new URLSearchParams({ view: viewFor[pane], pane, site, ...(drawer ? { drawer } : {}) });
-const quickLinks = [
-  { label: '体检一页', pane: 'audit', drawer: 'audit' },
-  { label: '导入监测', pane: 'visibility', drawer: 'import' },
-  { label: '生成 llms.txt', pane: 'workshop', drawer: 'llms' },
-  { label: '对比上期', pane: 'visibility', drawer: 'compare' },
-] as const;
-export function PaneSwitch({
-  view,
-  site,
-  active = false,
-}: {
-  view: keyof typeof panes;
-  site?: Site;
-  active?: boolean;
-}) {
-  const [current] = useSearchParams(),
-    requested = current.get('site');
-  site ??= requested === 'us' || requested === 'eu' ? requested : 'global';
-  const pane = panes[view];
-  return (
-    <nav aria-label="工作视图切换" className="geo-switch">
-      <IntentLink to={'?view=' + view + '&site=' + site} aria-current={!active ? 'page' : undefined}>
-        {viewNames[view]}
-      </IntentLink>
-      <IntentLink to={urlFor(site, pane)} aria-current={active ? 'page' : undefined}>
-        {paneNames[pane]}
-      </IntentLink>
-    </nav>
-  );
+export function GeoNavigation({ active }: { active?: GeoPane }) {
+  const [params] = useSearchParams();
+  const requested = params.get('site');
+  const site = requested === 'us' || requested === 'eu' ? requested : 'global';
+  return <nav aria-label="GEO 运营流程" className="geo-switch">
+    {(Object.keys(paneNames) as GeoPane[]).map(key =>
+      <IntentLink key={key} to={urlFor(site, key)} aria-current={key === active ? 'page' : undefined}>{paneNames[key]}</IntentLink>)}
+    {active && <details className="geo-other"><summary>更多工具</summary>
+      <div>
+        <IntentLink to={'?view=discover&site=' + site}>搜索与采编</IntentLink>
+        <IntentLink to={'?view=preflight&site=' + site}>稿件预检</IntentLink>
+        <IntentLink to={'?view=ops&site=' + site}>数据与费用</IntentLink>
+        <IntentLink to={'?view=outcomes&site=' + site}>发布登记</IntentLink>
+      </div>
+    </details>}
+  </nav>;
 }
 export async function readGeo<T>(site: Site, path: string, signal?: AbortSignal): Promise<T> {
   const r = await fetch('/api/admin/studio/seo-geo/v4/' + site + path, {
@@ -70,30 +56,16 @@ export async function readGeo<T>(site: Site, path: string, signal?: AbortSignal)
     headers: { accept: 'application/json' },
     signal,
   });
-  if (!r.ok) throw Error('证据读取失败，请重试');
+  if (!r.ok) {
+    if (r.headers.get('content-type')?.includes('json')) {
+      const body = await r.json();
+      if (typeof body.detail === 'string') throw Error(body.detail);
+    }
+    throw Error('证据读取失败，请重试');
+  }
   return r.json();
 }
 type FirstRead = { data?: Overview; error?: string };
-function useOverview(site: Site, first: FirstRead) {
-  const [version, setVersion] = useState(0),
-    [value, setValue] = useState<{ site: Site; data?: Overview; error?: string }>();
-  useEffect(() => {
-    if (!version) return;
-    const c = new AbortController();
-    setValue(undefined);
-    readGeo<Overview>(site, '/overview', c.signal).then(
-      (data) => {
-        if (!c.signal.aborted) setValue({ site, data });
-      },
-      () => {
-        if (!c.signal.aborted) setValue({ site, error: '证据读取失败' });
-      },
-    );
-    return () => c.abort();
-  }, [site, version]);
-  const result = version && value?.site === site ? value : first;
-  return { data: result.data, error: result.error, reload: () => setVersion((v) => v + 1) };
-}
 function ReadState({ error, reload }: { error?: string; reload: () => void }) {
   return (
     <div className="geo-read" role="status">
@@ -156,7 +128,8 @@ function decisionLink(card: Decision, site: Site) {
 export function WorkbenchGeo({ first }: { first: FirstRead }) {
   const [params] = useSearchParams(),
     site = params.get('site') === 'eu' ? 'eu' : params.get('site') === 'us' ? 'us' : 'global';
-  const { data, error, reload } = useOverview(site, first);
+  const { data, error } = first;
+  const { revalidate: reload } = useRevalidator();
   return (
     <section className="geo-surface geo-l0" aria-labelledby="geo-pulse-title">
       <header className="geo-heading">
@@ -215,7 +188,7 @@ function FlowBars({ data }: { data: Overview }) {
   return (
     <section aria-label="五维表现" className="geo-section">
       <header className="geo-heading">
-        <h2>五维表现</h2>
+        <h2>本地五维表现</h2>
         <span>
           {f.total === null
             ? '待五维齐全（缺' +
@@ -228,18 +201,16 @@ function FlowBars({ data }: { data: Overview }) {
         </span>
       </header>
       {dimensions.map((d) => {
-        const m = f.scores[d],
-          base = diff?.before[d].score,
-          delta = diff?.changes[d];
+        const m = f.scores[d];
         return (
           <div className="geo-bar" key={d}>
             <span>{dimensionNames[d]}</span>
             <div className={'geo-track' + (m.score === null ? ' missing' : '')} aria-hidden="true">
               {m.score !== null && <i style={{ width: m.score + '%' }} />}
-              {base != null && <b style={{ left: base + '%' }} />}
             </div>
             <span className="geo-bar-value">
-              {m.score === null ? '未判 · ' + m.reason : m.score.toFixed(1) + (delta ? ' · ' + delta : '')}
+              {m.score === null ? '未判 · ' + m.reason : m.score.toFixed(1)}
+              {m.score !== null && <small className="geo-fraction">{Number(m.numerator?.toFixed(3))} / {m.denominator}</small>}
             </span>
           </div>
         );
@@ -247,6 +218,15 @@ function FlowBars({ data }: { data: Overview }) {
       <p className="geo-note">
         已观测 {f.observed}/{f.planned} 个回答位置 · 无品牌问题 {f.nc} 个 · 含品牌问题 {f.bc} 个
       </p>
+      {diff && <details>
+        <summary>两期共同样本变化 · {diff.comparable ? diff.paired + ' 份配对回答' : diff.reason}</summary>
+        {diff.comparable && <>
+          <p>按两期各自结束日计算，整期得分见上方。</p>
+          {dimensions.map(d => <p key={d}>{dimensionNames[d]} · {diff.changes[d]
+            ? diff.before[d].score!.toFixed(1) + ' → ' + diff.after[d].score!.toFixed(1) + '（' + diff.changes[d] + '）'
+            : '样本或证据不足'}</p>)}
+        </>}
+      </details>}
       {f.scores.FI.reason === '计划样本不足' && (
         <p className="geo-note">
           请配置至少 10 个无品牌问题、5 个含品牌问题和 2 个引擎。无品牌问题中至少 5 个用于选型。
@@ -367,85 +347,64 @@ function AuditRules({ audit }: { audit: AuditView }) {
     </section>
   );
 }
+function AuditHistory({ data, current }: { data: Overview; current: AuditView }) {
+  const [, set] = useSearchParams();
+  const [previous, choose] = useState('');
+  const options = data.audits.filter(a => a.id !== current.id && a.pageKind === current.pageKind &&
+    a.targetUrl === current.targetUrl && a.observedAt < current.observedAt);
+  const prior = options.find(a => a.id === previous) ?? options[0];
+  return <section className="geo-section">
+    <div className="geo-form-grid">
+      <label>选择体检快照<select value={current.id} onChange={e => set(p => {
+        p.set('audit', e.target.value); p.delete('rule'); return p;
+      })}>
+        {data.audits.map(a => <option key={a.id} value={a.id}>{beijingStamp(a.observedAt)} · {a.targetUrl}</option>)}</select></label>
+      {prior && <label>选择同页旧版<select value={prior.id} onChange={e => choose(e.target.value)}>
+        {options.map(a => <option key={a.id} value={a.id}>{beijingStamp(a.observedAt)} · {a.contentHash.slice(0, 8)}</option>)}</select></label>}
+    </div>
+    {prior && <details open><summary>复检变化 · {prior.contentHash === current.contentHash ? '页面内容相同' : '页面已有修订'}</summary>
+      {current.rules.every(r => r.state === prior.rules.find(p => p.id === r.id)?.state) && <p>各项状态与旧版相同。</p>}
+      {current.rules.map(rule => {
+        const old = prior.rules.find(r => r.id === rule.id);
+        return old && old.state !== rule.state && <p key={rule.id}>{rule.id} · {rule.title} · {statuses[old.state]} → {statuses[rule.state]}</p>;
+      })}
+    </details>}
+    <IntentLink to={urlFor(data.site,'audit','audit') + '&audit=' + current.id} state={{ geoDrawer: true }}>用同一网址复检</IntentLink>
+  </section>;
+}
+
 function Results({ pane, data }: { pane: GeoPane; data: Overview }) {
   const site = data.site,
     [params] = useSearchParams(),
     audit = data.audits.find((a) => a.id === params.get('audit')) ?? data.audits[0];
-  const group = params.get('by') ?? '引擎';
+  const selected = params.get('runId') ?? data.runs[0]?.id;
+  if (pane === 'audit' && params.has('audit') && !data.audits.some(a => a.id === params.get('audit')))
+    return <p role="alert">找不到所选快照，请核对站点或返回体检列表。</p>;
   if (pane === 'visibility')
     return (
       <>
+        <RunPicker data={data} selected={selected} />
+        <ObservationPanel key={[selected,params.get('conceptId'),params.get('engineId')].join('/')} data={data} id={selected} />
         <FlowBars data={data} />
-        <CitationRadar data={data} />
-        <section className="geo-section">
-          <header className="geo-heading">
-            <h2>回答与引用</h2>
-            <nav aria-label="回答分组">
-              {['引擎', '主题', '引用来源', '问题类型'].map((g) => (
-                <IntentLink
-                  key={g}
-                  to={urlFor(site, pane) + '&by=' + encodeURIComponent(g)}
-                  aria-current={group === g ? 'page' : undefined}
-                >
-                  {g}
-                </IntentLink>
-              ))}
-            </nav>
-          </header>
-          {data.breakdown.some((r) => r.group === group) ? (
-            <table>
-              <caption>{group}观测明细</caption>
-              <thead>
-                <tr>
-                  <th>名称</th>
-                  <th>已观测</th>
-                  <th>提及</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.breakdown
-                  .filter((r) => r.group === group)
-                  .slice(0, 5)
-                  .map((r) => (
-                    <tr key={r.label}>
-                      <td>{r.label}</td>
-                      <td>{r.observed}</td>
-                      <td>{r.mentions}</td>
-                    </tr>
-                  ))}
-              </tbody>
-            </table>
-          ) : (
-            <p>导入含原始回答的监测记录后，可查看{group}明细。</p>
-          )}
-          {data.flow.risks.length > 0 && <p>已确认冲突 · {data.flow.risks.join('、')}</p>}
-          {data.flow.pending.length > 0 && <p>待批签 · {data.flow.pending.join('、')}</p>}
-          <IntentLink to={urlFor(site, pane, 'compare')} state={{ geoDrawer: true }}>
-            查看两期对比
-          </IntentLink>
-        </section>
+        <CitationRadar site={site} id={selected} />
       </>
     );
   if (pane === 'audit')
     return (
       <>
-        <GscPanel key={'gsc-' + audit?.id} site={site} url={audit?.targetUrl} />
-        <Remediation key={audit?.id} site={site} id={audit?.id} />
-        {audit ? (
+        {audit ? <>
+          <AuditHistory data={data} current={audit}/>
           <AuditRules audit={audit} />
-        ) : (
-          <section className="geo-section">
-            <h2>检查一页官网源代码</h2>
-            <p>粘贴首页或产品页后，可查看 18 项检查与逐项修复工单。</p>
-            <IntentLink to={urlFor(site, pane, 'audit')} state={{ geoDrawer: true }}>
-              体检一页
-            </IntentLink>
-          </section>
-        )}
+        </> : <section className="geo-section">
+          <h2>检查一页官网源代码</h2>
+          <p>选择「体检一页」，粘贴首页或产品页后即可查看 18 项检查和修复建议。</p>
+        </section>}
+        <Remediation key={audit?.id} site={site} id={audit?.id} />
+        <GscPanel key={'gsc-' + audit?.id} site={site} url={audit?.targetUrl} />
         <section className="geo-section">
           <h2>内容与工业视觉</h2>
           <p>核对型号、参数、真实素材来源与使用授权。</p>
-          <IntentLink to={urlFor(site, pane, 'rewrite')} state={{ geoDrawer: true }}>
+          <IntentLink to={urlFor(site, 'workshop')}>
             打开证据自检
           </IntentLink>
         </section>
@@ -461,7 +420,6 @@ function Results({ pane, data }: { pane: GeoPane; data: Overview }) {
               ['schema', '结构化数据'],
               ['faq', '采购问答'],
               ['llms', '机器可读导航'],
-              ['rewrite', '改写对照'],
             ].map(([d, l]) => (
               <IntentLink key={d} to={urlFor(site, pane, d)} state={{ geoDrawer: true }}>
                 {l} ↗
@@ -471,8 +429,9 @@ function Results({ pane, data }: { pane: GeoPane; data: Overview }) {
           <p className="geo-note">
             已读取 {data.facts.available} 条商业记录，其中 {data.facts.approved} 条具备本站公开批签。
           </p>
+          <ProductEvidence site={site}/>
         </section>
-        <RewritePanel site={site} />
+        <RewritePanel key={params.get('draftId') + ':' + params.get('draftVersion')} site={site} />
         <section className="geo-section">
           <h2>待修工单</h2>
           {audit?.rules.some((r) => r.state === 'FAIL' || r.state === 'PENDING_PM') ? (
@@ -524,16 +483,25 @@ function Results({ pane, data }: { pane: GeoPane; data: Overview }) {
         </p>
         <MoneyLine data={data} />
       </section>
+      <section className="geo-section">
+        <h2>费用核对</h2>
+        <div className="geo-actions">
+          <IntentLink to={'?view=ops&site=' + site}>核对工作台调用与费用</IntentLink>
+          {site === 'global' && <IntentLink to={urlFor(site, pane, 'import') + '&source=credits'}>核对厂商积分</IntentLink>}
+        </div>
+      </section>
     </>
   );
 }
 export function GeoPanePage({ site, pane, first }: { site: Site; pane: GeoPane; first: FirstRead }) {
   const [params] = useSearchParams(),
     location = useLocation(),
-    { data, error, reload } = useOverview(site, first),
+    { data, error } = first,
+    { revalidate: reload } = useRevalidator(),
     drawer = params.get('drawer');
   return (
-    <AdminPage title={paneNames[pane]} actions={<PaneSwitch view={viewFor[pane]} site={site} active />}>
+    <AdminPage title={paneNames[pane]}>
+      <GeoNavigation active={pane} />
       <div className="geo-surface geo-page">
         <div className="geo-toolbar">
           <nav aria-label="查看站点">
@@ -543,22 +511,17 @@ export function GeoPanePage({ site, pane, first }: { site: Site; pane: GeoPane; 
               </IntentLink>
             ))}
           </nav>
-          <IntentLink to={urlFor(site, pane, 'config')} state={{ geoDrawer: true }}>
-            站点 GEO 配置
-          </IntentLink>
+          {pane === 'audit' ? <IntentLink to={urlFor(site, pane, 'audit')} state={{ geoDrawer: true }}>体检一页</IntentLink>
+            : <IntentLink to={urlFor(site, pane, 'config')} state={{ geoDrawer: true }}>品牌与计划</IntentLink>}
         </div>
-        <nav className="geo-quick" aria-label="快捷操作">
-          {quickLinks.map((q) => (
-            <IntentLink key={q.label} to={urlFor(site, q.pane, q.drawer)} state={{ geoDrawer: true }}>
-              {q.label}
-            </IntentLink>
-          ))}
-        </nav>
         {data ? (
           data.newer ? (
             <p role="status">数据版本较新，请更新工作台后再核对。</p>
           ) : (
-            <Results key={site} pane={pane} data={data} />
+            <>
+              <Results key={site} pane={pane} data={data} />
+              <EvidencePanel key={params.toString()} data={data} pane={pane}/>
+            </>
           )
         ) : (
           <ReadState error={error} reload={reload} />
@@ -567,7 +530,6 @@ export function GeoPanePage({ site, pane, first }: { site: Site; pane: GeoPane; 
           <GeoDrawer
             key={site + ':' + drawer}
             drawer={drawer}
-            pane={pane}
             site={site}
             data={data}
             reload={reload}

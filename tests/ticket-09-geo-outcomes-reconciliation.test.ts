@@ -4,7 +4,7 @@ import { after, test } from 'node:test';
 import Fastify from 'fastify';
 import { config } from '@aihot/backend/config';
 import { closeDb, sql } from '@aihot/backend/db';
-import { GEO_CITATIONS_SETTINGS_KEY, GEO_OUTCOMES_SETTINGS_KEY, GEO_INQUIRIES_SETTINGS_KEY, GEO_PAGE_CLICKS_SETTINGS_KEY, listPublishedGeoOutcomes } from '@aihot/backend/studio/studio-geo-outcomes';
+import { GEO_CITATIONS_SETTINGS_KEY, GEO_OUTCOMES_SETTINGS_KEY, GEO_INQUIRIES_SETTINGS_KEY, GEO_PAGE_CLICKS_SETTINGS_KEY, listPublishedGeoOutcomes, readGeoOutcomeProjection } from '@aihot/backend/studio/studio-geo-outcomes';
 import { formatQualifiedInquiries, type GeoOutcomesPanel, type PublishedGeoOutcomeView } from '@aihot/contracts/studio-seo-geo';
 import { registerAdminStudioSeoGeo } from '../apps/api/src/routes/admin-studio-seo-geo.ts';
 import { registration, window, observation, citation, confirmation } from '../scripts/export-ticket09-outcomes-preview.ts';
@@ -197,6 +197,20 @@ test('PG17 reconciles page windows, citation evidence and sales coverage under c
   assert.equal(verified.outcomes[0].publicationState,'published_verified');
   assert.equal(verified.summary.qualifiedInquiriesTotal,null);
   assert.equal(verified.summary.googleOrganicClicksTotal,null);
+  const revised = { ...prod, publishedAt:'2026-12-01', draftVersion:3, publishReceiptId:'r3-clearance' };
+  await sql`UPDATE studio_drafts SET version=3 WHERE id=${id}`;
+  await ok('',revised);
+  const revisionReceipt = { ...receipt, id:revised.publishReceiptId, version:3 };
+  await sql`INSERT INTO audit_log(actor,action,subject,after) VALUES('fixture','studio.publishing.receipt',
+    ${'studio-publication:'+revisionReceipt.id},${sql.json(revisionReceipt)})`;
+  const { history } = await readGeoOutcomeProjection(sql, prod.site);
+  assert.equal(history.length,1);
+  assert.equal(history[0].publishedAt, prod.publishedAt);
+  assert.equal(history[0].verified,true);
+  assert.equal(history[0].citations.length,1);
+  await sql`INSERT INTO audit_log(actor,action,subject,after) VALUES('fixture','studio.publishing.receipt',
+    ${'studio-publication:'+receipt.id},${sql.json({ ...receipt, status:'withdrawn' })})`;
+  assert.equal((await readGeoOutcomeProjection(sql,prod.site)).history[0].publishedAt,revised.publishedAt);
   const removed = await app.inject({method:'DELETE',url:base+'/'+prod.id,headers:{'x-csrf-token':'dev'}});
   assert.equal(removed.statusCode,200);
   assert.deepEqual(await get(production),baseline);

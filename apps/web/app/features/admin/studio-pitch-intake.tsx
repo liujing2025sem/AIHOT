@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { Link, useLocation, useNavigate } from 'react-router';
 import { useAdminAction } from './action';
 import { Badge, Button, Card, Field, Input, Select, Textarea } from './ui';
 import {
@@ -63,11 +63,15 @@ export function History({ rows, activeId }: { rows: PitchRow[]; activeId?: strin
 }
 
 export function NewPitch({ question, missing }: { question: SavedQuestion | null; missing: boolean }) {
-  const [raw, setRaw] = useState(question?.document.question ?? '');
+  const { state } = useLocation();
+  const suggestion = typeof state?.geoTopic === 'string' ? state.geoTopic : '';
+  const [raw, setRaw] = useState(question?.document.question ?? suggestion);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [checked, setChecked] = useState(false);
-  const [output, setOutput] = useState<OutputType>(question?.document.existing_url ? 'update' : 'auto');
-  const [url, setUrl] = useState(question?.document.existing_url ?? '');
+  const suggestedUrl = typeof state?.geoSourceUrl === 'string' ? httpUrl(state.geoSourceUrl) : '';
+  const originalUrl = question ? question.document.existing_url : suggestedUrl;
+  const [output, setOutput] = useState<OutputType>(originalUrl ? 'update' : 'auto');
+  const [url, setUrl] = useState(originalUrl ?? '');
   const [links, setLinks] = useState('');
   const { run, busy, pending } = useAdminAction();
   const navigate = useNavigate();

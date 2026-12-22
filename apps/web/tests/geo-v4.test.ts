@@ -12,15 +12,21 @@ before(async () => {
       if (url.pathname.includes('/seo-geo/v4/')) {
         calls.push(url.pathname);
         if (url.pathname.endsWith('/global/overview')) return {
-          site: 'global', lamps: [], audits: [], pages: [], breakdown: [], diff: null, facts: { available: 0, approved: 0 },
+          site: 'global', schedule: { revision: 1, status: 'active', version: 1, dueAt: null }, lamps: [], audits: [], pages: [], breakdown: [], opportunities: [], diff: null, facts: { available: 0, approved: 0 },
           runs: [{ id: 'sample', start: '2026-01-01', end: '2026-01-07' }],
           money: { valid: null, highIntent: null, ai: null, display: '未测' },
           flow: { scores: Object.fromEntries(['FI', 'LO', 'OV', 'WS', 'SI'].map(d => [d, { score: null, reason: '缺少观测' }])),
             total: null, observed: 0, planned: 1, nc: 1, bc: 0, mature: 0, risks: [], pending: [] },
         };
+        if (url.pathname.endsWith('/global/config')) return {
+          schemaVersion:1, revision:1, updatedAt:null, lastRequest:null,
+          plan:{ version:1, concepts:[{conceptId:'case', topic:'service', track:'NC', rankEligible:true, prompt:'Which service plan?', factIds:[]}],
+            engines:['chatgpt'], targets:[], cadenceDays:7 },
+          brand:{ aliases:['Chipshow'], competitors:[], narratives:[{ entityId:'C-Slim', expression:'Reviewed words', locked:true }] },
+        };
         if (url.pathname.endsWith('/global/runs/sample/citation-radar')) return {
           site: 'global', runId: 'sample', asOf: '2026-01-07T00:00:00Z', awaitingAnswers: true, ncAnswers: 0, totalCitations: 0,
-          sourceBreakdown: { firstPartyChipshow: null, competitor: null, brandSeededOffsite: null, independentAuthority: null },
+          historicalClassification: true, sourceBreakdown: { firstPartyChipshow: null, competitor: null, brandSeededOffsite: null, unverifiedOffsite: null },
           firstPartyBySite: { global: 0, us: 0, eu: 0 }, competitorCitations: [], engineBreakdown: [], domains: [],
           gapPrompts: [], seedingTargets: [], markdownBrief: 'Brief',
         };
@@ -67,6 +73,45 @@ test('390-width audit drawer is URL-addressable and browser Back closes it befor
   await expect(p.getByRole('dialog')).toHaveCount(0);
   assert.ok(p.url().includes('pane=audit'));
   assert.ok(!calls.some((u) => u.endsWith('/audits/live')));
+});
+
+test('a locked product prefix stays editable on a new row and summary imports are read only', async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport:{width:390,height:844} });
+  const writes:string[] = [];
+  page.on('request', req => { if (req.method() === 'POST' || req.method() === 'PUT') writes.push(req.url()); });
+  await visit(page, web.origin + '/admin/studio/seo-geo?pane=visibility&site=global');
+  await page.getByRole('link',{name:'品牌与计划'}).click();
+  await page.getByRole('button',{name:'添加品线表达'}).click();
+  const inputs = page.getByLabel('产品编号');
+  await expect(inputs.first()).toBeDisabled();
+  await inputs.last().fill('C-Slim');
+  await expect(inputs.last()).toBeEditable();
+  await inputs.last().fill('C-Slim-Pro');
+  await page.getByRole('button',{name:'下一步 · 买家问题'}).click();
+  await page.getByText('载入整套计划与目标页').click();
+  const plan = { site:'global', source:'Test plan', plan:{ version:1, cadenceDays:7, engines:['gemini'], targets:[],
+    concepts:[{ conceptId:'q1', track:'NC', topic:'Assembly', prompt:'Which cabinet size fits?', rankEligible:true, factIds:[] }] } };
+  const file = (body:unknown) => ({ name:'fixture.json', mimeType:'application/json', buffer:Buffer.from(JSON.stringify(body)) });
+  await page.getByLabel('计划文件（JSON）').setInputFiles(file({ ...plan, site:'eu' }));
+  await expect(page.getByRole('dialog').getByRole('alert')).toContainText('站点');
+  await page.getByLabel('计划文件（JSON）').setInputFiles(file(plan));
+  await expect(page.getByLabel('实际问法')).toHaveValue('Which cabinet size fits?');
+  await page.getByRole('button',{name:'关闭抽屉'}).click();
+  await page.getByRole('link',{name:'导入监测'}).click();
+  await page.getByRole('dialog').getByRole('combobox').first().selectOption('summary');
+  await page.getByLabel('历史汇总 JSON').setInputFiles(file({
+    source:'Synthetic', workspace_id:255, brand:'Chipshow', domain:'https://www.chipshow.com',market:'United States (US)',
+    flows_overall:0, dimensions:{FI_findability:0,LO_leading_orientation:0,OV_origin_verification:0,WS_website_structure:0,SI_spread_index:0},
+    nc_mention_rate_pct:0,nc_mentions:'0/5',nc_brand_rank:'unranked',bc_recommendation_rate_pct:50,bc_recommendations:'1/2',
+    platform_citation_share_pct:{},total_nc_citations:0,total_nc_citation_rank:0,ws_audit_blockers:[],
+    topics_nc_pct:[{id:'T1',topic:'Customer service documents',chipshow_pct:0,leader:'Unknown'}],
+  }));
+  await page.getByRole('button',{name:'只读预检'}).click();
+  await expect(page.getByText(/未点名提及 0\/5/)).toBeVisible();
+  await expect(page.getByRole('link',{name:'带到选题'})).toBeVisible();
+  assert.deepEqual(writes,[]);
 });
 
 test('V5 panels preserve unmeasured values and contain long content at both viewport sizes', async t => {

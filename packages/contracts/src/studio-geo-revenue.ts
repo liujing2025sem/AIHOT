@@ -99,7 +99,7 @@ export const PublishedGeoOutcomeSchema = z.object({
   linkedSeries: z.array(z.string().trim().min(1).max(40)).max(8).default([]),
   citations: z.array(AiCitationSnapshotSchema).default([]),
   qualifiedInquiriesCount: z.int().nonnegative().nullable().default(null),
-  versionHistory: z.array(z.object({draftVersion:z.int().positive(), publishedAt:z.iso.date()}).strict()).optional(),
+  versionHistory: z.array(z.object({draftVersion:z.int().positive(), publishedAt:z.iso.date(), publishReceiptId:opaqueId.optional()}).strict()).optional(),
   updatedAt: z.iso.datetime({ offset: true }).optional(),
 }).strict();
 export type PublishedGeoOutcome = z.infer<typeof PublishedGeoOutcomeSchema>;

@@ -70,7 +70,7 @@ export async function dryRunInterlockPreflight(db: postgres.Sql, source: string 
   return db.begin('isolation level repeatable read read only', tx => readPreflight(tx, source, suppliedDoc, config));
 }
 
-async function readPreflight(tx:postgres.TransactionSql, source:string | InterlockDraftRequest, suppliedDoc?:CandidateDocument,
+export async function readPreflight(tx:postgres.TransactionSql, source:string | InterlockDraftRequest, suppliedDoc?:CandidateDocument,
   config:GateConfig = wave12InterlockPreset, targetSite?:StudioInterlockDocument['review']['site']):Promise<Snapshot> {
   const policy = {...config, requireMediaLineage:true};
   const loaded = typeof source === 'string' ? undefined : await readStudioInterlockDocument(tx, source);

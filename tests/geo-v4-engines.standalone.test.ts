@@ -99,6 +99,7 @@ const run: Run = {
   aliases: ['Chipshow'],
   input: {
     requestId: '20123456-7890-4123-8123-123456789012',
+    sampling: { market: 'US', language: 'en', round: 1, versions: { a: 'v1', b: 'v1' } },
     planVersion: 1,
     windowStart: start,
     windowEnd: day,
@@ -134,6 +135,11 @@ test('A: fixed weights, missing dimension leaves total unknown', () => {
   assert.equal(s.scores.SI.score, null);
   assert.equal(s.total, null);
   assert.equal(s.scores.FI.score, 100);
+});
+test('a shared landing page is scored once even when multiple buyer questions point to it', () => {
+  const shared = structuredClone(run);
+  shared.plan.targets.push({ conceptId: 'c1', url: url + '?utm_source=more' });
+  assert.deepEqual(score(shared).scores.WS, score().scores.WS);
 });
 test('B: repeated official citations contribute once per answer; independent evidence is worth half', () => {
   const r = structuredClone(run);
@@ -361,6 +367,25 @@ test('historical SI uses observations available at each cutoff, including Beijin
   history[0]!.inquiries.splice(0, 1);
   assert.equal(pagesAt(history, next.input.windowEnd)[0]!.qualified, null);
 });
+test('comparable observations require the same prompt and sampling profile, with missing answers paired out', () => {
+  const later = structuredClone(run);
+  later.input.windowStart = day;
+  later.input.windowEnd = '2026-12-15T00:00:00Z';
+  later.plan.concepts[0].prompt = 'Which other venue?';
+  later.input.answers.splice(2,1);
+  const pair = () => compareRuns(run, later, evidence, () => [], []);
+  assert.deepEqual(pair().coverage, { before:28, after:27 });
+  assert.equal(pair().paired,27);
+  assert.deepEqual(pair().nc,{ before:17, after:17, total:17 });
+  later.input.sampling!.versions.b = 'v2';
+  assert.equal(pair().slots,14);
+  later.input.sampling!.market = 'DE';
+  assert.equal(pair().comparable,false);
+  assert.equal(pair().nc,null);
+  assert.equal(pair().added,null);
+  assert.equal(pair().deltas.FI,null);
+});
+
 test('two confirmed drops generate both the red light and its comparison action', () => {
   const periods = ['01', '08', '15'].map((date, n) => {
     const r = structuredClone(run);

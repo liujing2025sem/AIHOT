@@ -26,7 +26,7 @@ const gray = (reason: string): Measure => ({ score: null, numerator: null, denom
 export function validatePanel(plan: Plan, brand: Config['brand'], answers: Answer[]) {
   const aliases = ['Chipshow', ...brand.aliases],
     competitors = brand.competitors.flatMap((c) => [c.name, ...c.aliases]);
-  const includes = (s: string, terms: string[]) => terms.some((term) => s.toLowerCase().includes(term.toLowerCase()));
+  const includes = (s: string, terms: string[]) => terms.some(term => containsName(s, term));
   for (const c of plan.concepts) {
     if (
       (c.track === 'NC' && includes(c.prompt, [...aliases, ...competitors])) ||
@@ -38,10 +38,20 @@ export function validatePanel(plan: Plan, brand: Config['brand'], answers: Answe
     answers.some((a) => !plan.engines.includes(a.engineId) || !plan.concepts.some((c) => c.conceptId === a.conceptId))
   )
     return '回答没有对应的计划槽位';
+  if (answers.some(a => a.recommendation && plan.concepts.find(c => c.conceptId === a.conceptId)?.track !== 'BC'))
+    return '推荐标注只适用于含品牌问题';
   return null;
 }
+function containsName(text: string, alias: string) {
+  const name = alias.toLowerCase(), value = text.toLowerCase();
+  if (!/^[a-z0-9].*[a-z0-9]$|^[a-z0-9]$/.test(name)) return value.includes(name);
+  for (let i = value.indexOf(name); i !== -1; i = value.indexOf(name, i + name.length)) {
+    if (!/[a-z0-9]/.test(value.charAt(i - 1) + value.charAt(i + name.length))) return true;
+  }
+  return false;
+}
 export function mentions(answer: Answer, aliases: string[]) {
-  return aliases.some((a) => answer.text.toLowerCase().includes(a.toLowerCase()));
+  return aliases.some(a => containsName(answer.text, a));
 }
 export function claimResults(answer: Answer, evidence: RawEvidence) {
   const pending: string[] = [],
@@ -121,6 +131,16 @@ export function scoreFlows(
     nc.length >= bc.length &&
     nc.filter((c) => c.rankEligible).length >= 5 &&
     (plan?.engines.length ?? 0) >= 2;
+  const counts = new Map<string, number>();
+  const rankedCounts = new Map<string, number>();
+  for (const a of answers) {
+    const key = slot(concepts.get(a.conceptId)!.track, a.engineId);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+    const c = concepts.get(a.conceptId)!;
+    if (c.track === 'NC' && c.rankEligible) rankedCounts.set(a.engineId, (rankedCounts.get(a.engineId) ?? 0) + 1);
+  }
+  const ncMissing = plan?.engines.some(e => (counts.get(slot('NC', e)) ?? 0) * 10 < nc.length * 9);
+  const bcMissing = plan?.engines.some(e => (counts.get(slot('BC', e)) ?? 0) * 10 < bc.length * 9);
   const reason = !run
     ? '请先导入首期监测'
     : !required
@@ -138,6 +158,11 @@ export function scoreFlows(
   const pending = new Set<string>(),
     risks = new Set<string>(),
     cohort = matureCohort(pages, plan ?? null, asOf);
+  const reviews = answers.map(a => citationCredit(a, evidence, run!.aliases));
+  for (const reviewed of reviews) {
+    reviewed.pending.forEach(id => pending.add(id));
+    reviewed.contradicted.forEach(id => risks.add(id));
+  }
   if (run && plan && !reason) {
     let seen = 0,
       ranked = 0,
@@ -146,12 +171,10 @@ export function scoreFlows(
       bcCount = 0,
       credit = 0,
       ncCount = 0;
-    for (const a of answers) {
+    for (const [index, a] of answers.entries()) {
       const c = concepts.get(a.conceptId)!,
         mention = mentions(a, run.aliases);
-      const reviewed = citationCredit(a, evidence, run.aliases);
-      reviewed.pending.forEach((id) => pending.add(id));
-      reviewed.contradicted.forEach((id) => risks.add(id));
+      const reviewed = reviews[index]!;
       credit += reviewed.credit;
       if (c.track === 'NC') {
         ncCount++;
@@ -177,12 +200,17 @@ export function scoreFlows(
         ? measured((0.65 * rankScore) / ranked + (0.35 * verified) / bcCount, 1)
         : gray('缺少选型或含品牌回答');
     scores.OV = measured(credit, observed);
-    const byPage = new Map(
-      audits
-        .filter((a) => run.input.auditIds.includes(a.audit.id))
-        .map((a) => [canonicalUrl(a.audit.targetUrl), a.rules]),
-    );
-    const sample = plan.targets.map((target) => byPage.get(canonicalUrl(target.url))?.filter((r) => r.state !== 'NA'));
+    if (ncMissing) scores.FI = gray('部分模型的无品牌实答不足九成');
+    if (ncMissing || bcMissing) scores.LO = scores.OV = gray('部分模型的无品牌或含品牌实答不足九成');
+    const expectedRanked = nc.filter(c => c.rankEligible).length;
+    if (plan.engines.some(e => (rankedCounts.get(e) ?? 0) * 10 < expectedRanked * 9))
+      scores.LO = gray('部分模型的选型实答不足九成');
+    const byPage = new Map<string, Rule[]>();
+    for (const { audit, rules } of audits.toSorted((a,b) => Date.parse(a.audit.observedAt) - Date.parse(b.audit.observedAt))) {
+      if (run.input.auditIds.includes(audit.id)) byPage.set(canonicalUrl(audit.targetUrl), rules);
+    }
+    const urls = new Set(plan.targets.map(target => canonicalUrl(target.url)));
+    const sample = [...urls].map(url => byPage.get(url)?.filter(r => r.state !== 'NA'));
     for (const rules of sample) rules?.filter((r) => r.state === 'PENDING_PM').forEach((r) => pending.add(r.id));
     scores.WS =
       sample.length && sample.every((r) => r?.length && r.every((x) => x.state !== 'GRAY'))

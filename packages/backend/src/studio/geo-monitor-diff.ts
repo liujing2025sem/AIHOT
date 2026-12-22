@@ -10,6 +10,7 @@ import {
   type FlowResult,
   type Lamp,
   type Money,
+  type ObservationGroup,
   type PageOutcome,
   type RawEvidence,
   type Run,
@@ -21,25 +22,6 @@ import type { GscPageClickObservation } from '@aihot/contracts/studio-geo-revenu
 export { canonicalUrl } from '@aihot/contracts/geo-v4';
 export function weekWindow(asOf: string) {
   return isoWeekRange(isoWeekLabel(beijingDate(asOf)))!;
-}
-const slots = (r: Run) => r.plan.concepts.flatMap((c) => r.plan.engines.map((e) => slot(c.conceptId, e)));
-function intersectionRun(run: Run, allowed: Set<string>, other: Run): Run {
-  return {
-    ...run,
-    plan: {
-      ...run.plan,
-      concepts: run.plan.concepts.filter((c) =>
-        other.plan.concepts.some(
-          (p) => p.conceptId === c.conceptId && p.track === c.track && p.rankEligible === c.rankEligible,
-        ),
-      ),
-      engines: run.plan.engines.filter((e) => other.plan.engines.includes(e)),
-      targets: run.plan.targets.filter((t) =>
-        other.plan.targets.some((p) => canonicalUrl(p.url) === canonicalUrl(t.url) && p.conceptId === t.conceptId),
-      ),
-    },
-    input: { ...run.input, answers: run.input.answers.filter((a) => allowed.has(slot(a.conceptId, a.engineId))) },
-  };
 }
 export function pagesAt(history: OutcomeHistory[], asOf: string): PageOutcome[] {
   const cutoff = Date.parse(asOf),
@@ -74,6 +56,15 @@ export function pagesAt(history: OutcomeHistory[], asOf: string): PageOutcome[] 
       };
     });
 }
+function matchingEngines(a: Run, b: Run) {
+  const left = a.input.sampling, right = b.input.sampling;
+  if (!left || !right || left.market !== right.market || left.language !== right.language ||
+      left.round !== right.round || a.site !== b.site ||
+      a.aliases.toSorted().join('\0') !== b.aliases.toSorted().join('\0')) return [];
+  return a.plan.engines.filter(e => b.plan.engines.includes(e) &&
+    Object.hasOwn(left.versions, e) && left.versions[e] === right.versions[e]);
+}
+
 export function compareRuns(
   previous: Run,
   current: Run,
@@ -81,18 +72,26 @@ export function compareRuns(
   auditsAt: (asOf: string) => ScoredAudit[],
   history: OutcomeHistory[],
 ): Diff {
-  const old = new Set(slots(previous)),
-    common = new Set(slots(current).filter((k) => old.has(k)));
-  const matched = new Set(
-    [...common].filter((k) => {
-      const c = k.split('\0')[0],
-        old = previous.plan.concepts.find((v) => v.conceptId === c)!,
-        now = current.plan.concepts.find((v) => v.conceptId === c)!;
-      return old.track === now.track && old.rankEligible === now.rankEligible;
-    }),
-  );
-  const before = intersectionRun(previous, matched, current),
-    after = intersectionRun(current, matched, previous);
+  const engines = matchingEngines(previous, current);
+  const old = new Map(previous.plan.concepts.map(c => [c.conceptId, c]));
+  const concepts = current.plan.concepts.filter(c => {
+    const p = old.get(c.conceptId);
+    return p && p.prompt === c.prompt && p.track === c.track && p.rankEligible === c.rankEligible &&
+      p.factIds.toSorted().join('\0') === c.factIds.toSorted().join('\0');
+  });
+  const ids = new Set(concepts.map(c => c.conceptId));
+  const targets = current.plan.targets.filter(t => ids.has(t.conceptId) && previous.plan.targets.some(p =>
+    canonicalUrl(p.url) === canonicalUrl(t.url) && p.conceptId === t.conceptId));
+  const slots = engines.length * concepts.length;
+  const shared = (r: Run) => r.input.answers.filter(a => ids.has(a.conceptId) && engines.includes(a.engineId));
+  const key = (a: Run['input']['answers'][number]) => slot(a.conceptId, a.engineId);
+  const leftKeys = new Set(shared(previous).map(key)), rightKeys = new Set(shared(current).map(key));
+  const paired = new Set([...leftKeys].filter(key => rightKeys.has(key)));
+  const project = (r: Run): Run => ({
+    ...r, plan: { ...r.plan, concepts, engines, targets },
+    input: { ...r.input, answers: r.input.answers.filter(a => paired.has(key(a))) },
+  });
+  const before = project(previous), after = project(current);
   const periodScore = (r: Run) =>
     scoreFlows(
       r,
@@ -103,11 +102,14 @@ export function compareRuns(
     );
   const left = periodScore(before),
     right = periodScore(after);
-  const changedPlan = previous.plan.version !== current.plan.version;
-  const comparable =
-    previous.site === current.site &&
-    Date.parse(previous.input.windowEnd) <= Date.parse(current.input.windowStart) &&
-    matched.size > 0;
+  const changedPlan = previous.plan.version !== current.plan.version ||
+    slots !== previous.plan.concepts.length * previous.plan.engines.length ||
+    slots !== current.plan.concepts.length * current.plan.engines.length;
+  const reason = !engines.length ? '缺少相同的站点、市场、语言、轮次或模型版本'
+    : Date.parse(previous.input.windowEnd) > Date.parse(current.input.windowStart) ? '两期时间重叠或先后顺序有误'
+    : !slots ? '未找到问法与事实要求相同的问题'
+    : !paired.size ? '两期没有共同实答' : '';
+  const comparable = !reason;
   const deltas = {} as Record<Dimension, number | null>;
   for (const d of dimensions) {
     const a = left.scores[d].score,
@@ -117,24 +119,20 @@ export function compareRuns(
   const changes = {} as Record<Dimension, string>;
   for (const d of dimensions) {
     const delta = deltas[d];
-    const oneSlot = 100 / Math.max(1, right.observed);
-    changes[d] =
-      delta === null ? '' : Math.abs(delta) < oneSlot ? '持平' : (delta > 0 ? '+' : '−') + Math.abs(delta).toFixed(1);
+    changes[d] = delta === null ? '' : delta === 0 ? '持平' : (delta > 0 ? '+' : '−') + Math.abs(delta).toFixed(1);
   }
-  const citations = (r: Run) => new Set(r.input.answers.flatMap((a) => a.citations.map((c) => canonicalUrl(c.url))));
-  const a = citations(before),
-    b = citations(after),
-    complete =
-      comparable && before.input.answers.length === matched.size && after.input.answers.length === matched.size;
+  const ncIds = new Set(concepts.filter(c => c.track === 'NC').map(c => c.conceptId));
+  const ncAnswers = (r: Run) => r.input.answers.filter(a => ncIds.has(a.conceptId));
+  const ncMentions = (r: Run) => ncAnswers(r).filter(a => mentions(a, r.aliases)).length;
+  const total = ncAnswers(before).length;
+  const citations = (r: Run) => new Set(ncAnswers(r).flatMap(a => a.citations.map(c => canonicalUrl(c.url))));
+  const a = citations(before), b = citations(after);
+  const complete = comparable && total > 0;
   return {
-    comparable,
-    changedPlan,
-    reason: !comparable
-      ? '时间窗口重叠、法域不同或缺少共同问题'
-      : changedPlan
-        ? '口径变更，仅比较共同槽位'
-        : '同一监测口径',
-    slots: matched.size,
+    comparable, changedPlan,
+    reason: reason || (changedPlan || paired.size !== slots ? '仅比较同口径的共同实答' : '同一监测口径'),
+    slots, paired: paired.size, coverage: { before: leftKeys.size, after: rightKeys.size },
+    nc: complete ? { before: ncMentions(before), after: ncMentions(after), total } : null,
     asOf: { before: previous.input.windowEnd, after: current.input.windowEnd },
     before: left.scores,
     after: right.scores,
@@ -172,6 +170,7 @@ export function monitorTrends(
     !baseline ||
     baseline.id === run.id ||
     baseline.plan.version !== run.plan.version ||
+    matchingEngines(baseline, run).length !== run.plan.engines.length ||
     Date.parse(baseline.input.windowEnd) > Date.parse(run.input.windowStart) ||
     Date.parse(asOf) - Date.parse(run.input.windowEnd) > 2 * run.plan.cadenceDays * 86400000
   )
@@ -180,6 +179,7 @@ export function monitorTrends(
     (r) =>
       r.id !== baseline.id &&
       r.plan.version === run.plan.version &&
+      matchingEngines(r, run).length === run.plan.engines.length &&
       Date.parse(r.input.windowEnd) <= Date.parse(run.input.windowStart) &&
       Date.parse(r.input.windowStart) >= Date.parse(baseline.input.windowEnd),
   );
@@ -253,22 +253,49 @@ export function monitorTrends(
     });
   }
 }
-export function breakdown(run: Run | null) {
+export function opportunities(run: Run | null) {
   if (!run) return [];
-  const entries = new Map<string, { group: string; label: string; observed: number; mentions: number }>();
-  for (const a of run.input.answers) {
-    const c = run.plan.concepts.find((c) => c.conceptId === a.conceptId)!;
-    for (const [group, label] of [
-      ['引擎', a.engineId],
-      ['主题', c.topic],
-      ['问题类型', c.track === 'NC' ? '无品牌问题' : '含品牌问题'],
-      ...[...new Set(a.citations.map((v) => new URL(v.url).hostname))].map((host) => ['引用来源', host]),
-    ] as [string, string][]) {
-      const key = slot(group, label),
-        row = entries.get(key) ?? { group, label, observed: 0, mentions: 0 };
-      row.observed++;
-      if (mentions(a, run.aliases)) row.mentions++;
+  const answers = Map.groupBy(run.input.answers, a => a.conceptId);
+  return run.plan.concepts.filter(c => c.track === 'NC').flatMap(c => {
+    const rows = answers.get(c.conceptId);
+    if (!rows) return [];
+    const target = run.plan.targets.find(t => t.conceptId === c.conceptId)?.url ?? null;
+    const named = rows.filter(a => mentions(a, run.aliases));
+    const quoted = target ? rows.filter(a => a.citations.some(r => canonicalUrl(r.url) === canonicalUrl(target))).length : 0;
+    if (named.length === rows.length && (!target || quoted === rows.length)) return [];
+    return [{ conceptId: c.conceptId, topic: c.topic, prompt: c.prompt, target, observed: rows.length, mentions: named.length,
+      first: named.filter(a => a.rank === 'FIRST').length, quoted, missing: run.plan.engines.length - rows.length }];
+  }).sort((a,b) => (b.observed - b.mentions) - (a.observed - a.mentions) || a.missing - b.missing ||
+    a.quoted - b.quoted || a.conceptId.localeCompare(b.conceptId, 'en', { numeric: true }));
+}
+
+export function breakdown(run: Run | null): ObservationGroup[] {
+  if (!run) return [];
+  const entries = new Map<string, ObservationGroup>();
+  const answers = new Map(run.input.answers.map(a => [slot(a.conceptId, a.engineId), a]));
+  for (const c of run.plan.concepts) for (const engine of run.plan.engines) {
+    const a = answers.get(slot(c.conceptId, engine));
+    const groups: [string, string][] = [['引擎', engine], ['主题', c.topic], ['问题类型', c.track === 'NC' ? '无品牌问题' : '含品牌问题']];
+    if (c.buyer) groups.push(['采购阶段', c.buyer.stage], ['采购角色', c.buyer.role], ['需求来源', c.buyer.source]);
+    if (a) for (const host of new Set(a.citations.map(v => new URL(v.url).hostname))) groups.push(['引用来源', host]);
+    for (const [group, label] of groups) {
+      const key = slot(group, label);
+      const row = entries.get(key) ?? { group, label, planned: 0, observed: 0, nc: 0, mentions: 0, bc: 0, evaluated: 0, recommended: 0, first: 0 };
       entries.set(key, row);
+      row.planned++;
+      if (!a) continue;
+      row.observed++;
+      if (c.track === 'NC') {
+        row.nc++;
+        if (mentions(a, run.aliases)) {
+          row.mentions++;
+          if (a.rank === 'FIRST') row.first++;
+        }
+      } else {
+        row.bc++;
+        if (a.recommendation) row.evaluated++;
+        if (a.recommendation === 'YES') row.recommended++;
+      }
     }
   }
   return [...entries.values()].sort((a, b) => b.observed - a.observed || a.label.localeCompare(b.label));
@@ -406,7 +433,7 @@ export function deriveOperations(input: {
     knownTargets.every((t) => recent.some((a) => a.status === 200 && canonicalUrl(a.url) === canonicalUrl(t.url)))
   )
     Object.assign(lamps[0]!, { state: 'GREEN', value: '已响应', reason: '重点页 24 小时内可达' });
-  const score = flow.scores.FI.score,
+  const score = flow.scores.FI.score, paired = diff?.after.FI.score,
     drop = diff?.deltas.FI;
   if (flow.risks.length)
     Object.assign(lamps[2]!, { state: 'YELLOW', value: flow.risks.length + ' 项', reason: '回答与批准事实冲突' });
@@ -414,12 +441,12 @@ export function deriveOperations(input: {
     score !== null &&
     run &&
     Date.parse(asOf) - Date.parse(run.input.windowEnd) <= 2 * run.plan.cadenceDays * 86400000 &&
-    drop != null
+    drop != null && paired != null
   )
     Object.assign(lamps[2]!, {
       state: drop <= -10 ? 'YELLOW' : 'GREEN',
-      value: score.toFixed(1) + ' 分',
-      reason: drop <= -10 ? '品牌提及明显下降' : '无品牌问题提及率',
+      value: paired.toFixed(1) + '%',
+      reason: drop <= -10 ? '同题自然提及明显下降' : '配对回答的自然提及率',
     });
   const regionRules = (audit: AuditView) => audit.rules.filter((r) => ['U5', 'T1', 'T3', 'T6'].includes(r.id));
   const confirmed = [...byUrl.values()].filter((g) =>
@@ -480,7 +507,7 @@ export function deriveOperations(input: {
       ['T', '核对页面背书'],
     ] as const) {
       const first = latest.rules.find((r) => r.state === 'FAIL' && r.id.startsWith(group));
-      if (first) card(action, first.title + ' · ' + stamp(latest.observedAt), '处理工单', 'workshop');
+      if (first) card(action, first.title + ' · ' + stamp(latest.observedAt), '处理工单', 'audit');
     }
   if (run && flow.observed === 0)
     card('补录监测回答', '本期尚无引擎回答 · ' + stamp(run.createdAt), '导入实测回答', 'visibility', 'import');
@@ -488,5 +515,11 @@ export function deriveOperations(input: {
   if (!run) card('导入首期监测', '固定问题尚无首期回答 · ' + stamp(asOf), '下载模板并导入', 'visibility', 'import');
   if (!pages.length)
     card('登记已发布页面', '本法域尚无成果登记 · ' + stamp(asOf), '登记页面', 'impact', 'registration');
-  return { lamps, decisions: cards.slice(0, 3), remaining: Math.max(0, cards.length - 3), money };
+  return {
+    lamps,
+    decisions: cards.slice(0, 3),
+    allDecisions: cards,
+    remaining: Math.max(0, cards.length - 3),
+    money,
+  };
 }

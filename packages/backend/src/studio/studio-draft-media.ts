@@ -57,6 +57,6 @@ export async function previewStudioDraftMedia(packet: Packet, draft: EditorialDr
   return { issues: result.issues, figures: result.figures.map(figure => ({
     hash: figure.hash, src: 'data:image/png;base64,' + figure.png.toString('base64'),
     alt_en: figure.alt_en, caption_en: figure.caption_en, role: figure.role, score: figure.score,
-    width: 1200, height: 675,
+    width: figure.role === 'decorative' ? 1200 : 1600, height: figure.role === 'decorative' ? 675 : 900,
   })) };
 }

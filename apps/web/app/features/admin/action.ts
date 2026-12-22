@@ -433,7 +433,7 @@ export function createAdminActionRunner(deps: AdminActionRunnerDeps): AdminActio
   };
 }
 
-function useAdminMe(): AdminMe {
+export function useAdminMe(): AdminMe {
   return (useRouteLoaderData("admin-layout") as { me: AdminMe } | undefined)?.me ?? { name: "", csrf: "", dev: false };
 }
 

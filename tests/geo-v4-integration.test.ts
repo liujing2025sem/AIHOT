@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { after, before, beforeEach, test } from 'node:test';
 import Fastify from 'fastify';
-import { unzipSync, strFromU8 } from 'fflate';
+import { unzipSync, strFromU8, zipSync, strToU8 } from 'fflate';
 import { CHIPSHOW_SITES } from '@aihot/contracts/chipshow-sites';
 import {
   citationRadarResponse, channelRegistryResponse, auditRemediationResponse, rewritePreviewResponse,
@@ -85,6 +85,193 @@ function audit(): Audit {
   };
 }
 const state = () => sql.begin('read only', (tx) => readSiteState(tx, 'global'));
+const reportPlan = () => {
+  const config = configInput();
+  config.plan.engines = ['google_aio','chatgpt','gemini'];
+  config.plan.cadenceDays = 7;
+  config.plan.concepts = Array.from({ length: 100 }, (_, i) => ({
+    conceptId: 'q' + i, topic: 'Buyer topic ' + (i % 10), prompt: (i < 60 ? 'Which panel fits' : 'Does Chipshow fit') + ' venue ' + i + '?',
+    track: i < 60 ? 'NC' : 'BC', rankEligible: i < 60, factIds: [],
+  }));
+  return config;
+};
+const reportInput = (file: Buffer, format: string) => ({
+  identity: { workspaceId: 255, workspace: 'Chipshow Global LED Display', brand: 'Chipshow', domain: 'chipshow.com',
+    market: 'global', samplingMarket: 'US' },
+  requestId: randomUUID(), sourceBatchId: 'fixture-255', planVersion: 1, status: 'READY',
+  windowStart: '2026-01-01T00:00:00Z', windowEnd: '2026-01-08T00:00:00Z',
+  sampling: { market: 'US', language: 'en', round: 1, versions: { google_aio: 'A', chatgpt: 'B', gemini: 'C' } },
+  scores: { FI: 0, LO: 72, OV: null, WS: null, SI: null, total: null },
+  audit: [{ ruleId: 'D7', title: 'Vendor finding', result: 'Review' }],
+  file: file.toString('base64'), format,
+});
+const geoPost = (path: string, payload: object, root = base) => app.inject({ method: 'POST', url: root + path, headers, payload });
+
+test('workspace 255 reconciles all 300 slots, previews without writing and replays without changing the baseline', async () => {
+  await updateConfig(sql, 'global', reportPlan(), actor, asOf);
+  const template = await app.inject(base + '/reports/template?format=json');
+  assert.equal(template.statusCode, 200);
+  const rows = template.json();
+  assert.equal(rows.length, 300);
+  for (const row of rows) Object.assign(row, {
+    status: 'OK', observedAt: '2026-01-03T01:00:00Z', text: row.engineId === 'chatgpt' ? 'Chipshow panel.' : 'Other panels.',
+    recommendation: row.track === 'BC' ? (row.engineId === 'chatgpt' ? 'YES' : 'NO') : '',
+  });
+  Object.assign(rows[299], { status: 'FAILED', observedAt: '', text: '', recommendation: '' });
+  rows[1].links = ['https://example.org/specs'];
+  rows[1].engineId = 'ChatGPT';
+  const input = reportInput(Buffer.from(JSON.stringify(rows)), 'json');
+  const preview = await geoPost('/reports/preview', input);
+  assert.equal(preview.statusCode, 200, preview.body);
+  const details = preview.json();
+  assert.deepEqual([details.planned,details.observed,details.failed,details.missing,details.nc,details.bc], [300,299,1,0,180,119]);
+  assert.deepEqual(details.links, rows[1].links);
+  assert.equal(details.linkedCitations, 0);
+  assert.equal(details.blocked, null);
+  assert.equal((await state()).runs.length, 0);
+  assert.equal((await geoPost('/reports/commit', input, base.replace('global','us'))).statusCode, 422);
+  assert.equal((await geoPost('/reports/commit', { ...input, status: 'SCORING' })).statusCode, 422);
+  const old = await state();
+  assert.equal(old.index.revision, 0);
+  const result = await geoPost('/reports/commit', input);
+  assert.equal(result.statusCode, 200, result.body);
+  assert.equal(result.json().replayed, false);
+  assert.equal((await geoPost('/reports/commit', input)).json().replayed, true);
+  assert.equal((await geoPost('/reports/commit', { ...input, scores: { ...input.scores, FI: 1 } })).statusCode, 409);
+  const { runs, index, audits } = await state();
+  assert.equal(runs.length, 1);
+  assert.equal(audits.length, 0);
+  assert.equal(index.baseline, null);
+  assert.equal(runs[0].report?.scores?.FI, 0);
+  assert.equal(runs[0].report?.audit?.[0].ruleId, 'D7');
+  assert.equal(runs[0].input.answers[1].citations.length, 0);
+  const board = await overview(sql, 'global', asOf);
+  const chat = board.breakdown.find(r => r.group === '引擎' && r.label === 'chatgpt')!;
+  assert.deepEqual([chat.mentions, chat.nc, chat.recommended, chat.evaluated], [60,60,40,40]);
+  assert.equal(board.schedule.dueAt, '2026-01-15T00:00:00.000Z');
+  assert.equal(board.flow.scores.FI.numerator, 60);
+  assert.equal(board.flow.scores.FI.denominator, 180);
+  for (const format of ['csv','xlsx']) {
+    const exported = await app.inject(base + '/export?runId=' + input.requestId + '&format=' + format + '&datasets=answers&engineId=chatgpt');
+    assert.equal(exported.statusCode, 200);
+    const text = format === 'csv' ? exported.body : strFromU8(unzipSync(exported.rawPayload)['xl/worksheets/sheet1.xml']);
+    assert.match(text, /fixture-255/);
+    assert.equal(text.match(/Chipshow panel\./g)?.length, 100);
+    assert.doesNotMatch(text, /Other panels/);
+  }
+  assert.equal((await app.inject(base + '/export?engineId=chatgpt&datasets=scores')).statusCode, 422);
+  assert.equal((await app.inject(base + '/copilot?runId=' + input.requestId + '&intent=why')).json().cards[0].evidence, '60 / 180');
+  assert.equal((await app.inject(base.replace('global','eu') + '/copilot?runId=' + input.requestId)).statusCode, 404);
+  assert.equal((await state()).index.revision, 1);
+});
+
+test('spreadsheet previews accept the plan template, reject formulas and macros, and do not manufacture answers', async () => {
+  await updateConfig(sql, 'global', reportPlan(), actor, asOf);
+  for (const format of ['csv','xlsx']) {
+    const file = (await app.inject(base + '/reports/template?format=' + format)).rawPayload;
+    const input = reportInput(file, format);
+    const empty = await geoPost('/reports/preview', input);
+    assert.equal(empty.statusCode, 200, empty.body);
+    assert.equal(empty.json().missing, 300);
+    assert.match(empty.json().blocked, /原答/);
+    const fill = (text: string) => format === 'csv'
+      ? text.replace('MISSING,,,', 'OK,2026-01-02T12:00:00Z,"Chipshow, panel",')
+      : text.replace('MISSING', 'OK').replace(/(<t xml:space="preserve">OK<\/t>.*?<t xml:space="preserve">)(<\/t>.*?<t xml:space="preserve">)/,
+        '$12026-01-02T12:00:00Z$2Chipshow, panel');
+    const sheet = 'xl/worksheets/sheet1.xml';
+    const change = (value: string) => {
+      if (format === 'csv') return Buffer.from(fill(file.toString())).toString('base64');
+      const parts = unzipSync(file);
+      parts[sheet] = strToU8(fill(strFromU8(parts[sheet])).replace('</sheetData>', value + '</sheetData>'));
+      return Buffer.from(zipSync(parts)).toString('base64');
+    };
+    const one = await geoPost('/reports/preview', { ...input, file: change('') });
+    assert.equal(one.statusCode, 200, one.body);
+    assert.equal(one.json().sample[0].text, 'Chipshow, panel');
+    assert.equal(one.json().missing, 299);
+    if (format === 'xlsx') {
+      assert.equal((await geoPost('/reports/preview', { ...input, file: change('<f>1+1</f>') })).statusCode, 422);
+      const macro = zipSync({ ...unzipSync(file), 'xl/vbaProject.bin': new Uint8Array(4) });
+      assert.equal((await geoPost('/reports/preview', reportInput(Buffer.from(macro), format))).statusCode, 422);
+    }
+  }
+  assert.equal((await state()).runs.length, 0);
+});
+
+test('report errors are atomic, retain preview on overflow and do not echo sensitive cells', async () => {
+  await updateConfig(sql, 'global', reportPlan(), actor, asOf);
+  const rows = (await app.inject(base + '/reports/template?format=json')).json();
+  const first = { ...rows[0], observedAt: '2026-01-02T12:00:00Z', status: 'OK', text: 'Visible answer' };
+  for (const bad of [[first, first], [{ ...first, other: 0 }], [{ ...first, prompt: 'Different?' }],
+    [{ ...first, observedAt: '2026-02-01T00:00:00Z' }], [{ ...first, domain: 'chipshow.eu' }],
+    [{ ...first, text: 'person@example.org' }], [{ ...first, links: ['https://example.org/?token=secret'] }]]) {
+    const response = await geoPost('/reports/commit', reportInput(Buffer.from(JSON.stringify(bad)), 'json'));
+    assert.equal(response.statusCode, 422, response.body);
+    assert.doesNotMatch(response.body, /person@example|secret/);
+  }
+  const large = reportInput(Buffer.from(JSON.stringify(rows.map((r: object) => ({ ...r, status: 'OK', observedAt: first.observedAt,
+    text: 'a'.repeat(900) })))), 'json');
+  const preview = await geoPost('/reports/preview', large);
+  assert.equal(preview.statusCode, 200);
+  assert.match(preview.json().blocked, /256 KiB/);
+  assert.equal((await geoPost('/reports/commit', large)).statusCode, 413);
+  assert.equal((await state()).runs.length, 0);
+});
+
+test('manual narrative locks resist reimport, require one audited unlock and preserve the site boundary', async () => {
+  const config = configInput();
+  config.brand.narratives = [{ entityId: 'panel', expression: 'Reviewed wording', locked: false }];
+  const saved = await updateConfig(sql, 'global', config, actor, asOf);
+  assert.equal(saved.brand.narratives[0].locked, true);
+  const body = {
+    ...reportInput(Buffer.from('[]'), 'json').identity,
+  };
+  const imported = { requestId: randomUUID(), expectedRevision: 1, sourceBatchId: 'batch-one', identity: body,
+    narratives: [{ entityId: 'panel', expression: 'Override', locked: false },
+      { entityId: 'other', expression: 'Proposed wording', locked: true }] };
+  const sync = '/brand-knowledge/sync';
+  assert.equal((await geoPost(sync, imported, base.replace('global','us'))).statusCode, 422);
+  for (let i = 0; i < 2; i++) {
+    const request = { ...imported, requestId: randomUUID(), expectedRevision: i+1, sourceBatchId: 'batch-' + i };
+    const result = await geoPost(sync, request);
+    assert.equal(result.statusCode, 200, result.body);
+    assert.equal((await geoPost(sync, request)).json().replayed, true);
+  }
+  const current = (await state()).config;
+  assert.deepEqual(current.brand.narratives, [saved.brand.narratives[0], { ...imported.narratives[1], locked: false }]);
+  const unlock = { ...config, requestId: randomUUID(), expectedRevision: 3, brand: structuredClone(current.brand) };
+  unlock.brand.narratives[0].locked = false;
+  await assert.rejects(updateConfig(sql, 'global', unlock, actor, asOf), /解锁/);
+  await assert.rejects(updateConfig(sql, 'global', { ...unlock, brand: { ...unlock.brand, narratives: [] } }, actor, asOf), /单独解锁/);
+  const released = { ...unlock, unlocks: [{ entityId:'panel',reason:'New product brief approved' }] };
+  assert.equal((await updateConfig(sql,'global',released,actor,asOf)).brand.narratives[0].locked,false);
+  await updateConfig(sql,'global',released,actor,asOf);
+  const [entry] = await sql`SELECT count(*)::int AS n FROM audit_log WHERE action='studio.geo.unlock' AND request_id=${released.requestId}`;
+  assert.equal(entry.n, 1);
+});
+
+test('monitoring changes only the local plan status and exact replay cannot create additional periods', async () => {
+  await updateConfig(sql, 'global', reportPlan(), actor, asOf);
+  const action = (status: string, expectedRevision: number, requestId = randomUUID()) =>
+    app.inject({ url: base + '/monitoring', method:'PUT', headers, payload:{ status, expectedRevision, requestId } });
+  const first = await saveRun(sql,'global',sample(0),actor,asOf);
+  const pauseId = randomUUID();
+  assert.equal((await action('paused',1,pauseId)).statusCode,200);
+  assert.equal((await action('paused',1,pauseId)).json().replayed,true);
+  assert.equal((await action('active',1)).statusCode,409);
+  await assert.rejects(saveRun(sql,'global',sample(2),actor,asOf), /未运行/);
+  assert.equal((await action('active',2)).statusCode,200);
+  const second = await saveRun(sql,'global',sample(2),actor,asOf);
+  await saveRun(sql,'global',sample(4),actor,asOf);
+  const compared = await readRun(sql,'global',second.id,asOf,first.id);
+  assert.equal(compared.diff?.comparable,false);
+  assert.ok(compared.diff?.reason.includes('模型版本'));
+  await assert.rejects(readRun(sql,'global',second.id,asOf,'unknown'), /没有对应比较期/);
+  assert.equal((await action('completed',3)).statusCode,200);
+  assert.equal((await action('active',4)).statusCode,409);
+  assert.equal((await state()).runs.length,3);
+});
+
 test('DB01 ten independent concurrent runs retain all ten records and index entries', async () => {
   await setup();
   const rows = await Promise.all(Array.from({ length: 10 }, (_, i) => saveRun(sql, 'global', sample(i), actor, asOf)));
@@ -431,6 +618,26 @@ test('DB23 generation rejects client approvals and takes fact values only from t
   assert.equal(reply.statusCode, 200);
   assert.match(reply.json().content, /480 mm/);
   assert.deepEqual(reply.json().sources, ['https://www.chipshow.com/panel']);
+  await sql`UPDATE kb_records SET publishable=false WHERE record_id=${id}`;
+  assert.deepEqual((await request(payload)).json(), { content:'', pending:[id], sources:[] });
+});
+
+test('PM lookup accounts for every label and holds contradictory cabinet ratios from content export', async () => {
+  const path = '/brand-knowledge/facts';
+  await sql`INSERT INTO kb_records(record_id,cfg_id,record_type,display_title,item_label,source_value,commercial_copy,
+    record_status,use_permission,scope_text,source_family,requested_family,source_locator,source_doc_ref,source_snapshot_ref,
+    source_url,content_hash,normalized_state,region_scope,publishable)
+    VALUES('PM-F01.GLOBAL','Example','SPEC_PARAM','Panel','Size','640x480 mm 16:9 cabinet','','VERIFIED','EDUCATIONAL','Fixture',
+    'drawing','drawing','sheet 1','fixture','fixture','https://www.chipshow.com/panel',repeat('a',64),'VERIFIED','GLOBAL',true)`;
+  await sql`INSERT INTO kb_promotions(record_id,actor,from_state,to_state,reason,target_site)
+    VALUES('PM-F01.GLOBAL','Fixture','CANDIDATE','VERIFIED','GEO test','GLOBAL')`;
+  const rows = (await app.inject(base + path)).json();
+  assert.equal(rows.length,20);
+  assert.equal(rows[0].state,'conflict');
+  assert.equal((await app.inject(base.replace('global','eu') + path)).json()[0].state,'unbound');
+  const generated = await geoPost('/content/generate',{kind:'FAQ',factIds:['PM-F01.GLOBAL']});
+  assert.equal(generated.json().content,'');
+  assert.deepEqual(generated.json().pending,['PM-F01.GLOBAL']);
 });
 
 test('DB24 advancing the overview clock never changes the historical response or either comparison cutoff', async () => {
@@ -516,7 +723,7 @@ for (const { geoKey: site, canonicalHost } of Object.values(CHIPSHOW_SITES)) {
     assert.equal((await post('/preflight/gsc', { targetUrl, html: 'C-Beetle' })).json().status, 'FAIL');
   });
 
-  test(site + ' · one source of approved facts, paragraph diff, export parity and public-copy rejection', async () => {
+  test(site + ' · one source of approved facts, paragraph review without unapproved downloads', async () => {
     const id = await seedFact();
     await sql`INSERT INTO kb_promotions(record_id,actor,from_state,to_state,reason,target_site)
       VALUES(${id},'Fixture reviewer','CANDIDATE','VERIFIED','Reviewed fixture drawing',${site.toUpperCase()})`;
@@ -533,14 +740,9 @@ for (const { geoKey: site, canonicalHost } of Object.values(CHIPSHOW_SITES)) {
     assert.deepEqual(result.paragraphs[1].boundFactIds, [id]);
     assert.deepEqual(result.eeat.boundFactIds, [id]);
     assert.equal(result.plan?.ctr, 0.25);
-    const { markdown, html, docxBase64 } = result.exports;
-    assert.equal(markdown, candidate);
-    const doc = strFromU8(unzipSync(Buffer.from(docxBase64, 'base64'))['word/document.xml']);
-    for (const text of [markdown, html, doc]) {
-      assert.match(text, /Guide/);
-      assert.match(text, /TestPanel width 480 mm/);
-      assert.doesNotMatch(text, /AIHOT|[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/iu);
-    }
+    assert.equal(result.candidate, candidate);
+    assert.equal(result.original, null);
+    assert.ok(!('exports' in reply.json()));
     for (const bad of ['AIHOT', '日本語']) {
       const invalid = await post(path, { ...body, candidate: bad });
       assert.equal(invalid.statusCode, 422, invalid.body);
@@ -570,9 +772,19 @@ for (const { geoKey: site, canonicalHost } of Object.values(CHIPSHOW_SITES)) {
       claims: [], citations: urls.map(url => ({ url, factId: 'fixture', quote: 'Guide' })), observedAt: input.windowEnd });
     const run = await saveRun(sql, site, input, actor, asOf);
     const prior = await overview(sql, site, asOf);
-    const { audit_log: oldLog, ...protectedRows } = await protectedFingerprints();
+    const taskId = randomUUID(), draftId = randomUUID(), article = randomUUID();
+    await sql`INSERT INTO sources(id,name,kind,enabled) VALUES (${taskId},'Guide','web_list',false)`;
+    await sql`INSERT INTO articles(id,source_id,identity_key,url,title,discovered_at,timeline_at,body_status)
+      VALUES (${article},${taskId},${article},${targetUrl},'Guide',now(),now(),'ok')`;
+    await sql`INSERT INTO studio_tasks(id,request,created_by)
+      VALUES (${taskId},${sql.json({ writing: { site: canonicalHost, target_url: targetUrl } })},${actor})`;
+    await sql`INSERT INTO studio_drafts(id,task_id,article_id,document,status,version,updated_by)
+      VALUES (${draftId},${taskId},${article},${sql.json({})},'draft',1,${actor})`;
     const row = { channel: 'linkedin', url, source: 'linkedin', backlink: targetUrl, publishedAt: '2026-01-01' };
-    const payload = { draftId: randomUUID(), draftVersion: 1, canonicalUrl: targetUrl, entries: [row] };
+    const payload = { draftId, draftVersion: 1, canonicalUrl: targetUrl, entries: [row] };
+    assert.equal((await post('/channels', payload)).statusCode, 409);
+    await sql`UPDATE studio_drafts SET status='approved' WHERE id=${draftId}`;
+    const { audit_log: oldLog, ...protectedRows } = await protectedFingerprints();
     assert.equal((await post('/channels', { ...payload, entries: [{ ...row, publishedAt: '2999-01-01' }] })).statusCode, 422);
     const saved = await post('/channels', payload);
     assert.equal(saved.statusCode, 200, saved.body);
@@ -586,9 +798,22 @@ for (const { geoKey: site, canonicalHost } of Object.values(CHIPSHOW_SITES)) {
     assert.deepEqual(Object.values(result.sourceBreakdown), [0.25, 0.25, 0.25, 0.25]);
     assert.equal(result.engineBreakdown[1].missingSlots, 1);
     assert.equal(result.domains[0].citations[0].answerExcerpt, 'Answer excerpt.');
+    assert.equal(result.engineBreakdown[0].domains.flatMap(d => d.evidence).length, 4);
+    assert.equal(result.seedingTargets[0].citationCount, 1);
+    assert.equal(result.engineBreakdown[0].domains.find(d => d.domain === 'linkedin.com')?.share, 0.5);
+    const changed = { ...cfg, requestId: randomUUID(), expectedRevision: 1, plan: { ...cfg.plan, version: 2 },
+      brand: { ...cfg.brand, competitors: [] } };
+    await updateConfig(sql, site, changed, actor, asOf);
+    assert.equal((await radar(run.id)).sourceBreakdown.competitor, 0.25);
     for (const label of ['https://www.chipshow.com/', '+24h', '+48h', '+72h']) assert.ok(result.markdownBrief.includes(label));
     assert.doesNotMatch(result.markdownBrief, /aihot/i);
-    await post('/channels', { ...payload, draftVersion: 2 });
+    const { audit_log: firstLog, ...afterRegistration } = await protectedFingerprints();
+    assert.notEqual(firstLog, oldLog);
+    assert.deepEqual(afterRegistration, protectedRows);
+    await sql`UPDATE studio_drafts SET version=2 WHERE id=${draftId}`;
+    const { audit_log: priorLog, ...afterRevision } = await protectedFingerprints();
+    assert.equal((await post('/channels', payload)).statusCode, 409);
+    assert.equal((await post('/channels', { ...payload, draftVersion: 2 })).statusCode, 200);
     const list = async () => channelRegistryResponse.parse((await app.inject(root + '/channels')).json()).entries;
     assert.deepEqual((await list()).map(r => r.status), ['STALE_PARENT_REVISION', 'ACTIVE']);
     const path = '/channels/' + first.entryId + '/withdraw';
@@ -599,8 +824,8 @@ for (const { geoKey: site, canonicalHost } of Object.values(CHIPSHOW_SITES)) {
       AND subject=${"studio.geo.v4.channels." + site}`;
     assert.equal(log.n, 3);
     const { audit_log: newLog, ...after } = await protectedFingerprints();
-    assert.notEqual(newLog, oldLog);
-    assert.deepEqual(after, protectedRows);
+    assert.notEqual(newLog, priorLog);
+    assert.deepEqual(after, afterRevision);
     const current = await overview(sql, site, asOf);
     assert.deepEqual(current.flow.scores.SI, prior.flow.scores.SI);
     assert.deepEqual(current.pages, prior.pages);

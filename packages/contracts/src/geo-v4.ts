@@ -31,14 +31,17 @@ export const ruleIds = [
   'T6',
 ] as const;
 export const geoId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/);
-const text = z.string().trim().min(1).max(1200);
+export const containsPrivateData = (value: string) =>
+  /[\w.+-]+@[\w.-]+\.[a-z]{2,}|\bBearer\s+\S+|-----BEGIN [A-Z ]*PRIVATE KEY-----|(?:password|api[_-]?key|token|secret|signature)\s*[=:]\s*\S+|\b(?:tel|phone|mobile|whatsapp|wechat)\s*[:+]\s*[\d ()+-]{6,}/i.test(value);
+const text = z.string().trim().min(1).max(1200).refine(s => !containsPrivateData(s), '请先脱敏');
 const instant = z.iso.datetime({ offset: true });
 const url = z
   .httpUrl()
   .max(2048)
   .refine((v) => {
     const u = new URL(v);
-    return !u.username && !u.password;
+    return !u.username && !u.password && !containsPrivateData(u.href) &&
+      ![...u.searchParams].some(([k, v]) => containsPrivateData(k + '=' + v));
   });
 const request = { requestId: z.uuid() };
 const version = { schemaVersion: z.literal(SCHEMA_VERSION) };
@@ -68,7 +71,7 @@ export function belongsToSite(raw: string, site: Site): boolean {
 }
 export function canonicalUrl(raw: string): string {
   const u = new URL(raw);
-  const query = [...u.searchParams].filter(([k]) => !/^utm_/i.test(k)).sort(([a], [b]) => a.localeCompare(b));
+  const query = [...u.searchParams].filter(([k]) => !/^utm_|^(?:gclid|fbclid|msclkid|gbraid|wbraid|mc_cid|mc_eid|yclid|_hsenc|_hsmi|igshid|si)$/i.test(k)).sort(([a], [b]) => a.localeCompare(b));
   const params = new URLSearchParams(query).toString(),
     hash = u.hash.split(':~:text=')[0];
   return (
@@ -87,6 +90,13 @@ export const geoPlan = z
           conceptId: geoId,
           prompt: text,
           topic: text,
+          buyer: z.strictObject({
+            stage: z.enum(['awareness', 'interest', 'validation', 'purchase']),
+            role: text,
+            scenario: text,
+            source: z.enum(['editor', 'voc', 'paa', 'gsc', 'ads', 'crm']),
+            reference: text.optional(),
+          }).refine(b => b.source === 'editor' || b.reference, '实际信号需附脱敏出处').optional(),
           track: z.enum(['NC', 'BC']),
           rankEligible: z.boolean(),
           factIds: z.array(geoId).max(32).default([]),
@@ -94,7 +104,7 @@ export const geoPlan = z
       )
       .max(100),
     engines: z.array(geoId).max(12),
-    targets: z.array(z.strictObject({ url, conceptId: geoId })).max(64),
+    targets: z.array(z.strictObject({ url, conceptId: geoId })).max(100),
     cadenceDays: z.int().min(1).max(90),
   })
   .refine(
@@ -103,24 +113,33 @@ export const geoPlan = z
       unique(p.concepts.map((c) => c.conceptId)) &&
       unique(p.concepts.map((c) => c.prompt.toLocaleLowerCase())) &&
       p.targets.every((t) => URL.canParse(t.url)) &&
-      unique(p.targets.map((t) => canonicalUrl(t.url))) &&
+      unique(p.targets.map(t => t.conceptId + '\0' + canonicalUrl(t.url))) &&
+      new Set(p.targets.map(t => canonicalUrl(t.url))).size <= 64 &&
       p.targets.every((t) => p.concepts.some((c) => c.conceptId === t.conceptId)),
-    '计划概念、问题、引擎和页面必须唯一，页面必须关联计划概念',
+    '问题、模型和问题与页面的关联不能重复，每期最多选 64 个不同页面',
   );
+export const planPackage = z.strictObject({ site: geoSite, source: text, plan: geoPlan })
+  .refine(v => v.plan.targets.every(t => belongsToSite(t.url, v.site)), '题库目标页不属于当前站点');
+export const narrative = z.strictObject({ entityId: geoId, expression: text, locked: z.boolean() });
 const brand = z.strictObject({
   aliases: z.array(text).max(30),
-  narratives: z.array(z.strictObject({ entityId: geoId, expression: text, locked: z.boolean() })).max(80),
+  narratives: z.array(narrative).max(80).refine(rows => unique(rows.map(row => row.entityId)), '产品编号不能重复'),
   competitors: z
     .array(z.strictObject({ name: text, aliases: z.array(text).max(20), domains: z.array(z.hostname()).max(12) }))
     .max(30),
 });
-export const configWrite = z.strictObject({ ...request, expectedRevision: revision, plan: geoPlan, brand });
+export const configWrite = z.strictObject({
+  ...request, expectedRevision: revision, plan: geoPlan, brand,
+  unlocks: z.array(z.strictObject({ entityId: geoId, reason: text })).max(80)
+    .refine(rows => unique(rows.map(row => row.entityId))).optional(),
+});
 export const configRecord = z.strictObject({
   ...version,
   revision,
   plan: geoPlan.nullable(),
   brand,
   updatedAt: instant.nullable(),
+  monitoring: z.enum(['active','paused','completed']).optional(),
   lastRequest: z.strictObject({ id: z.uuid(), hash: z.hash('sha256') }).nullable(),
 });
 export type Plan = z.infer<typeof geoPlan>;
@@ -134,10 +153,8 @@ export const observation = z.strictObject({
     .trim()
     .min(1)
     .max(16000)
-    .refine(
-      (s) => !/[\w.+-]+@[\w.-]+\.[a-z]{2,}|\bBearer\s+\S{8,}|-----BEGIN [A-Z ]*PRIVATE KEY-----/i.test(s),
-      '请先脱敏再导入',
-    ),
+    .refine(s => !containsPrivateData(s), '请先脱敏再导入'),
+  recommendation: z.enum(['YES', 'NO']).optional(),
   rank: z.enum(['FIRST', 'SECOND_THIRD', 'UNRANKED', 'NONE']).default('NONE'),
   claims: z
     .array(z.strictObject({ factId: geoId, value: text }))
@@ -148,10 +165,26 @@ export const observation = z.strictObject({
     .max(80)
     .default([]),
 });
+export const sampling = z.strictObject({
+  market: z.string().regex(/^[A-Z]{2}$/),
+  language: z.string().regex(/^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/),
+  round: z.int().positive(),
+  versions: z.record(geoId, text),
+});
+const vendorScore = z.number().min(0).max(100).nullable();
+export const importedReport = z.strictObject({
+  workspaceId: z.literal(255), sourceBatchId: geoId, sourceSha256: z.hash('sha256'),
+  failures: z.array(z.strictObject({ conceptId: geoId, engineId: geoId, status: z.enum(['FAILED','MISSING']) })).max(1200),
+  scores: z.strictObject({ FI: vendorScore, LO: vendorScore, OV: vendorScore, WS: vendorScore, SI: vendorScore, total: vendorScore }).optional(),
+  audit: z.array(z.strictObject({ ruleId: z.string().regex(/^(?:D[1-7]|U[1-6]|T[1-5])$/), title: text, result: text }))
+    .max(18).refine(rows => unique(rows.map(row => row.ruleId))).optional(),
+});
+export type ImportedReport = z.infer<typeof importedReport>;
 export const runWrite = z
   .strictObject({
     ...request,
     planVersion: z.int().positive(),
+    sampling: sampling.optional(),
     windowStart: instant,
     windowEnd: instant,
     answers: z.array(observation).max(1200),
@@ -186,6 +219,8 @@ export const runRecord = z.strictObject({
   plan: geoPlan,
   aliases: z.array(text),
   input: runWrite,
+  report: importedReport.optional(),
+  competitors: brand.shape.competitors.optional(),
   sentinel: z.array(sentinelEvidence).max(200).optional(),
 });
 export const baselineWrite = z.strictObject({ expectedRevision: revision, runId: geoId.nullable() });
@@ -375,6 +410,9 @@ export type Diff = {
   changedPlan: boolean;
   reason: string;
   slots: number;
+  paired: number;
+  coverage: { before: number; after: number };
+  nc: { before: number; after: number; total: number } | null;
   before: Record<Dimension, Measure>;
   after: Record<Dimension, Measure>;
   deltas: Record<Dimension, number | null>;
@@ -384,11 +422,17 @@ export type Diff = {
 };
 export type AuditView = {
   id: string;
+  pageKind: PageKind;
+  contentHash: string;
   targetUrl: string;
   observedAt: string;
   rules: Rule[];
   counts: Record<CheckState, number>;
   groups: { prefix: string; counts: Record<CheckState, number> }[];
+};
+export type ObservationGroup = {
+  group: string; label: string; planned: number; observed: number; nc: number; mentions: number;
+  bc: number; evaluated: number; recommended: number; first: number;
 };
 export type Overview = {
   site: Site;
@@ -405,11 +449,17 @@ export type Overview = {
   diff: Diff | null;
   lamps: Lamp[];
   decisions: Decision[];
+  allDecisions: Decision[];
   remaining: number;
   money: Money;
   audits: AuditView[];
   runs: { id: string; start: string; end: string }[];
-  breakdown: { group: string; label: string; observed: number; mentions: number }[];
+  opportunities: {
+    conceptId: string; topic: string; prompt: string; target: string | null; observed: number; mentions: number;
+    quoted: number; missing: number; first: number;
+  }[];
+  breakdown: ObservationGroup[];
+  schedule: { revision: number; status: 'unplanned' | 'ready' | 'active' | 'paused' | 'completed'; dueAt: string | null; version: number | null };
   pages: PageOutcome[];
   facts: { available: number; approved: number };
 };

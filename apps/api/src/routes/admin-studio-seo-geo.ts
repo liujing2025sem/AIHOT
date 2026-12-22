@@ -30,13 +30,18 @@ import { body, orNotFound, param } from './admin.ts';
 import { baselineWrite,checkWrite,configWrite,generateWrite,geoId,geoSite,liveAudit,offlineAudit,runWrite,type Site } from '@aihot/contracts/geo-v4';
 import { createAudit,contentCheck,contentGenerate,importRun,overview,readConfig,readRun,requireSiteUrl } from '@aihot/backend/studio/geo-v4-service';
 import {
-  channelRegistryWrite, channelWithdrawWrite, gscPreflightWrite, remediationDecisionWrite, rewritePreviewWrite,
+  brandKnowledgeSyncWrite, reportImport, draftReference, monitorWrite, rightsGrant, rightsRevoke, visionSelection, visionDownload, channelRegistryWrite, channelWithdrawWrite, geoCopilotQuery, geoExportQuery, gscPreflightWrite, remediationDecisionWrite, rewritePreviewWrite,
 } from '@aihot/contracts/geo-v5';
 import {
   listDistributionChannels, previewGeoRewrite, readAuditRemediation, readCitationRadar, registerDistributionChannels,
   runGscPreflightCheck, saveRemediationDecision, withdrawDistributionChannel,
 } from '@aihot/backend/studio/geo-v5-service';
-import { deleteRun,GeoProblem,setBaseline,updateConfig } from '@aihot/backend/studio/geo-v4-store';
+import { readGeoCopilot, readGeoExport, reportTemplate } from '@aihot/backend/studio/geo-v5-export';
+import { changeMonitoring,deleteRun,GeoProblem,readDraftContext,setBaseline,updateConfig } from '@aihot/backend/studio/geo-v4-store';
+import { writeRights } from '@aihot/backend/studio/studio-figure-auth';
+import { visionContext, prepareVision } from '@aihot/backend/studio/studio-engineering-vision';
+import { importReport } from '@aihot/backend/studio/geo-report-import';
+import { readPMFacts, syncBrandKnowledge } from '@aihot/backend/studio/geo-v5-kb-sync';
 
 /** Editorial provenance for the selected revision. Only the dry-run endpoint issues a verdict. */
 function draftPreflightSources(input: InterlockDraftRequest): Promise<DraftPreflightSources | null> {
@@ -195,6 +200,26 @@ function geoHandler(fn: Action) {
 }
 export function registerGeoV4(app: FastifyInstance) {
   const base = '/api/admin/studio/seo-geo/v4/:site';
+  app.get(base + '/reports/template', geoHandler(async (req, reply, site) => {
+    const { format } = z.strictObject({ format: z.enum(['json','csv','xlsx']) }).parse(req.query);
+    const file = await reportTemplate(sql, site, format);
+    return reply.header('Content-Disposition', 'attachment; filename="Chipshow-255.' + format + '"')
+      .type({ csv: 'text/csv; charset=utf-8', json: 'application/json', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }[format])
+      .send(file);
+  }));
+  for (const action of ['preview', 'commit']) {
+    app.post(base + '/reports/' + action, { bodyLimit: 3145728 }, geoHandler(async (req, _, site, actor, now) =>
+      importReport(sql, site, reportImport.parse(req.body), actor, now, action === 'commit')));
+  }
+  app.put(base + '/monitoring', geoHandler(async (req, _, site, actor, now) =>
+    changeMonitoring(sql, site, monitorWrite.parse(req.body), actor, now)));
+  app.get(base + '/copilot', geoHandler(async (req, _, site) =>
+    readGeoCopilot(sql, site, geoCopilotQuery.parse(req.query))));
+  app.get(base + '/export', geoHandler(async (req, reply, site) => {
+    const result = await readGeoExport(sql, site, geoExportQuery.parse(req.query));
+    return reply.header('Content-Disposition', `attachment; filename="${result.filename}"`)
+      .type(result.contentType).send(result.body);
+  }));
   app.get(base + '/runs/:id/citation-radar', geoHandler(async (req, _, site) =>
     readCitationRadar(sql, site, geoId.parse(param(req, 'id')))));
   app.get(base + '/audits/:id/remediation', geoHandler(async (req, _, site) =>
@@ -203,6 +228,29 @@ export function registerGeoV4(app: FastifyInstance) {
     saveRemediationDecision(sql, site, geoId.parse(param(req, 'id')), remediationDecisionWrite.parse(req.body), actor)));
   app.post(base + '/preflight/gsc', { bodyLimit: 2097152 }, geoHandler(async (req, _, site) =>
     runGscPreflightCheck(site, gscPreflightWrite.parse(req.body))));
+  app.get(base + '/vision', geoHandler(async (req, _, site) => {
+    const ref = draftReference.parse(req.query);
+    return sql.begin('isolation level repeatable read read only', tx => visionContext(tx, site, ref));
+  }));
+  app.post(base + '/vision/rights', geoHandler(async (req, _, site, actor, now) =>
+    writeRights(sql, site, rightsGrant.parse(req.body), actor, now)));
+  app.post(base + '/vision/revoke', geoHandler(async (req, _, site, actor, now) =>
+    writeRights(sql, site, rightsRevoke.parse(req.body), actor, now)));
+  app.post(base + '/vision/preview', geoHandler(async (req, _, site) =>
+    prepareVision(sql, site, visionSelection.parse(req.body))));
+  app.post(base + '/vision/download', geoHandler(async (req, reply, site) => {
+    const { selection, signature } = visionDownload.parse(req.body);
+    const pack = await prepareVision(sql, site, selection, signature);
+    if (!Buffer.isBuffer(pack)) throw Error('Expected a verified engineering package');
+    return reply.header('Content-Disposition', 'attachment; filename="chipshow-engineering.zip"')
+      .type('application/zip').send(pack);
+  }));
+  app.get(base + '/workshop/draft', geoHandler(async (req, _, site) => {
+    const ref = draftReference.parse(req.query);
+    const row = await sql.begin('read only', tx => readDraftContext(tx, site, ref.draftId, ref.draftVersion));
+    if (!row.title || !row.body) throw new GeoProblem(422, '请先补齐英文标题和正文');
+    return { ...ref, title: row.title, body: row.body, status: row.status, canonical: row.canonical };
+  }));
   app.post(base + '/workshop/rewrite-preview', geoHandler(async (req, _, site) =>
     previewGeoRewrite(sql, site, rewritePreviewWrite.parse(req.body))));
   app.get(base + '/channels', geoHandler(async (_req, _, site) => listDistributionChannels(sql, site)));
@@ -212,7 +260,10 @@ export function registerGeoV4(app: FastifyInstance) {
     withdrawDistributionChannel(sql, site, geoId.parse(param(req, 'entryId')), channelWithdrawWrite.parse(req.body), actor)));
   app.get(
     base + '/overview',
-    geoHandler(async (_req, _reply, site, _actor, now) => overview(sql, site, now)),
+    geoHandler(async (req, _reply, site, _actor, now) => {
+      const { runId } = z.strictObject({ runId: geoId.optional() }).parse(req.query);
+      return overview(sql, site, now, runId);
+    }),
   );
   app.get(
     base + '/runs',
@@ -229,7 +280,7 @@ export function registerGeoV4(app: FastifyInstance) {
   app.get(
     base + '/runs/:id',
     geoHandler(async (req, _reply, site, _actor, now) => {
-      const { compare } = z.strictObject({ compare: z.enum(['prev', 'baseline']).default('prev') }).parse(req.query);
+      const { compare } = z.strictObject({ compare: geoId.default('prev') }).parse(req.query);
       return readRun(sql, site, geoId.parse(param(req, 'id')), now, compare);
     }),
   );
@@ -275,6 +326,12 @@ export function registerGeoV4(app: FastifyInstance) {
       for (const target of v.plan.targets) requireSiteUrl(target.url, site);
       return updateConfig(sql, site, v, actor, now);
     }),
+  );
+  app.get(base + '/brand-knowledge/facts', geoHandler(async (_req, _reply, site) => readPMFacts(sql, site)));
+  app.post(
+    base + '/brand-knowledge/sync',
+    geoHandler(async (req, _reply, site, actor, now) =>
+      syncBrandKnowledge(sql, site, brandKnowledgeSyncWrite.parse(req.body), actor, now)),
   );
   app.post(
     base + '/content/check',
