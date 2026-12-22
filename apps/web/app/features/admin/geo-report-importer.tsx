@@ -125,7 +125,7 @@ export function ReportImporter({ site, config, data, done }: Props) {
           </div>
           <p className="geo-note">按模板整理厂商明细，保留题号和题面。已答填 OK、观测时间和原答。失败填 FAILED，缺答保留 MISSING。点名推荐填 YES 或 NO，未判留空。</p>
           <details><summary>如何填引用和产品证据</summary>
-            <p>claims、citations、links 使用 JSON 数组。只有链接放在 links，仅做预览。引文需有 url、factId、quote，产品声明需有 factId、value。只录入脱敏资料。</p>
+            <p>claims、citations、links 使用 JSON 数组。没有引文的链接放在 links，随新报告保存，不计入引用。引文需有 url、factId、quote，产品声明需有 factId、value。只录入脱敏资料。</p>
           </details>
           <label>来源批次编号<input name="batch" required maxLength={128}/></label>
           <label>报告状态<select name="status"><option value="READY">已取得明细</option><option value="SCORING">仍在评分</option></select></label>
@@ -179,7 +179,7 @@ export function ReportImporter({ site, config, data, done }: Props) {
       <h3>实答 {preview.observed} 条{report && ' / ' + report.planned + ' 个检查位'}</h3>
       {report && <>
         <p>未点名 {report.nc}，点名 {report.bc}，失败 {report.failed}，缺答 {report.missing}。</p>
-        <p>附事实编号的引文 {report.linkedCitations} 条，待核实链接 {report.links.length} 条。后者仅在预览显示。</p>
+        <p>附事实编号的引文 {report.linkedCitations} 条，待核实链接 {report.links.length} 条。待核实链接不计入引用。</p>
         <p>整期占用 {Math.ceil(report.bytes / 1024)} / {report.maxBytes / 1024} KiB</p>
         <details><summary>查看抽样、缺答和原始链接</summary>
           {report.sample.map(a => <p key={a.conceptId + ':' + a.engineId}>{a.conceptId} · {a.engineId} · {a.text}</p>)}

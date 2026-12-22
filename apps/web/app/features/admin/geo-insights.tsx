@@ -122,10 +122,10 @@ export function ObservationPanel({ data, id }: { data: Overview; id?: string }) 
         {run.report.failures.map(a => <p key={a.engineId + a.conceptId}>{a.engineId} · {a.conceptId} · {a.status === 'FAILED' ? '失败' : '缺失'}</p>)}
       </details>}
       {data.opportunities.length > 0 && <section className="geo-gaps">
-        <h3>优先核对的买家问题</h3>
+        <h3>优先核对的买家问题与目标页</h3>
         <p className="geo-note">按未提及品牌的实答数排序，缺答单列。目标页需先核实。</p>
         {(expanded ? data.opportunities : data.opportunities.slice(0, 3)).map(gap =>
-          <article className="geo-answer" key={gap.conceptId}>
+          <article className="geo-answer" key={JSON.stringify([gap.conceptId, gap.target])}>
             <strong lang="en">{gap.prompt}</strong>
             <p>自然提及 {gap.mentions}/{gap.observed}{gap.target ? '，目标页出现 ' + gap.quoted + '/' + gap.observed : '，尚无目标页'}
               {gap.missing ? '，缺 ' + gap.missing + ' 份原答' : ''}</p>
@@ -140,7 +140,7 @@ export function ObservationPanel({ data, id }: { data: Overview; id?: string }) 
             </div>
           </article>)}
         {data.opportunities.length > 3 && <button className="geo-more" onClick={() => setExpanded(!expanded)}>
-          {expanded ? '收起其余问题' : '查看全部 ' + data.opportunities.length + ' 道问题'}</button>}
+          {expanded ? '收起其余项' : '查看全部 ' + data.opportunities.length + ' 项'}</button>}
       </section>}
       <div className="geo-form-grid">
         <label>筛选模型<select value={engine} onChange={e => setEngine(e.target.value)}>
@@ -157,6 +157,7 @@ export function ObservationPanel({ data, id }: { data: Overview; id?: string }) 
           <strong>{a.engineId} · {a.conceptId} · {questions.get(a.conceptId)?.prompt}</strong>
           <p className="geo-note">{beijingStamp(a.observedAt)} · {a.rank} {a.recommendation === 'YES' ? '推荐' : a.recommendation === 'NO' ? '未推荐' : ''}</p>
           <p>{a.text}</p>
+          {a.links?.map((link, i) => <p className="geo-note" key={i}>待核网址 · {link}</p>)}
           {a.citations.map((row, i) => <blockquote key={i}>{row.factId} · {row.quote}<br/>{row.url}</blockquote>)}
           <Link to="/admin/studio/pitch" state={{ geoTopic: questions.get(a.conceptId)?.prompt }}>用这个问题备料</Link>
         </article>)}

@@ -114,7 +114,7 @@ export function readCitationRadar(db: Sql, site: Site, runId: string): Promise<C
       const { prompt, track } = concepts.get(a.conceptId)!;
       return { ...a, prompt, track };
     });
-    const radar = buildCitationRadar({ site, observations, competitors: run.competitors ?? [] }, seeded);
+    const radar = buildCitationRadar({ site, observations, aliases: run.aliases, competitors: run.competitors ?? [] }, seeded);
     const { ncAnswers, totalCitations, references, gapPrompts } = radar;
     const share = (n: number) => totalCitations ? n / totalCitations : null;
     const firstPartyBySite = { global: 0, us: 0, eu: 0 };

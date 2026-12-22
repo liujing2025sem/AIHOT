@@ -256,17 +256,23 @@ export function monitorTrends(
 export function opportunities(run: Run | null) {
   if (!run) return [];
   const answers = Map.groupBy(run.input.answers, a => a.conceptId);
+  const targets = Map.groupBy(run.plan.targets, t => t.conceptId);
   return run.plan.concepts.filter(c => c.track === 'NC').flatMap(c => {
     const rows = answers.get(c.conceptId);
     if (!rows) return [];
-    const target = run.plan.targets.find(t => t.conceptId === c.conceptId)?.url ?? null;
     const named = rows.filter(a => mentions(a, run.aliases));
-    const quoted = target ? rows.filter(a => a.citations.some(r => canonicalUrl(r.url) === canonicalUrl(target))).length : 0;
-    if (named.length === rows.length && (!target || quoted === rows.length)) return [];
-    return [{ conceptId: c.conceptId, topic: c.topic, prompt: c.prompt, target, observed: rows.length, mentions: named.length,
-      first: named.filter(a => a.rank === 'FIRST').length, quoted, missing: run.plan.engines.length - rows.length }];
+    const common = { conceptId: c.conceptId, topic: c.topic, prompt: c.prompt, observed: rows.length,
+      mentions: named.length, first: named.filter(a => a.rank === 'FIRST').length, missing: run.plan.engines.length - rows.length };
+    const urls = targets.get(c.conceptId)?.map(t => t.url) ?? [null];
+    return urls.flatMap(target => {
+      const page = target && canonicalUrl(target);
+      const quoted = page ? rows.filter(a => a.citations.some(r => canonicalUrl(r.url) === page)).length : 0;
+      if (named.length === rows.length && (!target || quoted === rows.length)) return [];
+      return [{ ...common, target, quoted }];
+    });
   }).sort((a,b) => (b.observed - b.mentions) - (a.observed - a.mentions) || a.missing - b.missing ||
-    a.quoted - b.quoted || a.conceptId.localeCompare(b.conceptId, 'en', { numeric: true }));
+    a.quoted - b.quoted || a.conceptId.localeCompare(b.conceptId, 'en', { numeric: true }) ||
+    String(a.target).localeCompare(String(b.target), 'en'));
 }
 
 export function breakdown(run: Run | null): ObservationGroup[] {

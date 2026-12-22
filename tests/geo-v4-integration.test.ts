@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { after, before, beforeEach, test } from 'node:test';
 import Fastify from 'fastify';
@@ -145,6 +145,7 @@ test('workspace 255 reconciles all 300 slots, previews without writing and repla
   assert.equal(runs[0].report?.scores?.FI, 0);
   assert.equal(runs[0].report?.audit?.[0].ruleId, 'D7');
   assert.equal(runs[0].input.answers[1].citations.length, 0);
+  assert.deepEqual(runs[0].input.answers[1].links, ['https://example.org/specs']);
   const board = await overview(sql, 'global', asOf);
   const chat = board.breakdown.find(r => r.group === '引擎' && r.label === 'chatgpt')!;
   assert.deepEqual([chat.mentions, chat.nc, chat.recommended, chat.evaluated], [60,60,40,40]);
@@ -156,6 +157,8 @@ test('workspace 255 reconciles all 300 slots, previews without writing and repla
     assert.equal(exported.statusCode, 200);
     const text = format === 'csv' ? exported.body : strFromU8(unzipSync(exported.rawPayload)['xl/worksheets/sheet1.xml']);
     assert.match(text, /fixture-255/);
+    assert.match(text, /unverifiedLinks/);
+    assert.match(text, /example\.org\/specs/);
     assert.equal(text.match(/Chipshow panel\./g)?.length, 100);
     assert.doesNotMatch(text, /Other panels/);
   }
@@ -163,6 +166,42 @@ test('workspace 255 reconciles all 300 slots, previews without writing and repla
   assert.equal((await app.inject(base + '/copilot?runId=' + input.requestId + '&intent=why')).json().cards[0].evidence, '60 / 180');
   assert.equal((await app.inject(base.replace('global','eu') + '/copilot?runId=' + input.requestId)).statusCode, 404);
   assert.equal((await state()).index.revision, 1);
+});
+
+test('a raw-link export from the original reader can replay alongside new evidence without rewriting history', async () => {
+  const plan = reportPlan();
+  plan.plan.concepts.length = 1;
+  plan.plan.engines = ['gemini'];
+  await updateConfig(sql, 'global', plan, actor, asOf);
+  const [row] = (await app.inject(base + '/reports/template?format=json')).json();
+  const text = 'Compare ingress protection.', observedAt = '2026-01-03T01:00:00Z';
+  const bytes = Buffer.from(JSON.stringify([{ ...row, text, observedAt, status: 'OK', links: ['https://example.org/details'] }]));
+  const payload = reportInput(bytes, 'json');
+  const { requestId, planVersion, windowStart, windowEnd, sourceBatchId } = payload;
+  const sampling = { ...payload.sampling, versions: { gemini: 'C' } };
+  const original = runWrite.parse({ requestId, planVersion, windowStart, windowEnd, sampling,
+    answers: [{ conceptId: 'q0', engineId: 'gemini', text, observedAt }] });
+  // Original reports retained the file digest but only persisted verified citations per answer.
+  await saveRun(sql, 'global', original, actor, asOf, undefined, {
+    workspaceId: 255, sourceSha256: createHash('sha256').update(bytes).digest('hex'), sourceBatchId, failures: [],
+  });
+  const v1 = { ...payload, sampling, scores: undefined, audit: undefined };
+  assert.equal((await geoPost('/reports/preview', v1)).json().replayed, true);
+  assert.equal((await geoPost('/reports/commit', v1)).json().replayed, true);
+  const modified = Buffer.from(bytes.toString().replace('/details', '/other')).toString('base64');
+  assert.equal((await geoPost('/reports/commit', { ...v1, file: modified })).statusCode, 409);
+  const v2 = { ...v1, requestId: randomUUID(), supersedesRunId: requestId };
+  const result = await geoPost('/reports/commit', v2);
+  assert.equal(result.statusCode, 200, result.body);
+  const { runs, index } = await state();
+  assert.deepEqual(runs.map(r => r.schemaVersion), [2, 1]);
+  assert.deepEqual(runs[1].input, original);
+  assert.deepEqual(runs[0].input.answers[0].links, ['https://example.org/details']);
+  assert.equal((await geoPost('/reports/commit', v1)).json().replayed, true);
+  assert.equal((await state()).index.revision, index.revision);
+  await sql`UPDATE settings SET value=jsonb_set(value, '{schemaVersion}', '3')
+    WHERE key = ${'studio.geo.v4.run.global.' + v2.requestId}`;
+  assert.equal((await app.inject(base + '/overview')).json().newer, true);
 });
 
 test('spreadsheet previews accept the plan template, reject formulas and macros, and do not manufacture answers', async () => {
@@ -196,6 +235,33 @@ test('spreadsheet previews accept the plan template, reject formulas and macros,
     }
   }
   assert.equal((await state()).runs.length, 0);
+});
+
+test('one answer has the same brand status across the board and radar, with a separate gap per page', async () => {
+  const config = configInput();
+  config.brand.aliases.push('Chip Show');
+  config.brand.competitors.push({ name: 'Rival', aliases: [], domains: ['rival.test'] });
+  const questions = ['name', 'link', 'label', 'host'];
+  config.plan.concepts = questions.map(conceptId => ({
+    conceptId, topic: conceptId, prompt: 'How to compare panels by ' + conceptId + '?',
+    track: 'NC', rankEligible: false, factIds: [],
+  }));
+  config.plan.engines = ['gemini'];
+  const [a, b] = ['https://www.chipshow.com/guide-a/', 'https://www.chipshow.com/guide-b/'] as const;
+  config.plan.targets = [a, b].map(url => ({ conceptId: 'label', url }));
+  await updateConfig(sql, 'global', config, actor, asOf);
+  const input = sample(0);
+  const body = ['Chip Show is listed.', 'See ' + a, '[Chipshow](' + a + ')', 'Source: chipshow.com/specs'];
+  input.answers = questions.map((conceptId, i) => ({
+    conceptId, engineId: 'gemini', text: body[i]!, observedAt: input.windowStart, rank: 'NONE', claims: [],
+    citations: [{ url: conceptId === 'label' ? a : 'https://rival.test/spec', factId: 'spec', quote: 'Test evidence' }],
+  }));
+  const saved = await saveRun(sql, 'global', input, actor, asOf);
+  const board = await overview(sql, 'global', asOf);
+  assert.equal(board.breakdown.find(row => row.group === '引擎')!.mentions, 2);
+  assert.deepEqual(board.opportunities.filter(row => row.conceptId === 'label').map(row => row.target), [b]);
+  const radar = citationRadarResponse.parse((await app.inject(base + '/runs/' + saved.id + '/citation-radar')).json());
+  assert.deepEqual(radar.gapPrompts.map(row => row.conceptId).sort(), ['host', 'link']);
 });
 
 test('report errors are atomic, retain preview on overflow and do not echo sensitive cells', async () => {

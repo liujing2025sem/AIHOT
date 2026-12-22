@@ -15,6 +15,7 @@ const time = '2026-12-12T08:14:50Z';
 const globalPage = 'https://www.chipshow.com/standard-billboard-dimensions-guide/';
 const usPage = 'https://www.chipshowledusa.com/product/c-smart/';
 const euPage = 'https://chipshow.eu/engineering/';
+const aliases = ['Chipshow', 'Chip Show'];
 const competitors = [{ name: 'Rival', domains: ['WWW.RIVAL.TEST'] }];
 type Observation = z.input<typeof citationRadarInputSchema>['observations'][number];
 
@@ -26,10 +27,10 @@ function answer(id: string, urls: string[], engineId = 'chatgpt'): Observation {
 }
 
 test('radar separates unloaded, uncited and brand-only observations without inventing coverage', () => {
-  const empty = buildCitationRadar({ site: 'global', observations: [], competitors });
+  const empty = buildCitationRadar({ site: 'global', observations: [], aliases, competitors });
   assert.equal(empty.ncAnswers, 0);
   assert.deepEqual(empty.seedingTargets, []);
-  const result = buildCitationRadar({ site: 'global', competitors, observations: [
+  const result = buildCitationRadar({ site: 'global', aliases, competitors, observations: [
     answer('A', []), { ...answer('B', ['https://quora.com/brand']), track: 'BC' },
   ] });
   assert.equal(result.ncAnswers, 1);
@@ -41,7 +42,7 @@ test('one canonical URL per answer, all NC sources in denominator, preserves fir
   const a = answer('A', ['https://WWW.Trade.test/page/?utm_source=one', 'https://trade.test/page#section', globalPage]);
   a.citations[0] = { ...a.citations[0], factId: 'PM-F01', quote: '640 × 480 mm' };
   const b = answer('B', ['https://trade.test/page?size=2'], 'gemini');
-  const result = buildCitationRadar({ site: 'global', competitors, observations: [a, b] });
+  const result = buildCitationRadar({ site: 'global', aliases, competitors, observations: [a, b] });
   assert.equal(result.totalCitations, 3);
   assert.equal(result.domains.length, 1);
   const [d] = result.domains;
@@ -57,7 +58,7 @@ test('one canonical URL per answer, all NC sources in denominator, preserves fir
 });
 
 test('owned and additional domains are additive and respect DNS boundaries', () => {
-  const result = buildCitationRadar({ site: 'us', competitors, ownedDomains: ['partner.test'], observations: [
+  const result = buildCitationRadar({ site: 'us', aliases, competitors, ownedDomains: ['partner.test'], observations: [
     answer('A', [globalPage, usPage, euPage, 'https://chipshow.com/', 'https://WWW.Chipshow.eu./a',
       'https://media.chipshowledusa.com/photo', 'https://sub.partner.test/post',
       'https://notchipshow.com/', 'https://chipshow.com.unrelated.test/']),
@@ -67,7 +68,8 @@ test('owned and additional domains are additive and respect DNS boundaries', () 
 
 test('gap requires a cited rival without Chipshow in the NC answer or its citations', () => {
   const rival = 'https://help.rival.test/board';
-  const result = buildCitationRadar({ site: 'global', competitors, observations: [
+  const result = buildCitationRadar({ site: 'global', aliases, competitors, observations: [
+    { ...answer('alias', [rival]), text: 'Other names include Chip Show.' },
     answer('gap', [rival, 'https://rival.test/second', 'https://reddit.com/thread']),
     answer('ours', [rival, globalPage]), { ...answer('mentioned', [rival]), text: 'CHIPSHOW is another option.' },
     { ...answer('direct', [rival]), track: 'BC' }, answer('lookalike', ['https://rival.test.example.org/post']),
@@ -76,7 +78,7 @@ test('gap requires a cited rival without Chipshow in the NC answer or its citati
     conceptId: 'gap', engineId: 'chatgpt', prompt: 'How many cabinets fit gap?', competitors: ['Rival'],
   }]);
   assert.ok(!result.seedingTargets.some(t => t.domain.endsWith('rival.test')));
-  assert.equal(buildCitationRadar({ site: 'global', competitors, observations: [answer('other', [rival, euPage])] }).gapPrompts.length, 1);
+  assert.equal(buildCitationRadar({ site: 'global', aliases, competitors, observations: [answer('other', [rival, euPage])] }).gapPrompts.length, 1);
 });
 
 test('channel classification uses host boundaries, with a stable seven-day priority queue and no input mutation', () => {
@@ -90,7 +92,7 @@ test('channel classification uses host boundaries, with a stable seven-day prior
   const observations = [answer('A', urls), answer('B', ['https://github.com/b'], 'gemini'),
     answer('C', ['https://reddit.com/a', 'https://reddit.com/b'])];
   const before = structuredClone(observations);
-  const result = buildCitationRadar({ site: 'global', competitors, observations });
+  const result = buildCitationRadar({ site: 'global', aliases, competitors, observations });
   for (const [name, channel] of Object.entries(samples))
     assert.equal(result.domains.find(d => d.domain === name.replace(/^www\./, ''))?.channel, channel);
   const chat = result.seedingTargets.filter(t => t.engines.includes('chatgpt'));
@@ -100,15 +102,22 @@ test('channel classification uses host boundaries, with a stable seven-day prior
   assert.equal(gemini[0].domain,'github.com');
   assert.equal(gemini[0].citationCount,1);
   assert.ok(result.seedingTargets.every(t => t.backlink === 'https://www.chipshow.com/' && t.action));
-  assert.deepEqual(result, buildCitationRadar({ site: 'global', competitors, observations: observations.toReversed() }));
-  assert.equal(buildCitationRadar({ site: 'global', competitors, observations, topLimit: 1 }).seedingTargets.length, 2);
+  assert.deepEqual(result, buildCitationRadar({ site: 'global', aliases, competitors, observations: observations.toReversed() }));
+  assert.equal(buildCitationRadar({ site: 'global', aliases, competitors, observations, topLimit: 1 }).seedingTargets.length, 2);
   const self = new Set(['github.com/b']);
-  assert.ok(!buildCitationRadar({ site: 'global', competitors, observations }, self).seedingTargets.some(t => t.engines.includes('gemini')));
+  assert.ok(!buildCitationRadar({ site: 'global', aliases, competitors, observations }, self).seedingTargets.some(t => t.engines.includes('gemini')));
   assert.deepEqual(observations, before);
 });
 
+test('radar accepts an old empty alias list and citation ports accepted by stored observations', () => {
+  const result = buildCitationRadar({ site: 'global', aliases: [], competitors, observations: [
+    answer('legacy', ['https://trade.test:8443/guide', 'https://trade.test:8443/guide#details']),
+  ] });
+  assert.equal(result.totalCitations, 1);
+});
+
 test('radar rejects unsafe links, duplicate slots, unknown fields and invalid limits at the boundary', () => {
-  const base = { site: 'global', competitors, observations: [answer('A', [])] } as const;
+  const base = { site: 'global', aliases, competitors, observations: [answer('A', [])] } as const;
   for (const url of ['invalid', 'file:///local', 'https://user@trade.test/a', 'https://trade.test/?token=example'])
     assert.equal(citationRadarInputSchema.safeParse({ ...base, observations: [answer('A', [url])] }).success, false);
   for (const change of [{ observations: [answer('A', []), answer('A', [])] }, { topLimit: 0 }, { approved: true }])

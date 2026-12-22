@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { CHIPSHOW_SITES } from './chipshow-sites.ts';
 
 export const SCHEMA_VERSION = 1 as const;
+export const RUN_SCHEMA_VERSION = 2 as const;
 export const SI_MIN_PAGES = 5;
 export const SI_MATURE_DAYS = 28;
 export const FLOW_WEIGHTS = Object.freeze({ FI: 25, LO: 25, OV: 20, WS: 15, SI: 15 });
@@ -37,7 +38,7 @@ export const containsPrivateData = (value: string) =>
 const text = z.string().trim().min(1).max(1200).refine(s => !containsPrivateData(s), '请先脱敏');
 const instant = z.iso.datetime({ offset: true });
 const url = z
-  .httpUrl()
+  .httpUrl({ abort: true })
   .max(2048)
   .refine((v) => {
     const u = new URL(v);
@@ -155,6 +156,7 @@ export const observation = z.strictObject({
     .min(1)
     .max(16000)
     .refine(s => !containsPrivateData(s), '请先脱敏再导入'),
+  links: z.array(url).max(80).optional(),
   recommendation: z.enum(['YES', 'NO']).optional(),
   rank: z.enum(['FIRST', 'SECOND_THIRD', 'UNRANKED', 'NONE']).default('NONE'),
   claims: z
@@ -213,7 +215,7 @@ export const sentinelEvidence = z.object({
   state: z.enum(['live', 'planned', 'discovery']),
 });
 export const runRecord = z.strictObject({
-  ...version,
+  schemaVersion: z.literal([SCHEMA_VERSION, RUN_SCHEMA_VERSION]),
   site: geoSite,
   id: geoId,
   createdAt: instant,

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { CHIPSHOW_SITES } from '@aihot/contracts/chipshow-sites';
-import { configWrite, geoPlan, planPackage, type Config, type Plan, type Site } from '@aihot/contracts/geo-v4';
+import { canonicalUrl, configWrite, geoPlan, planPackage, type Config, type Plan, type Site } from '@aihot/contracts/geo-v4';
 import { brandKnowledgeSyncWrite, workspaceIdentity as identity, reportModels as modelNames, type BrandKnowledgeSyncWrite } from '@aihot/contracts/geo-v5';
 import { useAdminAction } from './action';
 import { geoApi, sources, stages, urlFor } from '../../lib/geo';
@@ -107,7 +107,7 @@ export function PlanEditor({ config, site, saved }: { config: Config; site: Site
     if (result) saved(result.config);
     else setError(command.getLastOutcome()?.message ?? '未同步，请核对当前版本。');
   }
-  const selectedTarget = targets.find(t => t.conceptId === current?.conceptId);
+  const selectedTargets = targets.filter(t => t.conceptId === current?.conceptId);
   const download = (object: unknown) => 'data:application/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(object, null, 2));
   const edited = JSON.stringify(brand) !== JSON.stringify(config.brand) || aliases !== config.brand.aliases.join('\n') || !!newVersion ||
     (!config.plan && concepts.length > 0);
@@ -180,7 +180,7 @@ export function PlanEditor({ config, site, saved }: { config: Config; site: Site
         {concepts.length > 0 && <a download={'Chipshow-plan-' + site + '.json'}
           href={download({ site, source: importedPlan || 'Studio', plan })}>下载整套计划</a>}
       </details>
-      {importedPlan && <p role="status">已载入 {importedPlan} · {new Set(targets.map(t => t.url)).size} 个目标页，等待核对。</p>}
+      {importedPlan && <p role="status">已载入 {importedPlan} · {new Set(targets.filter(t => URL.canParse(t.url)).map(t => canonicalUrl(t.url))).size} 个目标页，等待核对。</p>}
       <label>追加题库（JSON）<input type="file" accept=".json" onChange={e => { const f = e.target.files?.[0]; if (f) void loadQuestions(f); }}/></label>
       {current && <fieldset key={selected}>
         <label>切换问题<select value={selected} onChange={e => setSelected(Number(e.target.value))}>
@@ -193,10 +193,17 @@ export function PlanEditor({ config, site, saved }: { config: Config; site: Site
         <label>实际问法<textarea value={current.prompt} onChange={e => change({ prompt: e.target.value })}/></label>
         <label className="geo-check"><input type="checkbox" checked={current.rankEligible} onChange={e => change({ rankEligible: e.target.checked })}/>选型题，检查推荐次序</label>
         <label>关联批签事实编号<input defaultValue={current.factIds.join(', ')} onChange={e => change({ factIds: split(e.target.value) })}/></label>
-        <label>本站目标页面<input type="url" value={selectedTarget?.url ?? ''} onChange={e => {
-          const remaining = targets.filter(t => t !== selectedTarget);
-          setPlan({ ...plan, targets: e.target.value ? [...remaining, { conceptId: current.conceptId, url: e.target.value }] : remaining });
-        }}/></label>
+        {selectedTargets.map((target, i) => <div key={i}>
+          <label>本站目标页面 {i + 1}<input type="url" value={target.url} onChange={e => setPlan({
+            ...plan, targets: targets.map(t => t === target ? { ...t, url: e.target.value } : t),
+          })}/></label>
+          <button type="button" onClick={() => setPlan({ ...plan, targets: targets.filter(t => t !== target) })}>
+            移除目标页面 {i + 1}
+          </button>
+        </div>)}
+        <button type="button" onClick={() => setPlan({
+          ...plan, targets: [...targets, { conceptId: current.conceptId, url: '' }],
+        })}>添加目标页面</button>
         <label className="geo-check"><input type="checkbox" checked={!!current.buyer} onChange={e => change({ buyer: e.target.checked ?
           { stage: 'interest', role: '', scenario: '', source: 'editor' } : undefined })}/>补充采购角色和场景</label>
         {current.buyer && <BuyerFields buyer={current.buyer} update={buyer => change({ buyer })}/>}

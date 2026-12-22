@@ -11,6 +11,8 @@ import {
   configRecord,
   indexRecord,
   runRecord,
+  RUN_SCHEMA_VERSION,
+  SCHEMA_VERSION,
   type Audit,
   type ImportedReport,
   type Config,
@@ -46,13 +48,13 @@ const emptyConfig = (): Config => ({
 type Index = z.infer<typeof indexRecord>;
 const emptyIndex = (): Index => ({ schemaVersion: 1, revision: 0, baseline: null, runs: [], audits: [] });
 export type SiteState = { config: Config; index: Index; runs: Run[]; audits: Audit[] };
-export function decode<T>(schema: z.ZodType<T>, value: unknown): T {
+export function decode<T>(schema: z.ZodType<T>, value: unknown, latest: number = SCHEMA_VERSION): T {
   if (
     typeof value === 'object' &&
     value !== null &&
     'schemaVersion' in value &&
     typeof value.schemaVersion === 'number' &&
-    value.schemaVersion > 1
+    value.schemaVersion > latest
   )
     throw new NewerGeoVersion();
   const data = schema.safeParse(value);
@@ -82,7 +84,7 @@ export async function readSiteState(tx: Tx, site: Site): Promise<SiteState> {
     i = rows.find((r) => r.key === indexKey);
   const config = c ? decode(configRecord, c.value) : emptyConfig(),
     index = i ? decode(indexRecord, i.value) : emptyIndex();
-  const runs = index.runs.map((m) => decode(runRecord, i?.snapshots?.[key('run', site, m.id)]));
+  const runs = index.runs.map((m) => decode(runRecord, i?.snapshots?.[key('run', site, m.id)], RUN_SCHEMA_VERSION));
   const audits = index.audits.map((m) => decode(auditRecord, i?.snapshots?.[key('audit', site, m.id)]));
   if (
     runs.some((r, n) => r.site !== site || r.id !== index.runs[n]!.id) ||
@@ -286,7 +288,8 @@ export function prepareRun(
       (Date.parse(r.input.windowStart) !== Date.parse(input.windowStart) || Date.parse(r.input.windowEnd) !== Date.parse(input.windowEnd))))
     throw new GeoProblem(409, '该来源批次已经导入，请使用原编号回放');
   const run: Run = {
-    schemaVersion: 1, id: input.requestId, site, createdAt: asOf, plan,
+    schemaVersion: input.answers.some(a => a.links !== undefined) ? RUN_SCHEMA_VERSION : SCHEMA_VERSION,
+    id: input.requestId, site, createdAt: asOf, plan,
     aliases: [...new Set(['Chipshow', ...brand.aliases])], competitors: brand.competitors, input,
     ...(sentinel ? { sentinel } : {}), ...(report ? { report } : {}),
   };

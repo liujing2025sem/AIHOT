@@ -42,12 +42,12 @@ function sheetsFor(run: Run, flow: FlowResult, board: Overview, query: GeoExport
     sheets.push({
       name: 'answers',
       columns: ['runId', 'conceptId', 'engineId', 'observedAt', 'rank', 'text', 'claimCount', 'citationCount',
-        'citationUrls', 'recommendation', 'modelVersion', 'track', 'prompt'],
+        'citationUrls', 'recommendation', 'modelVersion', 'track', 'prompt', 'unverifiedLinks'],
       rows: answers.map(a => {
         const question = run.plan.concepts.find(c => c.conceptId === a.conceptId)!;
         return [run.id, a.conceptId, a.engineId, a.observedAt, a.rank, a.text, a.claims.length, a.citations.length,
           a.citations.map(c => c.url).join('|'), a.recommendation ?? null, run.input.sampling?.versions[a.engineId] ?? null,
-          question.track, question.prompt];
+          question.track, question.prompt, a.links ? JSON.stringify(a.links) : null];
       }),
     });
   }

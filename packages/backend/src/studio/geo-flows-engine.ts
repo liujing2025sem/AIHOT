@@ -50,8 +50,13 @@ function containsName(text: string, alias: string) {
   }
   return false;
 }
-export function mentions(answer: Answer, aliases: string[]) {
-  return aliases.some(a => containsName(answer.text, a));
+// A source URL alone is not a name in the visible answer. Keep Markdown link labels.
+export function mentions(answer: Pick<Answer, 'text'>, aliases: string[]) {
+  const prose = answer.text
+    .replace(/\b(?:https?:\/\/|www\.)[^\s<>"\]。，；！？）]+/gi, ' ')
+    .replace(/(?<![\w.-])(?:[a-z0-9-]+\.)+[a-z]{2,}(?::\d+)?[/?#][^\s<>"\]。，；！？）]*/gi, ' ')
+    .replace(/(?<![\w.-])(?:[a-zA-Z0-9-]+\.)+(?:[a-z]{2,}|[A-Z]{2,})\b/g, ' ');
+  return aliases.some(a => containsName(prose, a));
 }
 export function claimResults(answer: Answer, evidence: RawEvidence) {
   const pending: string[] = [],

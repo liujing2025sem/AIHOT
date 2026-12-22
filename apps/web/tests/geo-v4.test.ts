@@ -91,13 +91,25 @@ test('a locked product prefix stays editable on a new row and summary imports ar
   await inputs.last().fill('C-Slim-Pro');
   await page.getByRole('button',{name:'下一步 · 买家问题'}).click();
   await page.getByText('载入整套计划与目标页').click();
-  const plan = { site:'global', source:'Test plan', plan:{ version:1, cadenceDays:7, engines:['gemini'], targets:[],
+  const plan = { site:'global', source:'Test plan', plan:{ version:1, cadenceDays:7, engines:['gemini'], targets:[
+    { conceptId:'q1', url:'https://www.chipshow.com/a' }, { conceptId:'q1', url:'https://chipshow.com/b' },
+  ],
     concepts:[{ conceptId:'q1', track:'NC', topic:'Assembly', prompt:'Which cabinet size fits?', rankEligible:true, factIds:[] }] } };
   const file = (body:unknown) => ({ name:'fixture.json', mimeType:'application/json', buffer:Buffer.from(JSON.stringify(body)) });
   await page.getByLabel('计划文件（JSON）').setInputFiles(file({ ...plan, site:'eu' }));
   await expect(page.getByRole('dialog').getByRole('alert')).toContainText('站点');
   await page.getByLabel('计划文件（JSON）').setInputFiles(file(plan));
   await expect(page.getByLabel('实际问法')).toHaveValue('Which cabinet size fits?');
+  const targets = page.getByLabel('本站目标页面');
+  await expect(targets).toHaveCount(2);
+  await targets.first().fill('https://chipshow.com/c');
+  await expect(targets.last()).toHaveValue('https://chipshow.com/b');
+  await page.getByRole('button',{name:'添加目标页面'}).click();
+  await targets.last().fill('https://chipshow.com/d');
+  await page.getByRole('button',{name:'移除目标页面 2'}).click();
+  await expect(targets).toHaveCount(2);
+  await expect(targets.first()).toHaveValue('https://chipshow.com/c');
+  await expect(targets.last()).toHaveValue('https://chipshow.com/d');
   await page.getByRole('button',{name:'关闭抽屉'}).click();
   await page.getByRole('link',{name:'导入监测'}).click();
   await page.getByRole('dialog').getByRole('combobox').first().selectOption('summary');

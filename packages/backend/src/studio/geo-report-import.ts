@@ -33,6 +33,8 @@ export async function importReport(db: Sql, site: Site, input: ReportImport, act
       continue;
     }
     const answer = observation.safeParse({
+      // V1 signed the original file digest, but its per-answer payload did not contain links.
+      ...(row.links.length && existing?.schemaVersion !== 1 && { links: row.links }),
       conceptId, engineId, text: row.text, observedAt: row.observedAt, rank: row.rank || 'NONE',
       ...(row.recommendation ? { recommendation: row.recommendation } : {}), claims: row.claims, citations: row.citations,
     });

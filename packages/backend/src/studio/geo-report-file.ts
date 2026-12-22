@@ -103,7 +103,7 @@ const rowSchema = z.strictObject({
   rank: z.union([observation.shape.rank, z.literal('')]).optional(),
   recommendation: z.enum(['YES', 'NO', '']).optional(),
   claims: observation.shape.claims, citations: observation.shape.citations,
-  links: z.array(observation.shape.citations.unwrap().element.shape.url).max(80).default([]),
+  links: observation.shape.links.unwrap().default([]),
 });
 export function parseReportFile(format: ReportImport['format'], bytes: Uint8Array) {
   if (bytes.byteLength > 2097152) throw new GeoProblem(413, '文件超过 2 MiB');

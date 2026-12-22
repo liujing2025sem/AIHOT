@@ -11,7 +11,7 @@ import {
   type Run,
   type Site,
 } from '@aihot/contracts/geo-v4';
-import { scoreFlows, validatePanel } from '@aihot/backend/studio/geo-flows-engine';
+import { mentions, scoreFlows, validatePanel } from '@aihot/backend/studio/geo-flows-engine';
 import { extractPageFacts, evaluate18, robotsAccess, type AuditContext } from '@aihot/backend/studio/geo-site-audit-18';
 import {
   canonicalUrl,
@@ -129,6 +129,18 @@ const pages = Array.from({ length: 5 }, (_, i) => ({
 function score(r = run, rules = verified, cohort = pages) {
   return scoreFlows(r, evidence, [{ audit: record, rules }], cohort, day);
 }
+test('visible names survive list punctuation and Markdown, source addresses never count as a mention', () => {
+  const aliases = ['Chipshow', 'Chip Show', '齐普'];
+  for (const text of ['1.Chipshow', 'Recommended: Chipshow.It ships.', 'e.g.Chipshow',
+    '[Chip Show](https://example.org)', '推荐齐普。', '参考 https://example.org/灯箱。Chipshow']) {
+    assert.equal(mentions({ text }, aliases), true, text);
+  }
+  for (const text of ['https://www.chipshow.com/guide_(2026)/chipshow-led', 'chipshow.com:443/chipshow',
+    'https://example.org/Chipshow', '[Source](https://chipshow.com/a)', 'chipshow.com', 'MyChipshowSign']) {
+    assert.equal(mentions({ text }, aliases), false, text);
+  }
+});
+
 test('A: fixed weights, missing dimension leaves total unknown', () => {
   assert.equal(score().total, 100);
   const s = score(run, verified, pages.slice(1));

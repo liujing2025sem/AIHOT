@@ -1,23 +1,23 @@
 import { z } from 'zod';
 import { chipshowSiteForHostname, CHIPSHOW_SITES } from '@aihot/contracts/chipshow-sites';
-import { canonicalUrl, geoPlan, geoSite, observation } from '@aihot/contracts/geo-v4';
+import { mentions } from './geo-flows-engine.ts';
+import { canonicalUrl, geoPlan, geoSite, observation, runRecord } from '@aihot/contracts/geo-v4';
 import { normalizedGeoUrl } from '@aihot/contracts/studio-geo-revenue';
 
 const host = (name: string) => name.toLowerCase().replace(/^www\./, '').replace(/\.$/, '');
 const domain = z.string().trim().transform(host).pipe(z.hostname());
 const matches = (name: string, root: string) => name === root || name.endsWith('.' + root);
 const concept = geoPlan.shape.concepts.element;
-const citation = observation.shape.citations.unwrap().element.partial({ factId: true, quote: true }).extend({
-  url: z.string().trim().max(2048).transform(raw => raw.replace(/^(https?:\/\/[\w.-]+)\.(?=[\/:?#]|$)/i, '$1'))
-    .pipe(z.httpUrl({ abort: true })).refine(raw => {
-      const u = new URL(raw);
-      return !u.username && !u.password && !u.port && ![...u.searchParams.keys()].some(k => /token|secret|password|api_key/i.test(k));
-    }, 'Only public citation URLs are allowed'),
+const reference = observation.shape.citations.unwrap().element;
+const citation = reference.partial({ factId: true, quote: true }).extend({
+  url: z.string().trim().transform(raw => raw.replace(/^(https?:\/\/[\w.-]+)\.(?=[\/:?#]|$)/i, '$1'))
+    .pipe(reference.shape.url),
 });
 
 // Join the plan's question and track to each answer. A raw link is not a verified fact.
 export const citationRadarInputSchema = z.strictObject({
   site: geoSite,
+  aliases: runRecord.shape.aliases,
   observations: z.array(observation.extend({
     prompt: concept.shape.prompt,
     track: concept.shape.track,
@@ -58,7 +58,7 @@ type Edge = z.infer<typeof citation> & { answerExcerpt: string; conceptId: strin
 type Gap = Pick<Edge, 'conceptId' | 'engineId' | 'prompt'> & { competitors: string[] };
 
 export function buildCitationRadar(input: z.input<typeof citationRadarInputSchema>, seeded: ReadonlySet<string> = new Set()) {
-  const { site, observations, competitors, ownedDomains, topLimit } = citationRadarInputSchema.parse(input);
+  const { site, observations, aliases, competitors, ownedDomains, topLimit } = citationRadarInputSchema.parse(input);
   const references: (Edge & { domain: string; owner?: z.infer<typeof geoSite>; rival?: string })[] = [];
   const byDomain = new Map<string, Edge[]>();
   const gapPrompts: Gap[] = [];
@@ -68,7 +68,7 @@ export function buildCitationRadar(input: z.input<typeof citationRadarInputSchem
   for (const { conceptId, prompt, engineId, text, citations } of nc) {
     const seen = new Set<string>();
     const rivals = new Set<string>();
-    let covered = /\bchipshow\b/i.test(text);
+    let covered = mentions({ text }, aliases);
     for (const [index, ref] of citations.entries()) {
       const key = canonicalUrl(normalizedGeoUrl(ref.url));
       if (seen.has(key)) continue;
