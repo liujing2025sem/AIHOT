@@ -52,10 +52,13 @@ function containsName(text: string, alias: string) {
 }
 // A source URL alone is not a name in the visible answer. Keep Markdown link labels.
 export function mentions(answer: Pick<Answer, 'text'>, aliases: string[]) {
+  // Balance parentheses within a URL, stopping at the closing Markdown delimiter.
+  // Without a scheme, www or a path, require a recognizable host suffix. List numbers and
+  // abbreviations such as "1.Chipshow" and "e.g.CHIPSHOW" are ordinary prose.
   const prose = answer.text
-    .replace(/\b(?:https?:\/\/|www\.)[^\s<>"\]。，；！？）]+/gi, ' ')
-    .replace(/(?<![\w.-])(?:[a-z0-9-]+\.)+[a-z]{2,}(?::\d+)?[/?#][^\s<>"\]。，；！？）]*/gi, ' ')
-    .replace(/(?<![\w.-])(?:[a-zA-Z0-9-]+\.)+(?:[a-z]{2,}|[A-Z]{2,})\b/g, ' ');
+    .replace(/\b(?:https?:\/\/|www\.)(?:[^\s<>"\]()。，；！？：、）]|\([^\s()]*\))+/gi, ' ')
+    .replace(/(?<![\w.-])(?:[a-z0-9-]+\.)+[a-z]{2,}(?::\d+)?[/?#](?:[^\s<>"\]()。，；！？：、）]|\([^\s()]*\))*/gi, ' ')
+    .replace(/(?<![\w.-])(?:[a-z0-9-]+\.)+(?:com|org|net|edu|gov|eu|cn|co|info|biz|io|ai|tech|store|shop|online|test)\b/gi, ' ');
   return aliases.some(a => containsName(prose, a));
 }
 export function claimResults(answer: Answer, evidence: RawEvidence) {

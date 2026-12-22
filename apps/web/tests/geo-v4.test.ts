@@ -110,6 +110,12 @@ test('a locked product prefix stays editable on a new row and summary imports ar
   await expect(targets).toHaveCount(2);
   await expect(targets.first()).toHaveValue('https://chipshow.com/c');
   await expect(targets.last()).toHaveValue('https://chipshow.com/d');
+  await page.getByRole('button',{name:'添加目标页面'}).click();
+  await page.getByLabel('追加题库（JSON）').setInputFiles(file([{ ...plan.plan.concepts[0], conceptId:'q2', prompt:'What is the warranty?' }]));
+  await expect(page.getByLabel('实际问法')).toHaveValue('What is the warranty?');
+  await page.getByLabel('切换问题').selectOption('0');
+  await expect(targets).toHaveCount(2);
+  await expect(targets.last()).toHaveValue('https://chipshow.com/d');
   await page.getByRole('button',{name:'关闭抽屉'}).click();
   await page.getByRole('link',{name:'导入监测'}).click();
   await page.getByRole('dialog').getByRole('combobox').first().selectOption('summary');

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useLocation, useRevalidator, useSearchParams } from 'react-router';
+import { geoPageKey } from '@aihot/contracts/geo-url';
 import { beijingStamp } from '@aihot/contracts/time';
 import {
   dimensions,
@@ -332,7 +333,7 @@ function AuditHistory({ data, current }: { data: Overview; current: AuditView })
   const [, set] = useSearchParams();
   const [previous, choose] = useState('');
   const options = data.audits.filter(a => a.id !== current.id && a.pageKind === current.pageKind &&
-    a.targetUrl === current.targetUrl && a.observedAt < current.observedAt);
+    geoPageKey(a.targetUrl) === geoPageKey(current.targetUrl) && a.observedAt < current.observedAt);
   const prior = options.find(a => a.id === previous) ?? options[0];
   return <section className="geo-section">
     <div className="geo-form-grid">

@@ -25,7 +25,7 @@ export const fourPartRemediationsInputSchema = z.strictObject({
 }).refine(({ site, targetUrl }) => {
   if (!belongsToSite(targetUrl, site)) return false;
   const url = new URL(targetUrl);
-  return !url.search && !url.hash && !/\/\/|%2f|%5c|%25|4edaa026|csm-sitemap\.xml/i.test(url.pathname);
+  return !url.search && !url.hash;
 }, 'Audit target must be a clean URL on the selected English site, outside CSM');
 
 const category = (id: RuleId) => id.startsWith('D') ? 'findability' : id.startsWith('U') ? 'understandability' : 'trustworthiness';

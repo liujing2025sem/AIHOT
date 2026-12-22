@@ -1,8 +1,8 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { CHIPSHOW_SITES } from '@aihot/contracts/chipshow-sites';
 import { geoPageKey } from '@aihot/contracts/geo-url';
-import { configWrite, geoPlan, planPackage, type Config, type Plan, type Site } from '@aihot/contracts/geo-v4';
+import { configWrite, geoPlan, planPackage, PLAN_TARGET_LIMIT, type Config, type Plan, type Site } from '@aihot/contracts/geo-v4';
 import { brandKnowledgeSyncWrite, workspaceIdentity as identity, reportModels as modelNames, type BrandKnowledgeSyncWrite } from '@aihot/contracts/geo-v5';
 import { useAdminAction } from './action';
 import { geoApi, sources, stages, urlFor } from '../../lib/geo';
@@ -15,7 +15,7 @@ const replace = <T,>(rows: T[], index: number, row: T) => rows.map((original, i)
 const without = <T,>(rows: T[], index: number) => rows.filter((_, i) => i !== index);
 export function PlanEditor({ config, site, saved }: { config: Config; site: Site; saved: (config: Config) => void }) {
   const [step, setStep] = useState(0);
-  const [plan, setPlan] = useState<Plan>(() => config.plan ?? {
+  const [plan, updatePlan] = useState<Plan>(() => config.plan ?? {
     version: 1, concepts: [], targets: [], engines: Object.keys(modelNames), cadenceDays: 7,
   });
   const [brand, setBrand] = useState(config.brand);
@@ -26,15 +26,20 @@ export function PlanEditor({ config, site, saved }: { config: Config; site: Site
   const [error, setError] = useState('');
   const [importedPlan, setImportedPlan] = useState('');
   const [batch, setBatch] = useState<BrandKnowledgeSyncWrite>();
-  const [requestId, setRequestId] = useState(() => crypto.randomUUID());
+  const attempt = useRef<{ body: string; requestId: string } | null>(null);
   const command = useAdminAction();
   const base = geoApi(site);
   const owner = Object.values(CHIPSHOW_SITES).find(row => row.geoKey === site)!;
   const { concepts, engines, targets } = plan;
   const current = concepts[selected];
+  const cleanPlan = { ...plan, targets: targets.filter(t => t.url.trim()).map(t => ({ ...t, url: t.url.trim() })) };
+  function setPlan(next: Plan) {
+    setError('');
+    updatePlan(next);
+  }
   const nc = concepts.filter(q => q.track === 'NC').length;
   const newVersion = config.plan && (config.monitoring === 'completed' ||
-    JSON.stringify(config.plan) !== JSON.stringify(plan) ||
+    JSON.stringify(config.plan) !== JSON.stringify(cleanPlan) ||
     JSON.stringify(config.brand.competitors) !== JSON.stringify(brand.competitors) ||
     JSON.stringify(config.brand.aliases) !== JSON.stringify(split(aliases)));
   const version = (config.plan?.version ?? 1) + (newVersion ? 1 : 0);
@@ -62,24 +67,25 @@ export function PlanEditor({ config, site, saved }: { config: Config; site: Site
         setPlan({ ...parsed.data.plan, version: config.plan?.version ?? 1 });
         setImportedPlan(parsed.data.source);
         setSelected(0);
-        setError('');
         return;
       }
       const incoming = geoPlan.shape.concepts.safeParse(raw);
       if (!incoming.success) return setError('题库格式不符，请使用问题模板并检查第 ' + (Number(incoming.error.issues[0]?.path[0]) + 1) + ' 行。');
       const all = [...concepts, ...incoming.data];
-      if (!geoPlan.safeParse({ ...plan, concepts: all }).success) return setError('请检查重复题号、重复问法、空白问题或题数上限。');
-      setPlan({ ...plan, concepts: all });
+      if (!geoPlan.safeParse({ ...cleanPlan, concepts: all }).success) return setError('请检查重复题号、重复问法、空白问题或题数上限。');
+      setPlan({ ...cleanPlan, concepts: all });
       setSelected(concepts.length);
-      setError('');
     } catch (e) {
       if (!(e instanceof SyntaxError || e instanceof DOMException)) throw e;
       setError('文件读取失败，请检查 JSON 格式。');
     }
   }
   async function save() {
-    const parsed = configWrite.safeParse({ requestId, expectedRevision: config.revision,
-      brand: { ...brand, aliases: split(aliases) }, plan: { ...plan, version }, unlocks });
+    const draft = { expectedRevision: config.revision, brand: { ...brand, aliases: split(aliases) },
+      plan: { ...cleanPlan, version }, unlocks };
+    const body = JSON.stringify(draft);
+    if (attempt.current?.body !== body) attempt.current = { body, requestId: crypto.randomUUID() };
+    const parsed = configWrite.safeParse({ ...draft, requestId: attempt.current.requestId });
     if (!parsed.success) {
       const issue = parsed.error.issues[0];
       return setError('请核对 ' + issue.path.join(' / ') + '，' + issue.message);
@@ -112,7 +118,7 @@ export function PlanEditor({ config, site, saved }: { config: Config; site: Site
   const download = (object: unknown) => 'data:application/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(object, null, 2));
   const edited = JSON.stringify(brand) !== JSON.stringify(config.brand) || aliases !== config.brand.aliases.join('\n') || !!newVersion ||
     (!config.plan && concepts.length > 0);
-  return <section className="geo-plan" onChange={() => { setRequestId(crypto.randomUUID()); setError(''); }}>
+  return <section className="geo-plan" onChange={() => setError('')}>
     <nav className="geo-steps" aria-label="编辑计划">{steps.map((label, i) =>
       <button key={label} aria-current={step === i ? 'step' : undefined} onClick={() => setStep(i)}>{i + 1} {label}</button>)}</nav>
     {step === 0 && <>
@@ -179,7 +185,7 @@ export function PlanEditor({ config, site, saved }: { config: Config; site: Site
           if (file) void loadQuestions(file, true);
         }}/></label>
         {concepts.length > 0 && <a download={'Chipshow-plan-' + site + '.json'}
-          href={download({ site, source: importedPlan || 'Studio', plan })}>下载整套计划</a>}
+          href={download({ site, source: importedPlan || 'Studio', plan: cleanPlan })}>下载整套计划</a>}
       </details>
       {importedPlan && <p role="status">已载入 {importedPlan} · {new Set(targets.filter(t => URL.canParse(t.url)).map(t => geoPageKey(t.url))).size} 个目标页，等待核对。</p>}
       <label>追加题库（JSON）<input type="file" accept=".json" onChange={e => { const f = e.target.files?.[0]; if (f) void loadQuestions(f); }}/></label>
@@ -202,7 +208,7 @@ export function PlanEditor({ config, site, saved }: { config: Config; site: Site
             移除目标页面 {i + 1}
           </button>
         </div>)}
-        <button type="button" onClick={() => setPlan({
+        <button type="button" disabled={targets.length >= PLAN_TARGET_LIMIT} onClick={() => setPlan({
           ...plan, targets: [...targets, { conceptId: current.conceptId, url: '' }],
         })}>添加目标页面</button>
         <label className="geo-check"><input type="checkbox" checked={!!current.buyer} onChange={e => change({ buyer: e.target.checked ?

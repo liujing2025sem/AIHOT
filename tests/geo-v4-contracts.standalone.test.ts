@@ -10,6 +10,7 @@ import {
   configWrite,
   dimensions,
   geoPlan,
+  planPackage,
   generateWrite,
   geoSite,
   lampState,
@@ -35,6 +36,9 @@ test('three sites, five rule states and eighteen ordered rules have no aliases',
   assert.equal(belongsToSite('https://chipshow.eu/equipment', 'us'), false);
   assert.equal(belongsToSite('https://www.chipshow.com/de/shop', 'global'), false);
   assert.equal(belongsToSite('https://www.chipshow.com/product/panel', 'global'), true);
+  for (const path of ['//de/shop', '/%2fde/shop', '/%5cde/shop', '/%252fde/shop', '/%64e/shop', '/blog/csm-sitemap.xml']) {
+    assert.equal(belongsToSite('https://www.chipshow.com' + path, 'global'), false, path);
+  }
 });
 const plan = { version: 1, cadenceDays: 14, concepts: [], engines: ['one'], targets: [] };
 const id = '20123456-7890-4123-8123-123456789012';
@@ -55,6 +59,11 @@ test('writes reject client authority, unknown fields and duplicate engine slots'
     brand: { aliases: ['Chipshow'], competitors: [], narratives: [] },
   };
   assert.ok(configWrite.safeParse(cfg).success);
+  const samePage = { ...plan, concepts:[{ conceptId:'c', track:'NC', topic:'Buyer', prompt:'Which panel?', rankEligible:true }],
+    targets:['https://www.chipshow.com/panel', 'https://chipshow.com/panel#specs'].map(url => ({ conceptId:'c', url })) };
+  assert.ok(geoPlan.safeParse(samePage).success, 'old snapshots with multiple sections remain readable');
+  assert.ok(!configWrite.safeParse({ ...cfg, plan:samePage }).success);
+  assert.ok(!planPackage.safeParse({ site:'global', source:'synthetic', plan:samePage }).success);
   assert.ok(!configWrite.safeParse({ ...cfg, brand: { ...cfg.brand, approved: true } }).success);
   assert.ok(!geoPlan.safeParse({ ...plan, engines: ['one', 'one'] }).success);
   assert.ok(

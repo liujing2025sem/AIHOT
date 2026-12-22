@@ -23,8 +23,9 @@ export function normalizedGeoUrl(raw: string) {
 
 // Page keys keep model and language selectors. The sort also preserves historical channel IDs.
 function page(u: URL) {
-  const query = new URLSearchParams([...u.searchParams].sort(([a], [b]) => a.localeCompare(b))).toString();
-  return u.host.replace(/^www\./, '') + u.pathname.replace(/\/+$/, '') + (query ? '?' + query : '');
+  const query = new URLSearchParams([...u.searchParams].sort(([a], [b]) => a.localeCompare(b, 'en'))).toString();
+  const host = citationHost(u.hostname) + (u.port ? ':' + u.port : '');
+  return host + u.pathname.replace(/\/+$/, '') + (query ? '?' + query : '');
 }
 
 export function geoPageKey(raw: string) {

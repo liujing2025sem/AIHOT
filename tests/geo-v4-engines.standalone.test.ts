@@ -16,6 +16,7 @@ import { mentions, scoreFlows, validatePanel } from '@aihot/backend/studio/geo-f
 import { extractPageFacts, evaluate18, robotsAccess, type AuditContext } from '@aihot/backend/studio/geo-site-audit-18';
 import {
   compareRuns,
+  opportunities,
   deriveOperations,
   moneyLine,
   pagesAt,
@@ -131,11 +132,14 @@ function score(r = run, rules = verified, cohort = pages) {
 }
 test('visible names survive list punctuation and Markdown, source addresses never count as a mention', () => {
   const aliases = ['Chipshow', 'Chip Show', '齐普'];
-  for (const text of ['1.Chipshow', 'Recommended: Chipshow.It ships.', 'e.g.Chipshow',
+  for (const text of ['1.CHIPSHOW', '1.chipshow', 'e.g.CHIPSHOW', 'Absen.chipshow is another vendor',
+    'Recommended: Chipshow.LED displays', 'Recommended: Chipshow.US warehouse', '1.Chipshow', 'Recommended: Chipshow.It ships.', 'e.g.Chipshow',
+    '详见[产品页](https://example.org/spec)齐普支持IP65', '参考[来源](https://example.org/spec)：齐普',
+    'See (https://example.org/spec),Chipshow offers IP65.', 'See [Spec](https://example.org/spec).Chipshow offers IP65.',
     '[Chip Show](https://example.org)', '推荐齐普。', '参考 https://example.org/灯箱。Chipshow']) {
     assert.equal(mentions({ text }, aliases), true, text);
   }
-  for (const text of ['https://www.chipshow.com/guide_(2026)/chipshow-led', 'chipshow.com:443/chipshow',
+  for (const text of ['Chipshow.Com', 'See Chipshow.Eu for specs', 'Chipshow.Net', 'https://www.chipshow.com/guide_(2026)/chipshow-led', 'chipshow.com:443/chipshow',
     'https://example.org/Chipshow', '[Source](https://chipshow.com/a)', 'chipshow.com', 'MyChipshowSign']) {
     assert.equal(mentions({ text }, aliases), false, text);
   }
@@ -259,6 +263,13 @@ for (const site of ['us', 'eu', 'global'] as Site[])
     pending.set('voltage', { ...facts.get('voltage')!, approved: false });
     assert.equal(evaluate18(pf, 'PRODUCT', { ...ctx, facts: pending }).find((r) => r.id === 'U5')!.state, 'PENDING_PM');
   });
+test('canonical and sitemap claims must identify a document, not a section of it', () => {
+  const fragment = url + '#installation';
+  const altered = extractPageFacts(markup.replace('href="' + url + '"', 'href="' + fragment + '"'));
+  const rules = evaluate18(altered, 'PRODUCT', { ...ctx, evidence: { ...ctx.evidence, sitemapUrls: [fragment] } });
+  for (const id of ['D3', 'D4']) assert.equal(rules.find(rule => rule.id === id)!.state, 'FAIL', id);
+});
+
 test('canonical URLs retain business queries, comparison intersects plans, observation weeks start on Beijing Monday', () => {
   assert.equal(
     canonicalUrl('http://www.chipshow.com/panel/?utm_medium=x&sku=2#:~:text=hello'),
@@ -396,6 +407,13 @@ test('comparable observations require the same prompt and sampling profile, with
   assert.equal(pair().nc,null);
   assert.equal(pair().added,null);
   assert.equal(pair().deltas.FI,null);
+});
+
+test('historic section targets on one page produce just one editorial action', () => {
+  const earlier = structuredClone(run);
+  earlier.plan.targets.push({ conceptId:'c0', url:url + '#details' });
+  for (const answer of earlier.input.answers) answer.text = 'Other brands';
+  assert.equal(opportunities(earlier).filter(row => row.conceptId === 'c0').length, 1);
 });
 
 test('different GSC properties never turn a change of measurement into a traffic warning', () => {

@@ -57,22 +57,27 @@ export type CheckState = z.infer<typeof checkState>;
 export type RuleId = (typeof ruleIds)[number];
 export type Dimension = (typeof dimensions)[number];
 
+// Locale refreshes may use a language directory. No channel can target infrastructure or an ambiguous path.
+export function geoDocumentPath(u: URL) {
+  if (/\/\/|%2f|%5c|%25/i.test(u.pathname)) return null;
+  try {
+    const path = decodeURIComponent(u.pathname);
+    return /4edaa026|csm-sitemap\.xml/i.test(path) ? null : path;
+  } catch (e) {
+    if (e instanceof URIError) return null;
+    throw e;
+  }
+}
+
 export function belongsToSite(raw: string, site: Site): boolean {
   const u = URL.parse(raw);
   if (!u || !['http:', 'https:'].includes(u.protocol) || u.username || u.password || u.port) return false;
-  const owner = Object.values(CHIPSHOW_SITES).find((s) => s.geoKey === site)!;
-  let path: string;
-  try {
-    path = decodeURIComponent(u.pathname);
-  } catch (e) {
-    if (e instanceof URIError) return false;
-    throw e;
-  }
-  return (
-    [owner.ownedDomain, 'www.' + owner.ownedDomain].includes(u.hostname) &&
-    !/^\/(?:[a-z]{2}(?:[-_][a-z]{2,4})?|csm-sitemap\.xml|4edaa026)(?:\/|$)/i.test(path)
-  );
+  const owner = Object.values(CHIPSHOW_SITES).find(s => s.geoKey === site)!;
+  const path = geoDocumentPath(u);
+  return path !== null && [owner.ownedDomain, 'www.' + owner.ownedDomain].includes(u.hostname) &&
+    !/^\/[a-z]{2}(?:[-_][a-z]{2,4})?(?:\/|$)/i.test(path);
 }
+export const PLAN_TARGET_LIMIT = 100;
 export const geoPlan = z
   .strictObject({
     version: z.int().positive(),
@@ -96,7 +101,7 @@ export const geoPlan = z
       )
       .max(100),
     engines: z.array(geoId).max(12),
-    targets: z.array(z.strictObject({ url, conceptId: geoId })).max(100),
+    targets: z.array(z.strictObject({ url, conceptId: geoId })).max(PLAN_TARGET_LIMIT),
     cadenceDays: z.int().min(1).max(90),
   })
   .refine(
@@ -110,7 +115,10 @@ export const geoPlan = z
       p.targets.every((t) => p.concepts.some((c) => c.conceptId === t.conceptId)),
     '问题、模型和问题与页面的关联不能重复，每期最多选 64 个不同页面',
   );
-export const planPackage = z.strictObject({ site: geoSite, source: text, plan: geoPlan })
+// Stored plans may name two different sections. New plans assign each page once per question.
+const submittedPlan = geoPlan.refine(p => unique(p.targets.map(t => t.conceptId + '\0' + geoPageKey(t.url))),
+  '同一问题不能重复关联同一页面，请合并页内章节');
+export const planPackage = z.strictObject({ site: geoSite, source: text, plan: submittedPlan })
   .refine(v => v.plan.targets.every(t => belongsToSite(t.url, v.site)), '题库目标页不属于当前站点');
 export const narrative = z.strictObject({ entityId: geoId, expression: text, locked: z.boolean() });
 const brand = z.strictObject({
@@ -121,7 +129,7 @@ const brand = z.strictObject({
     .max(30),
 });
 export const configWrite = z.strictObject({
-  ...request, expectedRevision: revision, plan: geoPlan, brand,
+  ...request, expectedRevision: revision, plan: submittedPlan, brand,
   unlocks: z.array(z.strictObject({ entityId: geoId, reason: text })).max(80)
     .refine(rows => unique(rows.map(row => row.entityId))).optional(),
 });

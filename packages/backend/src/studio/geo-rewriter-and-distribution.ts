@@ -1,7 +1,7 @@
 import { load } from 'cheerio';
 import { z } from 'zod';
 import { chipshowSiteForHostname } from '@aihot/contracts/chipshow-sites';
-import { belongsToSite, geoId, geoSite } from '@aihot/contracts/geo-v4';
+import { belongsToSite, geoDocumentPath, geoId, geoSite } from '@aihot/contracts/geo-v4';
 import { geoPageKey, normalizedGeoUrl } from '@aihot/contracts/geo-url';
 import { channel, channelEntry as entry, channelRegistryWrite, geoLocale as locale, pageUrl } from '@aihot/contracts/geo-v5';
 import { seedingChannelFor } from './geo-citation-radar.ts';
@@ -90,7 +90,7 @@ export function runEeatSelfCheck(input: z.input<typeof eeatSelfCheckInputSchema>
 const canonical = pageUrl.refine(raw => {
   const url = new URL(raw);
   return chipshowSiteForHostname(url.hostname)?.canonicalHost === url.hostname &&
-    !url.search && !url.hash && !/\/\/|%2f|%5c|%25|4edaa026|csm-sitemap\.xml/i.test(url.pathname);
+    !url.search && !url.hash && geoDocumentPath(url) !== null;
 }, 'Use an owned canonical URL without tracking or CSM infrastructure paths');
 const page = {
   site: geoSite,

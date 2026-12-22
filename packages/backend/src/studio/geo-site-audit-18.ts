@@ -217,8 +217,8 @@ export function evaluate18(f: PageFacts, kind: PageKind, ctx: AuditContext): Rul
     commercial = product || kind === 'SOLUTION';
   const absolute = (u: string) => URL.parse(u, at)?.href;
   const same = (u: string) => {
-    const full = absolute(u);
-    return !!full && geoPageKey(full) === geoPageKey(at.href);
+    const full = URL.parse(u, at);
+    return !!full && !full.hash && geoPageKey(full.href) === geoPageKey(at.href);
   };
   const decide = (state: CheckState, evidence: string) => {
     const i = results.length,

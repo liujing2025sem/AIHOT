@@ -260,7 +260,8 @@ export function opportunities(run: Run | null) {
     const named = rows.filter(a => mentions(a, run.aliases));
     const common = { conceptId: c.conceptId, topic: c.topic, prompt: c.prompt, observed: rows.length,
       mentions: named.length, first: named.filter(a => a.rank === 'FIRST').length, missing: run.plan.engines.length - rows.length };
-    const urls = targets.get(c.conceptId)?.map(t => t.url) ?? [null];
+    const distinct = new Map(targets.get(c.conceptId)?.map(t => [geoPageKey(t.url), t.url]));
+    const urls = distinct.size ? [...distinct.values()] : [null];
     return urls.flatMap(target => {
       const page = target && geoPageKey(target);
       const quoted = page ? rows.filter(a => a.citations.some(r => geoPageKey(r.url) === page)).length : 0;
