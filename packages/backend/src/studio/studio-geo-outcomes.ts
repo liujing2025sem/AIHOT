@@ -1,3 +1,4 @@
+import { chipshowInternalBrand } from '@aihot/site/editorial';
 import { publishedReceipts, publicationPrefix, type PublicReceipt } from './studio-receipts.ts';
 import { geoPageKey } from '@aihot/contracts/geo-url';
 import { z } from 'zod';
@@ -57,7 +58,6 @@ const citationsListSchema = z.array(storedCitationSchema);
 const EMAIL_RE = /[\p{L}\p{N}._%+-]+\s*@\s*[\p{L}\p{N}.-]+/u;
 const PHONE_RE = /(?<![a-z0-9])(?:\+|00)?\d(?:[\s().\-\u2010-\u2015]*\d){6,}(?![a-z0-9])/iu;
 const UUID_RE = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
-const BRAND_LEAK_RE = /\b(?:aihot|unishine|unishineled|hemao)\b|禾茂/i;
 
 type DraftMeta = {
   id: string;
@@ -82,7 +82,7 @@ function assertCleanInputs(values: (string | null | undefined)[]) {
         throw Object.assign(new Error('Invalid encoded input'), {statusCode:400});
       }
     }
-    if (BRAND_LEAK_RE.test(text)) {
+    if (chipshowInternalBrand.test(text)) {
       throw Object.assign(new Error('请删除其他品牌或内部品牌名称'), { statusCode: 400 });
     }
     const scrubbed = text

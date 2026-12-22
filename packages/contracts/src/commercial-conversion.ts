@@ -1,3 +1,4 @@
+import { chipshowInternalBrand } from '@aihot/site/editorial';
 import { type EvidenceIdentity, type VerificationStatus, d5GeoTopicIdSchema, evidenceIdentitySchema } from './d6-bridge.ts';
 import type { MaterialReuseMode } from './d6-bridge.ts';
 export type { MaterialReuseMode } from './d6-bridge.ts';
@@ -168,7 +169,6 @@ export type CommercialConversionReadiness = {
 };
 
 export const CJK_RE = /[\u3000-\u30ff\u3400-\u9fff\uff00-\uffef]/;
-const BRAND_LEAK_RE = /\b(?:aihot|unishine|unishineled|hemao)\b|禾茂/i;
 const HYPE_RE = /\b(?:best in the world|number one manufacturer|beats all competitors|100% guaranteed|revolutionary|game-changing|unmatched quality|world['’]?s best)\b|#1 led manufacturer/i;
 const LEGACY_IDENTITY_RE = /\b(?:UPSTREAM_COMPONENT|COMPETITOR_PEER_REF|REGULATORY_STANDARD_REF|INDUSTRY_MEDIA_REF)\b/g;
 
@@ -308,7 +308,7 @@ const VERIFIED_REF_STATUSES = new Set<VerificationStatus>(['verified_primary', '
 export function evaluateD6ComplianceSummary(input: CommercialConversionInput): D6ComplianceSummary {
   const prose = stripUrls([input.titleEn, input.bodyEn, input.metaDescriptionEn ?? ''].join('\n'));
   const cjkLeak = CJK_RE.test(prose);
-  const brandLeak = BRAND_LEAK_RE.test(prose);
+  const brandLeak = chipshowInternalBrand.test(prose);
   const hypeLeak = HYPE_RE.test(prose);
   const validHttpSourceUrl = input.sourceUrl === undefined || input.sourceUrl === ''
     ? null
@@ -529,7 +529,7 @@ export function buildCadConversionCalloutEn(input: CadConversionCalloutInput = {
 
 const EMAIL_PII_RE = /[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/gi;
 const PHONE_PII_RE = /(?:(?<!\d)\+\d{7,15}(?!\d)|(?<!\d)(?:\+?\d{1,3}[\s.-]?)?(?:\(\d{2,4}\)|\d{2,4})[\s.-]\d{3,4}[\s.-]\d{3,4}(?!\d))/g;
-const INTERNAL_TOKEN_RE = /(?:\b(?:aihot|unishine|unishineled|hemao)\b|benchmark_only)/gi;
+const INTERNAL_TOKEN_RE = new RegExp(chipshowInternalBrand.source + '|benchmark_only', 'gi');
 
 function decodePublicField(value: string): string | null {
   for (let depth = 0; depth < 5; depth++) {
@@ -554,8 +554,7 @@ export function isSafePublicEnglishUrl(value: string | null | undefined): boolea
     EMAIL_PII_RE.lastIndex = 0;
     if (PHONE_PII_RE.test(sample)) { PHONE_PII_RE.lastIndex = 0; return false; }
     PHONE_PII_RE.lastIndex = 0;
-    if (INTERNAL_TOKEN_RE.test(sample)) { INTERNAL_TOKEN_RE.lastIndex = 0; return false; }
-    INTERNAL_TOKEN_RE.lastIndex = 0;
+    if (chipshowInternalBrand.test(sample) || /benchmark_only/i.test(sample)) return false;
   }
   return true;
 }

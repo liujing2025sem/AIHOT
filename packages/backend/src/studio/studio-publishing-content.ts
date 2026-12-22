@@ -1,3 +1,4 @@
+import { assertPublicEnglish } from '@aihot/site/editorial';
 import { isIP } from 'node:net';
 import { load } from 'cheerio';
 import { marked } from 'marked';
@@ -181,7 +182,7 @@ function htmlText(html: string, keepImages: boolean) {
     $('a,em,strong,span,p,li,blockquote,h1,h2,h3,h4,h5,h6,figure,figcaption').each((_i, el) => {
       if (!$(el).text().trim() && !$(el).find('img,hr,table').length && !$(el).is('a[id],span[id]')) $(el).remove();
     });
-    return $.html().trim();
+    return { html: $.html().trim(), visible: $.root().text() };
   } };
 }
 
@@ -262,7 +263,7 @@ export function preparePublicationCopy(input: {
   let title = flatten(draft.title_en, 'title_en');
   let description = flatten(draft.meta_description_en, 'meta_description_en');
   const edited = edit(body.text, 'body_en');
-  const html = body.apply(edited.changes);
+  const { html, visible } = body.apply(edited.changes);
   const characters = body.text.replace(/\s/g, '').length;
   const retained = characters ? Math.max(0, 1 - edited.removed / characters) : 0;
   const news = publicationStatus(draft);
@@ -271,5 +272,6 @@ export function preparePublicationCopy(input: {
     if (description && !/^unconfirmed report[.:]/i.test(description)) description = 'Unconfirmed report. ' + description;
   }
   if (!title && html) title = 'Industry update';
+  assertPublicEnglish({ title_en: title, meta_description_en: description, body_en: html + '\n' + visible }, packet.writing?.site);
   return { title, description, html, retained, issues: [...notes.values()] };
 }

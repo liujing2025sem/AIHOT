@@ -1,3 +1,4 @@
+import { chipshowInternalBrand, englishScriptMatch } from '@aihot/site/editorial';
 import { chipshowSiteForHostname } from './chipshow-sites.ts';
 import { z } from 'zod';
 import { geoOutcomesFilter } from './studio-geo-revenue.ts';
@@ -109,9 +110,9 @@ export function evaluateSeoGeoReadiness(d: SeoGeoDraftAuditInput) {
     + check(altPoints, 4, '为每张配图写 10–18 个英文词的替代文本。');
 
   const text = [title, d.bodyEn, meta].join('\n');
-  const cjkLeak = /[\u3400-\u9fff]/.test(text.replace(/https?:\/\/[^\s<>)"']+/gi, ''));
+  const cjkLeak = !!englishScriptMatch(text);
   const prose = text.replace(/(\]\()\/[^)]*\)/g, '$1)').replace(/(https?:\/\/[^\s/<>)"']+)\/[^\s<>)"']*/gi, '$1');
-  const brandLeak = /\b(?:aihot|unishine|unishineled|hemao)\b|禾茂/i.test(prose);
+  const brandLeak = chipshowInternalBrand.test(prose);
   const source = httpUrl(d.sourceUrl);
   const exaggerated = /(?:\b(?:best in the world|number one manufacturer|beats all competitors|100% guaranteed)|#1 led manufacturer)\b/i.test(prose);
   const guardrails = check(cjkLeak ? 0 : 8, 8, '清理英文标题、正文或描述中的汉字。')

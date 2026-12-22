@@ -2,7 +2,7 @@ import { load } from 'cheerio';
 import { escapeUTF8 } from 'entities';
 import { zipDraftFiles } from './draft-pack-assembler.ts';
 import { renderReviewedBody } from './studio-reviewed-html.ts';
-import { publicCopyIssue } from '../geo-gate/hygiene.ts';
+import { publicCopyIssue } from '@aihot/site/editorial';
 
 const word = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const relations = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/';
@@ -18,14 +18,14 @@ function paragraph(value: string, style = 'Normal') {
     text.replaceAll('\n', '</w:t><w:br/><w:t xml:space="preserve">') + '</w:t></w:r></w:p>';
 }
 
-export function buildStudioDocx(markdown: string, locale = 'en', html = renderReviewedBody(markdown)) {
+export function buildStudioDocx(markdown: string, locale = 'en', html = renderReviewedBody(markdown), site?: string) {
   const $ = load(html, {}, false);
   $('a[href]').each((_, el) => {
     if ($(el).text() !== el.attribs.href) $(el).append($('<span>').text(' (' + el.attribs.href + ')'));
   });
   $('br').replaceWith('\n');
   $('img[alt]').each((_, el) => { $(el).replaceWith($('<span>').text(el.attribs.alt)); });
-  const issue = publicCopyIssue(markdown + '\n' + $.root().text(), locale);
+  const issue = publicCopyIssue(markdown + '\n' + $.root().text(), locale, site);
   if (issue) throw new Error(issue);
   const blocks = $('h1,h2,h3,h4,h5,h6,p,li,pre,figcaption,table').filter((_, el) => !$(el).parents('table,li').length);
   const content = blocks.map((_, el) => {

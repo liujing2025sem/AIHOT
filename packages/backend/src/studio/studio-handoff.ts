@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import { MAX_DRAFT_FIGURES, storedFigureSpec, type FigureSpec } from '@aihot/contracts/studio-pitch';
 import { packetShapeSchema, responseSchema, type Packet, type Response } from '@aihot/contracts/studio-handoff';
-import { editorialDirectionText, assertPublicEnglish } from '../../../../site/editorial.ts';
+import { editorialDirectionText, assertPublicEnglish } from '@aihot/site/editorial';
 import { sha256 } from '../lib/ids.ts';
 import { validateBriefResponse, briefHandoffFormat } from './studio-brief-content.ts';
 import { writingPolicyBundle, type WritingPolicyPhase } from './writing-policy-bundle.ts';
@@ -59,7 +59,7 @@ export function validateResponse(packet: Packet, input: unknown): Response {
   validateBriefResponse(packet, response);
   const drafted = new Set<string>();
   for (const draft of response.drafts) {
-    assertPublicEnglish(draft);
+    assertPublicEnglish(draft, packet.writing?.site);
     const id = draft.source.article_id;
     const article = articles.get(id);
     if (!article || JSON.stringify(draft.source) !== JSON.stringify(article.binding)) throw Error(`Source version mismatch: ${id}`);

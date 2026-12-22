@@ -40,9 +40,3 @@ export function hygieneFailures(text:string, site:Site, options:HygieneOptions =
   if (!options.isVmsTopic && EN_12966_VMS_ONLY.test(text)) errors.push('VMS_STANDARD_MISUSE');
   return errors;
 }
-
-export function publicCopyIssue(text: string, locale: string) {
-  if (/\baihot\b/i.test(text)) return 'PUBLIC_BRAND_LEAK';
-  if (/^en(?:-|$)/i.test(locale) && /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(text))
-    return 'CJK';
-}

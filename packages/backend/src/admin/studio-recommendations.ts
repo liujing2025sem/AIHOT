@@ -4,7 +4,7 @@ import type { CatalogRef } from '@aihot/contracts/source-catalog';
 import { sql, type Db } from '../db.ts';
 import { audit, Conflict } from '../audit.ts';
 import { sha256 } from '../lib/ids.ts';
-import { editorialTopic } from '../../../../site/editorial.ts';
+import { editorialTopic } from '@aihot/site/editorial';
 import { studioQuestions, type StudioQuestionRow, type StudioQuestion } from './studio-questions.ts';
 import { demandProfiles, type DemandProfiles } from '../studio/studio-demand.ts';
 import { type SearchSignal } from './studio-search-signals.ts';

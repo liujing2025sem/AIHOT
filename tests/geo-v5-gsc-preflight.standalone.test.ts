@@ -98,6 +98,13 @@ test('DOCX contains styled headings, text, table, sources and metadata in OOXML 
     assert.ok(doc.includes(text), text);
   assert.doesNotMatch(zip.toString(), /aihot/i);
   assert.throws(() => buildStudioDocx('AIHOT'), /PUBLIC_BRAND_LEAK/);
+  assert.throws(() => buildStudioDocx('Unishine LED cabinet'), /PUBLIC_BRAND_LEAK/);
+  assert.throws(() => buildStudioDocx('Display from Hemao'), /PUBLIC_BRAND_LEAK/);
+  assert.doesNotThrow(() => buildStudioDocx('Unishine guide', 'en', undefined, 'unishineled.com'));
+  assert.throws(() => buildStudioDocx('Hemao guide', 'en', undefined, 'unishineled.com'), /PUBLIC_BRAND_LEAK/);
+  assert.doesNotThrow(() => buildStudioDocx('[Source](https://example.org/原厂说明)'));
+  assert.throws(() => buildStudioDocx('[原厂说明](https://example.org/source)'), /CJK/);
+  assert.doesNotThrow(() => buildStudioDocx('日本語の仕様', 'ja'));
 });
 
 test('unset runtime valves and the deployment example default to offline manual delivery', async () => {

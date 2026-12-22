@@ -6,7 +6,7 @@ import { studioDraft, exportStudioDraft } from '../studio/studio.ts';
 import { evaluateDraft } from '../studio/editorial-gate.ts';
 import { buildEditorialIssues, gateReport, validateEditorialConfirmations } from '../studio/editorial-issues.ts';
 import { publicationStatus } from '../studio/studio-publication.ts';
-import { assertPublicEnglish } from '../../../../site/editorial.ts';
+import { assertPublicEnglish } from '@aihot/site/editorial';
 import { responseSchema, type Packet, type EditorialDraft, type EditorialConfirmation } from '@aihot/contracts/studio-handoff';
 import { sha256 } from '../lib/ids.ts';
 import { packetSchema, storedDraft } from '../studio/studio-handoff.ts';

@@ -1,5 +1,5 @@
 import type { EditorialDraft as Draft } from '@aihot/contracts/studio-handoff';
-import { editorialDirection, assertPublicEnglish } from '../../../../site/editorial.ts';
+import { editorialDirection, assertPublicEnglish } from '@aihot/site/editorial';
 
 type SourceDateContext = { publicationTime: string | null; utcOffset: string };
 
@@ -51,7 +51,7 @@ export function publicationStatus(draft: Draft) {
 }
 
 export function publicDraft(draft: Draft, site: string = editorialDirection.publication_site, sourceDate?: SourceDateContext) {
-  assertPublicEnglish(draft);
+  assertPublicEnglish(draft, site);
   const status = publicationStatus(draft);
   const labels = { reported: 'Source report', unconfirmed: 'Unconfirmed report', confirmed: 'Confirmation', denied: 'Denial / update', corrected: 'Correction' };
   const label = labels[status];

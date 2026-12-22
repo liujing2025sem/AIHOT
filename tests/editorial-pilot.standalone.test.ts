@@ -10,6 +10,19 @@ const source = { article_id: 'article-1', revision: 3, content_sha256: sha256(JS
 const packet: Packet = { schema: 'aihot-editorial-pilot/1', task_id: 'pilot-task', created_at: '2026-10-29T00:00:00Z', scope: 'LOCAL_AGENT_HANDOFF_NOT_AUTOMATED_AIHOT_PIPELINE', articles: [{ binding: source, source_id: 'manufacturer', source_name: 'Manufacturer', title: 'Component update', body_status: 'ok', body_text: body }], draft_article_ids: ['article-1'] };
 const response: Response = { task_id: 'pilot-task', run_id: 'run-a', producer: { agent_id: 'fixture-agent', model: null, input_files: ['request.json'] }, decisions: [{ article_id: 'article-1', decision: 'KEEP', reason_zh: '显示应用' }], drafts: [{ source, title_zh: '器件更新', review_zh: '厂商说法，条件待核。', title_en: 'Component update', body_en: 'Manufacturer claim, not a measured whole-screen result. https://example.com/component', evidence: [{ claim: '厂商声称范围', quote: '4000–5000 nits' }], questions_zh: ['确认整屏配置'], keyword_hypothesis: 'display component', meta_description_en: 'Manufacturer component update.' }] };
 
+test('the English gate checks visible copy and keeps the explicitly requested writing site', () => {
+  const article = response.drafts[0];
+  const withBody = (body_en: string) => ({ ...response, drafts: [{ ...article, body_en: body_en + ' ' + source.url }] });
+  for (const prose of ['User-facing Hemao copy', 'Unishine guide', '제조사', 'サンプル']) {
+    assert.throws(() => validateResponse(packet, withBody(prose)), /公开英文稿/);
+  }
+  assert.doesNotThrow(() => validateResponse(packet, withBody('[Source](https://example.org/资料)')));
+  assert.throws(() => validateResponse(packet, withBody('[Source](https://example.org/资料)未审')), /公开英文稿/);
+  assert.doesNotThrow(() => validateResponse({ ...packet,
+    writing: { site:'unishineled.com', target_url:'https://unishineled.com/guide/', page_type:'article' },
+  }, withBody('Unishine guide')));
+});
+
 test('a changed source snapshot or a stale version cannot inherit a handoff result', () => {
   assert.doesNotThrow(() => packetSchema.parse(packet));
   const changed = structuredClone(packet);

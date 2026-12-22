@@ -19,13 +19,45 @@ export function editorialTopic(text: string): string | null {
   return topics.find(([, pattern]) => pattern.test(text))?.[0] ?? null;
 }
 
-/** Public prose is English; original URLs may retain the publisher's encoded/unencoded path. */
-export function assertPublicEnglish(draft: { title_en: string; body_en: string; meta_description_en: string }) {
-  for (const field of ['title_en','body_en','meta_description_en'] as const) {
-    const text=draft[field].replace(/https?:\/\/[^\s<>]+/g, url=>' '.repeat(url.length));
-    const hit=/[\u3400-\u9fff]+/u.exec(text);
-    if(hit)throw Object.assign(new Error(`公开英文稿 ${field} 的字符 ${hit.index}–${hit.index+hit[0].length} 含中文“${hit[0]}”，请改为英文；中文说明留在内部审稿。`),{statusCode:400});
-  }
+export const chipshowInternalBrand = /\b(?:aihot|unishine|unishineled|hemao)\b|禾茂/i;
+const unishineInternalBrand = /\b(?:aihot|hemao)\b|禾茂/i;
+
+// Keep offsets in UTF-16 code units for the editor, including emoji before the match.
+// A source path may use the publisher's alphabet. Never mask its label or following text.
+export function englishScriptMatch(text: string) {
+  const visible = text.replace(/https?:\/\/[^\s<>)"']+/gi, url => ' '.repeat(url.length));
+  return /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]+/u.exec(visible);
+}
+
+function copyProblem(text: string, locale: string, site?: string) {
+  const brand = (site === 'unishineled.com' ? unishineInternalBrand : chipshowInternalBrand).exec(text);
+  if (brand) return { code: 'PUBLIC_BRAND_LEAK', hit: brand };
+  if (!/^en(?:-|$)/i.test(locale)) return;
+  const script = englishScriptMatch(text);
+  if (script) return { code: 'CJK', hit: script };
+}
+
+export function publicCopyIssue(text: string, locale: string, site?: string) {
+  return copyProblem(text, locale, site)?.code;
+}
+
+type PublicEnglish = { title_en: string; body_en: string; meta_description_en: string };
+
+export function publicEnglishFindings(draft: PublicEnglish, site?: string) {
+  return (['title_en', 'body_en', 'meta_description_en'] as const).flatMap(field => {
+    const problem = copyProblem(draft[field], 'en', site);
+    if (!problem) return [];
+    const { hit, code } = problem;
+    const reason = code === 'CJK' ? '含中文、日文或韩文，请改为英文' : '含内部或其他站点品牌，请核实目标站';
+    return [{ field, start: hit.index, end: hit.index + hit[0].length, quote: hit[0], reason }];
+  });
+}
+
+export function assertPublicEnglish(draft: PublicEnglish, site?: string) {
+  const issue = publicEnglishFindings(draft, site)[0];
+  if (!issue) return;
+  const { field, start, end, reason, quote } = issue;
+  throw Object.assign(new Error(`公开英文稿 ${field} 的字符 ${start}–${end} “${quote}”${reason}。`), { statusCode: 400 });
 }
 
 export function editorialDirectionText() {

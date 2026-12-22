@@ -166,6 +166,10 @@ test('manual delivery blocks saved one-click settings and retained jobs without 
 test('five automatic filters remove content, keep WARN optional and preserve authorised own-page wording',()=>{
   const packet={articles:[{source_name:'Kinglight',title:'Reference',body_text:'A long copied sentence contains enough distinct English words to reproduce the original source text without any editorial transformation or additional insight for the potential display purchaser today.',binding:{url:'https://maker.example.test/source'}}]} as unknown as Parameters<typeof preparePublicationCopy>[0]['packet'];
   const draft={source:{url:'https://maker.example.test/source',published_at:null},title_en:'Packaging selection',title_zh:'包装',review_zh:'内部',body_en:'<p>Buyers can compare packaging technologies using application requirements.</p><p>Email: buyer@example.test.</p><p>Kinglight is inferior and unreliable.</p><p>api_key=sk-abcdefghijklmnopqrstuvwx</p><p>'+packet.articles[0].body_text+'</p>',questions_zh:['Unanswered'],meta_description_en:'Application requirements guide packaging selection.',evidence:[],keyword_hypothesis:'packaging'} as unknown as Parameters<typeof preparePublicationCopy>[0]['draft'];
+  assert.throws(() => preparePublicationCopy({draft:{...draft, title_en:'Hemao equipment guide'},packet}), /公开英文稿/);
+  assert.throws(() => preparePublicationCopy({
+    draft:{...draft, body_en:'<p>Check the He<strong>mao</strong> guide.</p>'}, packet, html:true, correction:true,
+  }), /公开英文稿/);
   const clean=preparePublicationCopy({draft,packet});
   assert.match(clean.html,/Buyers can compare/);assert.doesNotMatch(clean.html,/buyer@example|inferior|api_key|long copied/);
   assert.ok(clean.issues.some(i=>i.code==='privacy'));assert.ok(clean.issues.some(i=>i.code==='copy'));

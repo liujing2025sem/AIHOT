@@ -14,7 +14,7 @@ import { assertDraftBelongsToSite, decode, GeoProblem, put, readDraftContext, re
 import { geoEvidence } from './geo-evidence.ts';
 import { requireSiteUrl } from './geo-v4-service.ts';
 import { buildCitationRadar } from './geo-citation-radar.ts';
-import { publicCopyIssue } from '../geo-gate/hygiene.ts';
+import { publicCopyIssue } from '@aihot/site/editorial';
 import { buildFourPartRemediations, evaluateGscRichResultPreflight } from './geo-audit-remediator.ts';
 import { evaluate18 } from './geo-site-audit-18.ts';
 import { checkContent } from './geo-content-policy.ts';

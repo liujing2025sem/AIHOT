@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { load } from 'cheerio';
 import { decodeHTML } from 'entities';
-import { publicCopyIssue } from '../geo-gate/hygiene.ts';
+import { publicCopyIssue } from '@aihot/site/editorial';
 import { richResultNodes } from '../geo-gate/schema.ts';
 import { gscPreflightWrite, type GscPreflightResponse } from '@aihot/contracts/geo-v5';
 import { chipshowSiteForHostname, CHIPSHOW_SITES } from '@aihot/contracts/chipshow-sites';

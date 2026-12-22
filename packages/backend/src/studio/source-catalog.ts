@@ -1,6 +1,7 @@
 // Read-only 92-site source catalog & EU/NA tender intelligence deep module.
 // Strictly offline: reads industry/source-catalog.json only, makes zero outbound network calls,
 // never mutates active crawl sources, never inserts studio_questions, and never enqueues studioPrep jobs.
+import { chipshowInternalBrand } from '@aihot/site/editorial';
 import { readFileSync } from 'node:fs';
 import {
   CATALOG_CATEGORIES,
@@ -29,7 +30,6 @@ import { sql, type Db } from '../db.ts';
 import { sha256 } from '../lib/ids.ts';
 import { piiCode } from './studio-demand-csv.ts';
 
-const BRAND_LEAK_RE = /\b(?:aihot|unishine|unishineled|hemao)\b|禾茂/i;
 
 const invalid = (message: string): never => {
   throw Object.assign(new Error(message), { statusCode: 400 });
@@ -54,7 +54,7 @@ export function validateCatalogNote(note?: string): string | undefined {
   if (pii === 'PII_EMAIL') invalid('备注包含邮箱等隐私信息（PII），请删除后再保存候选。');
   if (pii === 'PII_PHONE') invalid('备注包含电话等隐私信息（PII），请删除后再保存候选。');
   if (pii === 'PII_URL') invalid('备注不要粘贴外部链接（PII/URL 限制）；原信源出处会自动随目录引用保留。');
-  if (BRAND_LEAK_RE.test(trimmed.normalize('NFKC'))) {
+  if (chipshowInternalBrand.test(trimmed.normalize('NFKC'))) {
     invalid('备注包含其他品牌或内部系统名称，请删除后再保存候选。');
   }
   return trimmed;

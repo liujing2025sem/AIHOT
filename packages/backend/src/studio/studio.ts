@@ -19,7 +19,7 @@ import { camosMethods } from './camos-methods.ts';
 import { documentIdentity } from './studio-review.ts';
 import { aggregateWritingProfile } from './studio-demand.ts';
 import { pitchMaterialHits } from './studio-pitch-evidence.ts';
-import { editorialDirection, editorialTopic } from '../../../../site/editorial.ts';
+import { editorialDirection, editorialTopic, publicEnglishFindings, publicCopyIssue } from '@aihot/site/editorial';
 import { publicDraft } from './studio-publication.ts';
 import { applyReviewEdit, englishReviewHash, manuallyEditedFragmentPacket, reviewEditSuggestions } from './studio-review-edits.ts';
 import { applyDraftRevision, revisionGoalSchema, revisionGoalLabels, revisionResultSchema, type RevisionRequest } from './studio-revision-edits.ts';
@@ -27,7 +27,6 @@ import { enqueue, ensureQueue, QUEUES } from '../jobs/queue.ts';
 import { failedReceiptId, failureKind } from '../providers/receipts.ts';
 import { publicStudioTitle, studioUpgradeContext } from './studio-upgrade.ts';
 import { buildStudioDocx, studioDocxType } from './studio-docx.ts';
-import { publicCopyIssue } from '../geo-gate/hygiene.ts';
 import { renderReviewedBody } from './studio-reviewed-html.ts';
 import { previewStudioDraftMedia } from './studio-draft-media.ts';
 import { buildEditorialIssues, validateEditorialConfirmations } from './editorial-issues.ts';
@@ -134,11 +133,8 @@ async function currentDraftGate(packet: Packet, draft: z.infer<typeof draftSchem
   const gate=evaluateDraft(packet,draft,{reviewLanguage:chineseStale?'en':undefined,publishedTexts:history.flatMap(r=>[r.en,r.zh]).filter(Boolean),newTopic:!!topic&&!history.some(r=>editorialTopic(`${r.en}\n${r.zh}`)===topic)});
   const findings=[...gate.findings];
   if(!draft.brief&&!draft.body_en.includes(draft.source.url)&&!(packet.pitch?.fragments_plan&&packet.pitch.output_type==='update'))findings.push({ruleId:'D1',severity:'BLOCK',field:'body_en',start:0,end:Math.min(300,draft.body_en.length),quote:draft.body_en.slice(0,300),reason:'英文稿缺少绑定原文链接；可以继续保存，交付前须补回出处。'});
-  for(const field of ['title_en','body_en','meta_description_en'] as const){
-    const text=draft[field].replace(/https?:\/\/[^\s<>]+/g,url=>' '.repeat(url.length));
-    const hit=/[\u3400-\u9fff]+/u.exec(text);
-    if(hit)findings.push({ruleId:'D1',severity:'BLOCK',field,start:hit.index,end:hit.index+hit[0].length,quote:hit[0],reason:'对外英文稿含中文；可以继续保存，交付前须改成英文。'});
-  }
+  for (const issue of publicEnglishFindings(draft, packet.writing?.site))
+    findings.push({ ruleId: 'D1', severity: 'BLOCK', ...issue });
   return {...gate,findings,blocked:findings.some(f=>f.severity==='BLOCK')};
 }
 function matchingConfirmations(issues: EditorialIssues, records: unknown): EditorialConfirmation[] {
@@ -709,9 +705,9 @@ export async function exportStudioDraft(id: string, format: string, version?: nu
     if (format === 'review') return { type: 'application/json', extension: 'review.json', body: JSON.stringify({ id, version: row.version, audience: 'INTERNAL_REVIEW_ONLY', reviewed_by: row.reviewed_by, reviewed_at: row.reviewed_at, document: {...approved.d,camos:row.document.camos,editorial_gate:approved.gate} }, null, 2) };
     const publication = approvedPublication(approved);
     const markdown = `# ${publication.title}\n\n${publication.body}\n\nMeta description: ${publication.meta_description}\n`;
-    const issue = publicCopyIssue(markdown, 'en');
+    const issue = publicCopyIssue(markdown, 'en', approved.site);
     if (issue) invalid(issue);
-    if (format === 'docx') return { type: studioDocxType, extension: 'docx', body: buildStudioDocx(markdown) };
+    if (format === 'docx') return { type: studioDocxType, extension: 'docx', body: buildStudioDocx(markdown, 'en', undefined, approved.site) };
     if (format === 'json') return { type: 'application/json', extension: 'json', body: JSON.stringify({ id, version: row.version, publication }, null, 2) };
     if (format === 'html') return { type: 'text/html; charset=utf-8', extension: 'html', body: `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Chipshow · Reviewed English draft</title><style>body{max-width:850px;margin:48px auto;padding:20px;font:16px/1.8 system-ui;color:#263238}a{color:#176b75}img{max-width:100%}</style><article>${renderReviewedBody(markdown)}</article></html>` };
     return { type: 'text/markdown; charset=utf-8', extension: 'md', body: markdown };

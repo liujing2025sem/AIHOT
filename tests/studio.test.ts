@@ -1030,6 +1030,22 @@ test('export waits for an in-flight revocation and cannot return the previously 
  const result=await output;assert.ok(result.error);assert.match(result.error.message,/审稿/);
 });
 
+test('public copy review keeps URL offsets and gives an internal brand the same block as a public export', async () => {
+  const {task,response}=await input();
+  await receiveStudioTask(task.id,response,actor);
+  const [row]=await sql`SELECT id FROM studio_drafts WHERE task_id=${task.id}`;
+  const item=(await studioDraft(row.id))!;
+  const body_en='🧭 [Source](https://example.org/测试) Hemao draft. '+response.drafts[0].body_en;
+  await saveStudioDraft(item.id,{...response.drafts[0],version:item.version,body_en},actor);
+  const saved=(await studioDraft(row.id))!;
+  assert.equal(saved.document.body_en,body_en);
+  const hit=saved.gate.findings.find(f=>f.ruleId==='D1'&&f.field==='body_en'&&f.quote==='Hemao');
+  assert.ok(hit);
+  assert.equal(hit.start,body_en.indexOf('Hemao'));
+  assert.equal(body_en.slice(hit.start,hit.end),hit.quote);
+  assert.equal(hit.severity,'BLOCK');
+});
+
 test('Chinese text is rejected at receive; private English edits persist but approval and export stay blocked',async()=>{
  const {task,response}=await input();response.drafts[0].body_en=`这是仅供内部审稿的中文正文。 ${response.drafts[0].source.url}`;
  await assert.rejects(receiveStudioTask(task.id,response,actor),/公开英文稿 body_en.*字符/);

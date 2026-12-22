@@ -1,3 +1,4 @@
+import { chipshowInternalBrand } from '@aihot/site/editorial';
 import {
   buildCadConversionCalloutEn, buildLlmsTxtEntry, buildPreBidChecklistEn, buildRfiClarificationBlockEn,
   CHIPSHOW_DEFAULT_GEO_PERSONAS, evaluateCommercialConversionReadiness, evaluateProjectBidMaterialCheck,
@@ -187,7 +188,7 @@ export async function saveStudioGeoPersonas(input: unknown, actor: string) {
       return { personas: [...CHIPSHOW_DEFAULT_GEO_PERSONAS], customized: false };
     }
     const { personas } = parsed, serialized = JSON.stringify(personas);
-    const issue = piiCode(serialized) || (/\b(?:aihot|unishine|unishineled|hemao)\b|禾茂/i.test(serialized) && '请删除其他品牌或内部品牌名称')
+    const issue = piiCode(serialized) || (chipshowInternalBrand.test(serialized) && '请删除其他品牌或内部品牌名称')
       || (new Set(personas.map(p => p.id)).size !== personas.length && '画像 ID 必须唯一');
     if (issue) throw Object.assign(new Error(String(issue)), {statusCode: 400});
     await tx`INSERT INTO settings(key, value, updated_by) VALUES(${personasKey}, ${tx.json(personas)}, ${actor})
