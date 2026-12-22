@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { mkdir, unlink, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { after, before, beforeEach, test } from 'node:test';
 import Fastify from 'fastify';
 import { unzipSync, strFromU8, zipSync, strToU8 } from 'fflate';
@@ -182,7 +184,7 @@ test('a raw-link export from the original reader can replay alongside new eviden
   const original = runWrite.parse({ requestId, planVersion, windowStart, windowEnd, sampling,
     answers: [{ conceptId: 'q0', engineId: 'gemini', text, observedAt }] });
   // Original reports retained the file digest but only persisted verified citations per answer.
-  await saveRun(sql, 'global', original, actor, asOf, undefined, {
+  await saveRun(sql, 'global', original, actor, asOf, {
     workspaceId: 255, sourceSha256: createHash('sha256').update(bytes).digest('hex'), sourceBatchId, failures: [],
   });
   const v1 = { ...payload, sampling, scores: undefined, audit: undefined };
@@ -370,6 +372,40 @@ test('DB04 concurrent brand revisions have one winner', async () => {
   assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1);
   assert.ok(results.some((r) => r.status === 'rejected' && r.reason.statusCode === 409));
 });
+test('a local daily snapshot is scoped once and replays without consulting a replaced file', async t => {
+  await setup();
+  const previous = config.supervisionRoot;
+  config.supervisionRoot = join(config.dataDir, 'monitoring-fixture');
+  t.after(() => { config.supervisionRoot = previous; });
+  const input = { ...sample(0), reachabilityDay: '2026-01-01' };
+  const folder = join(config.supervisionRoot, 'daily', input.reachabilityDay);
+  await mkdir(folder, { recursive: true });
+  const path = join(folder, 'live_sentinel_snapshot.json');
+  const post = () => geoPost('/runs', input);
+  assert.equal((await post()).statusCode, 404);
+  assert.equal((await geoPost('/runs', { ...input, reachabilityDay: '../outside' })).statusCode, 422);
+  await writeFile(path, '{invalid JSON');
+  assert.equal((await post()).statusCode, 422);
+  const page = { url: 'https://www.chipshow.com/outdoor/', state: 'live', status: 200, observedAt: input.windowStart };
+  const results = [page, { ...page, state: 'planned' }, { ...page, url: 'https://chipshow.eu/outdoor/' },
+    { ...page, observedAt: '2026-01-03T00:00:00Z' }];
+  await writeFile(path, JSON.stringify({ origin: 'isolated_fixture', results }));
+  assert.equal((await post()).statusCode, 422);
+  assert.equal((await state()).runs.length, 0);
+  await writeFile(path, '\uFEFF' + JSON.stringify({ origin: 'production_measured', results }));
+  const saved = await post();
+  assert.equal(saved.statusCode, 201, saved.body);
+  await writeFile(path, JSON.stringify({ origin: 'production_measured', results: [] }));
+  assert.equal((await post()).json().replayed, true);
+  await unlink(path);
+  assert.equal((await post()).json().replayed, true);
+  const changed = await geoPost('/runs', { ...input, reachabilityDay: '2026-01-02' });
+  assert.equal(changed.statusCode, 409);
+  const { runs, index } = await state();
+  assert.equal(index.revision, 1);
+  assert.deepEqual(runs[0].sentinel, [page]);
+});
+
 test('DB05 a failure after a settings write rolls back the entire transaction', async () => {
   await assert.rejects(
     withSiteTx(sql, 'global', async (tx) => {

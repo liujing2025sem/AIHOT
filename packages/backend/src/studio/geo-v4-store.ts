@@ -1,4 +1,7 @@
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { z } from 'zod';
+import { config } from '../config.ts';
 import { studioInterlockReview } from '@aihot/contracts/studio-interlock';
 import { chipshowSiteForHostname } from '@aihot/contracts/chipshow-sites';
 import { audit as recordAudit } from '../audit.ts';
@@ -11,6 +14,7 @@ import {
   configRecord,
   indexRecord,
   runRecord,
+  sentinelEvidence,
   RUN_SCHEMA_VERSION,
   SCHEMA_VERSION,
   type Audit,
@@ -20,7 +24,7 @@ import {
   type Site,
 } from '@aihot/contracts/geo-v4';
 import { validatePanel } from './geo-flows-engine.ts';
-import type { configWrite, runWrite } from '@aihot/contracts/geo-v4';
+import type { configWrite } from '@aihot/contracts/geo-v4';
 
 export const RUN_MAX_BYTES = 256 * 1024;
 export const NS_GEO_V4 = 0x47454f34;
@@ -259,7 +263,7 @@ function replay(state: SiteState, id: string, signature: string) {
   return Boolean(existing);
 }
 export function prepareRun(
-  state: SiteState, site: Site, input: Run['input'], asOf: string, sentinel?: Run['sentinel'], report?: ImportedReport,
+  state: SiteState, site: Site, input: Run['input'], asOf: string, report?: ImportedReport,
 ) {
   const hash = sha256(stableJson(report ? { input, report } : input));
   if (replay(state, input.requestId, hash)) {
@@ -291,18 +295,44 @@ export function prepareRun(
     schemaVersion: input.answers.some(a => a.links !== undefined) ? RUN_SCHEMA_VERSION : SCHEMA_VERSION,
     id: input.requestId, site, createdAt: asOf, plan,
     aliases: [...new Set(['Chipshow', ...brand.aliases])], competitors: brand.competitors, input,
-    ...(sentinel ? { sentinel } : {}), ...(report ? { report } : {}),
+    ...(report ? { report } : {}),
   };
   return { run, hash, replayed: false };
 }
 
+async function readReachability(day: string, run: Run) {
+  // Only a validated ISO date can select a local file. Keep this locked to the original observation.
+  const file = join(config.supervisionRoot, 'daily', day, 'live_sentinel_snapshot.json');
+  let source: unknown;
+  try {
+    source = JSON.parse((await readFile(file, 'utf8')).replace(/^\uFEFF/, ''));
+  } catch (error) {
+    if (error instanceof SyntaxError) throw new GeoProblem(422, '受控访问快照无法解析，请核对当天文件');
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT')
+      throw new GeoProblem(404, '所选日期还没有已存的受控访问快照');
+    throw error;
+  }
+  const { results } = z.object({ origin: z.literal('production_measured'), results: z.array(sentinelEvidence) }).parse(source);
+  const start = Date.parse(run.input.windowStart);
+  const end = Math.min(Date.parse(run.input.windowEnd), Date.parse(run.createdAt));
+  const rows = results.filter(row => {
+    const time = Date.parse(row.observedAt);
+    return row.state === 'live' && belongsToSite(row.url, run.site) && time >= start && time <= end;
+  });
+  if (!rows.length) throw new GeoProblem(422, '该快照在所选站点与监测窗口内没有线上观测');
+  return rows;
+}
+
 export async function saveRun(
-  db: Sql, site: Site, input: z.infer<typeof runWrite>, actor: string, asOf: string, sentinel?: Run['sentinel'], report?: ImportedReport,
+  db: Sql, site: Site, input: Run['input'], actor: string, asOf: string, report?: ImportedReport,
 ) {
   return withSiteTx(db, site, async tx => {
     const state = await readSiteState(tx, site);
-    const { run, hash, replayed } = prepareRun(state, site, input, asOf, sentinel, report);
-    if (!replayed) await storeSnapshot(tx, site, state, run, hash, actor);
+    const { run, hash, replayed } = prepareRun(state, site, input, asOf, report);
+    if (!replayed) {
+      if (input.reachabilityDay) run.sentinel = await readReachability(input.reachabilityDay, run);
+      await storeSnapshot(tx, site, state, run, hash, actor);
+    }
     return { id: run.id, replayed };
   });
 }

@@ -55,7 +55,7 @@ export async function importReport(db: Sql, site: Site, input: ReportImport, act
     sourceBatchId: input.sourceBatchId, sourceSha256: sha256(bytes), workspaceId: input.identity.workspaceId, failures,
     ...(input.scores && { scores: input.scores }), ...(input.audit && { audit: input.audit }),
   };
-  const { run, replayed } = prepareRun(state, site, data, asOf, undefined, report);
+  const { run, replayed } = prepareRun(state, site, data, asOf, report);
   const size = Buffer.byteLength(JSON.stringify(run));
   const blocked = input.status === 'SCORING' ? '报告仍在评分，请等完整导出后再导入'
     : !answers.length ? '尚未取得原答，不能把进度写成监测结果'
@@ -70,5 +70,5 @@ export async function importReport(db: Sql, site: Site, input: ReportImport, act
   };
   if (!commit) return preview;
   if (blocked) throw new GeoProblem(size > RUN_MAX_BYTES ? 413 : 422, blocked);
-  return saveRun(db, site, data, actor, asOf, undefined, report);
+  return saveRun(db, site, data, actor, asOf, report);
 }

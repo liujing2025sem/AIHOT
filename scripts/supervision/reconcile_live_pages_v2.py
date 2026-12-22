@@ -1,12 +1,13 @@
 """Read-only, equal-window reconciliation for the historical published roster."""
 import argparse
 import json
+import os
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 import duckdb
 
 DB = Path("D:/CHIPSHOW_ANALYTICS/db")
-OUTPUT = DB.parent / "supervision_v1/live_16pages_reconciliation_v2.json"
+OUTPUT = Path(os.environ.get("STUDIO_SUPERVISION_ROOT") or DB.parent / "supervision_v1") / "live_16pages_reconciliation_v2.json"
 FIELDS = {"gsc": ("impressions", "clicks"), "ga4": ("sessions", "key_events"), "bq": ("contact_intents",)}
 DAY = timedelta(days=1)
 

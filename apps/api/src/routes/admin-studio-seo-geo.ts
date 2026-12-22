@@ -28,7 +28,7 @@ import { sendProblem } from '../http/respond.ts';
 import { adminHandler } from './admin-auth.ts';
 import { body, orNotFound, param } from './admin.ts';
 import { GEO_API_ROOT,baselineWrite,checkWrite,configWrite,generateWrite,geoId,geoSite,liveAudit,offlineAudit,runWrite,type Site } from '@aihot/contracts/geo-v4';
-import { createAudit,contentCheck,contentGenerate,importRun,overview,readConfig,readRun,requireSiteUrl } from '@aihot/backend/studio/geo-v4-service';
+import { createAudit,contentCheck,contentGenerate,overview,readConfig,readRun,requireSiteUrl } from '@aihot/backend/studio/geo-v4-service';
 import {
   brandKnowledgeSyncWrite, reportImport, draftReference, monitorWrite, rightsGrant, rightsRevoke, visionSelection, visionDownload, channelRegistryWrite, channelWithdrawWrite, geoCopilotQuery, geoExportQuery, gscPreflightWrite, remediationDecisionWrite, rewritePreviewWrite,
 } from '@aihot/contracts/geo-v5';
@@ -37,7 +37,7 @@ import {
   runGscPreflightCheck, saveRemediationDecision, withdrawDistributionChannel,
 } from '@aihot/backend/studio/geo-v5-service';
 import { readGeoCopilot, readGeoExport, reportTemplate } from '@aihot/backend/studio/geo-v5-export';
-import { changeMonitoring,deleteRun,GeoProblem,readDraftContext,setBaseline,updateConfig } from '@aihot/backend/studio/geo-v4-store';
+import { changeMonitoring,deleteRun,GeoProblem,readDraftContext,saveRun,setBaseline,updateConfig } from '@aihot/backend/studio/geo-v4-store';
 import { writeRights } from '@aihot/backend/studio/studio-figure-auth';
 import { visionContext, prepareVision } from '@aihot/backend/studio/studio-engineering-vision';
 import { importReport } from '@aihot/backend/studio/geo-report-import';
@@ -273,7 +273,7 @@ export function registerGeoV4(app: FastifyInstance) {
     base + '/runs',
     { bodyLimit: 2097152 },
     geoHandler(async (req, reply, site, actor, now) => {
-      const result = await importRun(sql, site, runWrite.parse(req.body), actor, now);
+      const result = await saveRun(sql, site, runWrite.parse(req.body), actor, now);
       return reply.code(result.replayed ? 200 : 201).send(result);
     }),
   );

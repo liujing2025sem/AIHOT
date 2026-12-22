@@ -2,11 +2,13 @@ import { readFile,writeFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import { setTimeout } from 'node:timers/promises';
 import { z } from 'zod';
+import { join } from 'node:path';
+import { config } from '../packages/backend/src/config.ts';
 import { probe,targetSchema } from '../packages/backend/src/studio/live-url-sentinel.ts';
 
-const {values}=parseArgs({options:{targets:{type:'string'},roster:{type:'string',default:'D:/CHIPSHOW_ANALYTICS/supervision_v1/live_16pages_reconciliation_v2.json'},
+const {values}=parseArgs({options:{targets:{type:'string'},roster:{type:'string',default:join(config.supervisionRoot, 'live_16pages_reconciliation_v2.json')},
   manifest:{type:'string',default:'D:/CHIPSHOW_ANALYTICS/outputs/s3_wave17_20261201/templates/wave17_e8_manifest.json'},
-  output:{type:'string',default:'D:/CHIPSHOW_ANALYTICS/supervision_v1/live_sentinel_snapshot.json'}}});
+  output:{type:'string',default:join(config.supervisionRoot, 'live_sentinel_snapshot.json')}}});
 const json=async(path:string)=>JSON.parse(await readFile(path,'utf8'));
 const targets=z.array(targetSchema).nonempty().parse(values.targets ? await json(values.targets) : [
   ...['www.chipshow.com','chipshow.eu','www.chipshowledusa.com'].map(host=>({url:'https://'+host+'/llms.txt',state:'discovery'})),

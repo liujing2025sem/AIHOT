@@ -39,6 +39,8 @@ export const isProduction = env.NODE_ENV === "production";
 /** AIHOT_CREDENTIALS_DIR, else the site's own default (relative to the repository). */
 const credentialsDir = env.AIHOT_CREDENTIALS_DIR || DEPLOYMENT.credentialsDir;
 
+const dataDir = str("AIHOT_DATA_DIR", path.join(REPO_ROOT, ".data"));
+
 export const config = {
   databaseUrl: str("DATABASE_URL", "postgres://127.0.0.1:5432/aihot"),
   apiPort: int("API_PORT", 3001),
@@ -63,7 +65,10 @@ export const config = {
   indexNowKey: /^[0-9a-f]{32}$/.test(env.INDEXNOW_KEY ?? "") ? env.INDEXNOW_KEY! : null,
   /** Optional directory of per-group dotenv files (models.env, collectors.env, …); normally everything is in .env. */
   credentialsDir: credentialsDir ? path.resolve(REPO_ROOT, credentialsDir) : null,
-  dataDir: str("AIHOT_DATA_DIR", path.join(REPO_ROOT, ".data")),
+  dataDir,
+  // Retain the installed Windows collector's output directory, also used by the daily scripts.
+  supervisionRoot: path.resolve(REPO_ROOT, str("STUDIO_SUPERVISION_ROOT",
+    process.platform === "win32" ? "D:/CHIPSHOW_ANALYTICS/supervision_v1" : path.join(dataDir, "supervision_v1"))),
   // Name of this deployment in alerts ("production" sends them without a prefix).
   environmentName: str("AIHOT_ENVIRONMENT", isProduction ? "production" : "development"),
   // External-action valves: off unless the environment turns them on.

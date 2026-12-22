@@ -1,4 +1,4 @@
-param([string]$OutputRoot='D:/CHIPSHOW_ANALYTICS/supervision_v1')
+param([string]$OutputRoot)
 $ErrorActionPreference='Stop'
 $env:PUBLISH_ENABLED='false'
 $env:STUDIO_DELIVERY_MODE='manual'
@@ -7,10 +7,14 @@ $env:COLLECT_ENABLED='false'
 $env:PYTHONDONTWRITEBYTECODE='1'
 $project=Resolve-Path (Join-Path $PSScriptRoot '../..')
 $day=[TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([datetime]::UtcNow,'Pacific Standard Time').ToString('yyyy-MM-dd')
-$run=Join-Path $OutputRoot "daily/$day"
-New-Item -ItemType Directory -Force -Path $run | Out-Null
 Push-Location $project
 try {
+  if (-not $OutputRoot) {
+    $OutputRoot = node --env-file-if-exists=.env --input-type=module -e "import {config} from './packages/backend/src/config.ts'; process.stdout.write(config.supervisionRoot)"
+    if ($LASTEXITCODE -or -not $OutputRoot) { throw 'Cannot resolve the supervision directory' }
+  }
+  $run=Join-Path $OutputRoot "daily/$day"
+  New-Item -ItemType Directory -Force -Path $run | Out-Null
   python -X utf8 scripts/supervision/reconcile_live_pages_v2.py --output "$run/live_16pages_reconciliation_v2.json"
   if($LASTEXITCODE){throw 'Search reconciliation failed'}
   node --use-env-proxy scripts/run-live-url-sentinel.ts --roster "$run/live_16pages_reconciliation_v2.json" --output "$run/live_sentinel_snapshot.json"

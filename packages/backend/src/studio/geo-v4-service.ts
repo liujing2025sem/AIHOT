@@ -1,11 +1,8 @@
 import { z } from 'zod';
-import { readFile } from 'node:fs/promises';
 import { geoPageKey } from '@aihot/contracts/geo-url';
 import { CHIPSHOW_SITES } from '@aihot/contracts/chipshow-sites';
 import {
   auditRecord,
-  runWrite,
-  sentinelEvidence,
   belongsToSite,
   checkWrite,
   generateWrite,
@@ -35,7 +32,7 @@ import {
 import { scoreFlows } from './geo-flows-engine.ts';
 import { checkContent, generateContent } from './geo-content-policy.ts';
 import { captureAuditPage } from './live-url-sentinel.ts';
-import { GeoProblem, NewerGeoVersion, readDraftContext, readSiteState, saveAudit, saveRun } from './geo-v4-store.ts';
+import { GeoProblem, NewerGeoVersion, readDraftContext, readSiteState, saveAudit } from './geo-v4-store.ts';
 
 type Media = { provenanceId: string | null; rightsId: string | null; jpg: string; webp: string; real: boolean };
 export async function projection(tx: Tx, site: Site) {
@@ -85,32 +82,6 @@ export function authorizedMedia(media: Media[]) {
 }
 export function requireSiteUrl(raw: string, site: Site) {
   if (!belongsToSite(raw, site)) throw new GeoProblem(422, '网址不属于当前站点，或属于独立的语言站');
-}
-export async function importRun(db: Sql, site: Site, input: z.infer<typeof runWrite>, actor: string, asOf: string) {
-  if (!input.reachabilityDay) return saveRun(db, site, input, actor, asOf);
-  let text: string;
-  try {
-    text = await readFile(
-      'D:/CHIPSHOW_ANALYTICS/supervision_v1/daily/' + input.reachabilityDay + '/live_sentinel_snapshot.json',
-      'utf8',
-    );
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === 'ENOENT') throw new GeoProblem(404, '所选日期还没有已存的受控访问快照');
-    throw e;
-  }
-  const raw = z
-    .object({ origin: z.literal('production_measured'), results: z.array(sentinelEvidence) })
-    .parse(JSON.parse(text.replace(/^\uFEFF/, '')));
-  const rows = raw.results.filter(
-    (r) =>
-      r.state === 'live' &&
-      belongsToSite(r.url, site) &&
-      Date.parse(r.observedAt) >= Date.parse(input.windowStart) &&
-      Date.parse(r.observedAt) <= Date.parse(input.windowEnd) &&
-      Date.parse(r.observedAt) <= Date.parse(asOf),
-  );
-  if (!rows.length) throw new GeoProblem(422, '该快照在所选站点与监测窗口内没有线上观测');
-  return saveRun(db, site, input, actor, asOf, rows);
 }
 async function readContext(db: Sql, site: Site) {
   return db.begin('isolation level repeatable read read only', async (tx) => {
