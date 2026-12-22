@@ -68,6 +68,24 @@ export function motionDurationMs(ms: number): number {
   return prefersReducedMotion() ? 0 : Math.max(0, ms);
 }
 
+/** Read the initial position and at most one subsequent position per animation frame. */
+export function subscribeScrollFrame(read: (y: number) => void) {
+  let frame = 0;
+  const update = () => {
+    frame = 0;
+    read(window.scrollY);
+  };
+  const schedule = () => {
+    if (!frame) frame = requestAnimationFrame(update);
+  };
+  update();
+  window.addEventListener("scroll", schedule, { passive: true });
+  return () => {
+    cancelAnimationFrame(frame);
+    window.removeEventListener("scroll", schedule);
+  };
+}
+
 /** How the page scrolls for the reader: smoothly, or at once under reduced motion. */
 export const scrollBehavior = (): ScrollBehavior => (prefersReducedMotion() ? "auto" : "smooth");
 

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { IconArrowUp } from "../icons";
-import { MOTION_DURATION_MS, scrollBehavior, useReducedMotionFlag } from "../../lib/motion";
+import { MOTION_DURATION_MS, scrollBehavior, subscribeScrollFrame, useReducedMotionFlag } from "../../lib/motion";
 
 /** A thin accent line while a navigation is in flight (delayed >150ms so instant navigations never flicker). */
 export function NavigationProgress({ active }: { active: boolean }) {
@@ -64,12 +64,7 @@ export function NavigationProgress({ active }: { active: boolean }) {
 /** Round "back to top" button once the reader has scrolled a screen or so (desktop; on phones the tab bar does it). */
 export function BackToTop() {
   const [shown, setShown] = useState(false);
-  useEffect(() => {
-    const onScroll = () => setShown(window.scrollY > window.innerHeight * 1.2);
-    onScroll();
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
-  }, []);
+  useEffect(() => subscribeScrollFrame(y => setShown(y > window.innerHeight * 1.2)), []);
   return (
     <button
       type="button"

@@ -2,6 +2,7 @@
 // 目录 for long reads (components/ui/OutlineSheet), 分享 and 原文 — sliding away while reading down and
 // back on the way up or at the end; and the sheet of the article's further actions.
 import { useEffect, useState, type ReactNode } from "react";
+import { subscribeScrollFrame } from "../../lib/motion";
 import { Sheet } from "../../components/ui/Sheet";
 import { IconBookmark, IconExternal, IconList, IconShare } from "../../components/icons";
 import { useStar } from "../feed/parts";
@@ -14,10 +15,7 @@ function useReadingDown(): boolean {
   const [down, setDown] = useState(false);
   useEffect(() => {
     let last = window.scrollY;
-    let frame = 0;
-    const update = () => {
-      frame = 0;
-      const y = window.scrollY;
+    return subscribeScrollFrame(y => {
       const end = document.documentElement.scrollHeight - window.innerHeight;
       if (y < 80 || y > end - 120) {
         setDown(false);
@@ -26,15 +24,7 @@ function useReadingDown(): boolean {
         setDown(y > last);
         last = y;
       }
-    };
-    const onScroll = () => {
-      if (!frame) frame = requestAnimationFrame(update);
-    };
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => {
-      cancelAnimationFrame(frame);
-      window.removeEventListener("scroll", onScroll);
-    };
+    });
   }, []);
   return down;
 }

@@ -1,4 +1,18 @@
 import type { ReactNode } from "react";
+import { Link } from "react-router";
+import type { TopicLink } from "@aihot/contracts/site";
+
+export function TopicChips({ topics }: { topics: readonly TopicLink[] }) {
+  return topics.map(topic => (
+    <Link viewTransition key={topic.slug} to={`/topics/${topic.slug}`} className="chip">{topic.name}</Link>
+  ));
+}
+
+export function TagLinks({ tags, className = "chip" }: { tags: readonly string[]; className?: string }) {
+  return tags.map(tag => (
+    <Link key={tag} to={`/all?tag=${encodeURIComponent(tag)}`} className={className}>#{tag}</Link>
+  ));
+}
 
 type Tone = "selected" | "accent" | "amber" | "hot" | "ok" | "neutral";
 

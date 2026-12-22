@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { TopicChips } from "../components/ui/Badge";
 import { IntentLink } from "../components/ui/IntentLink";
 import { Link, useLoaderData, useLocation } from "react-router";
 import type { Route } from "./+types/story";
@@ -404,11 +405,7 @@ export default function StoryPage() {
           {story.topics.length > 0 && (
             <RailCard title="相关主题">
               <div className="flex flex-wrap gap-1.5">
-                {story.topics.map((t) => (
-                  <Link viewTransition key={t.slug} to={`/topics/${t.slug}`} className="chip">
-                    {t.name}
-                  </Link>
-                ))}
+                <TopicChips topics={story.topics} />
               </div>
             </RailCard>
           )}
