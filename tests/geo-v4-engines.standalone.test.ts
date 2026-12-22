@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import {
+  canonicalUrl,
   ruleIds,
   dimensions,
   type Audit,
@@ -14,7 +15,6 @@ import {
 import { mentions, scoreFlows, validatePanel } from '@aihot/backend/studio/geo-flows-engine';
 import { extractPageFacts, evaluate18, robotsAccess, type AuditContext } from '@aihot/backend/studio/geo-site-audit-18';
 import {
-  canonicalUrl,
   compareRuns,
   deriveOperations,
   moneyLine,

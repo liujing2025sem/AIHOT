@@ -11,7 +11,7 @@ import {
   type Rule,
   type Site,
 } from '@aihot/contracts/geo-v4';
-import { canonicalUrl } from './geo-monitor-diff.ts';
+import { geoPageKey } from '@aihot/contracts/geo-url';
 
 const clean = (s: string) => s.replace(/\s+/g, ' ').trim();
 const excerpt = (s: string) =>
@@ -218,7 +218,7 @@ export function evaluate18(f: PageFacts, kind: PageKind, ctx: AuditContext): Rul
   const absolute = (u: string) => URL.parse(u, at)?.href;
   const same = (u: string) => {
     const full = absolute(u);
-    return !!full && canonicalUrl(full) === canonicalUrl(at.href);
+    return !!full && geoPageKey(full) === geoPageKey(at.href);
   };
   const decide = (state: CheckState, evidence: string) => {
     const i = results.length,

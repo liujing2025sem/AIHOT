@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { CHIPSHOW_SITES } from '@aihot/contracts/chipshow-sites';
-import { canonicalUrl, configWrite, geoPlan, planPackage, type Config, type Plan, type Site } from '@aihot/contracts/geo-v4';
+import { geoPageKey } from '@aihot/contracts/geo-url';
+import { configWrite, geoPlan, planPackage, type Config, type Plan, type Site } from '@aihot/contracts/geo-v4';
 import { brandKnowledgeSyncWrite, workspaceIdentity as identity, reportModels as modelNames, type BrandKnowledgeSyncWrite } from '@aihot/contracts/geo-v5';
 import { useAdminAction } from './action';
 import { geoApi, sources, stages, urlFor } from '../../lib/geo';
@@ -180,7 +181,7 @@ export function PlanEditor({ config, site, saved }: { config: Config; site: Site
         {concepts.length > 0 && <a download={'Chipshow-plan-' + site + '.json'}
           href={download({ site, source: importedPlan || 'Studio', plan })}>下载整套计划</a>}
       </details>
-      {importedPlan && <p role="status">已载入 {importedPlan} · {new Set(targets.filter(t => URL.canParse(t.url)).map(t => canonicalUrl(t.url))).size} 个目标页，等待核对。</p>}
+      {importedPlan && <p role="status">已载入 {importedPlan} · {new Set(targets.filter(t => URL.canParse(t.url)).map(t => geoPageKey(t.url))).size} 个目标页，等待核对。</p>}
       <label>追加题库（JSON）<input type="file" accept=".json" onChange={e => { const f = e.target.files?.[0]; if (f) void loadQuestions(f); }}/></label>
       {current && <fieldset key={selected}>
         <label>切换问题<select value={selected} onChange={e => setSelected(Number(e.target.value))}>

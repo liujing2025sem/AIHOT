@@ -1,11 +1,10 @@
 import { z } from 'zod';
 import { chipshowSiteForHostname, CHIPSHOW_SITES } from '@aihot/contracts/chipshow-sites';
 import { mentions } from './geo-flows-engine.ts';
-import { canonicalUrl, geoPlan, geoSite, observation, runRecord } from '@aihot/contracts/geo-v4';
-import { normalizedGeoUrl } from '@aihot/contracts/studio-geo-revenue';
+import { belongsToSite, geoPlan, geoSite, observation, runRecord } from '@aihot/contracts/geo-v4';
+import { citationHost, geoPageKey } from '@aihot/contracts/geo-url';
 
-const host = (name: string) => name.toLowerCase().replace(/^www\./, '').replace(/\.$/, '');
-const domain = z.string().trim().transform(host).pipe(z.hostname());
+const domain = z.string().trim().transform(citationHost).pipe(z.hostname());
 const matches = (name: string, root: string) => name === root || name.endsWith('.' + root);
 const concept = geoPlan.shape.concepts.element;
 const reference = observation.shape.citations.unwrap().element;
@@ -48,7 +47,7 @@ const channels = [
 ] as const;
 
 export function seedingChannelFor(hostname: string) {
-  const name = host(hostname);
+  const name = citationHost(hostname);
   const match = channels.find(([, roots]) => roots.some(root => matches(name, root)));
   if (match) return { channel: match[0], action: match[2] };
   return { channel: 'other' as const, action: 'Review the publisher and submission policy before proposing a placement.' };
@@ -70,17 +69,17 @@ export function buildCitationRadar(input: z.input<typeof citationRadarInputSchem
     const rivals = new Set<string>();
     let covered = mentions({ text }, aliases);
     for (const [index, ref] of citations.entries()) {
-      const key = canonicalUrl(normalizedGeoUrl(ref.url));
+      const key = geoPageKey(ref.url);
       if (seen.has(key)) continue;
       seen.add(key);
-      const name = host(new URL(ref.url).hostname);
+      const name = citationHost(new URL(ref.url).hostname);
       const owner = chipshowSiteForHostname(name)?.geoKey;
       const own = owner || ownedDomains.some(root => matches(name, root));
       const rival = own ? undefined : competitors.find(c => c.domains.some(root => matches(name, root)));
       const edge = { ...ref, conceptId, prompt, engineId, position: index + 1, answerExcerpt: text.slice(0, 360) };
       references.push({ ...edge, domain: name, owner, rival: rival?.name });
       if (own) {
-        if (owner === site) covered = true;
+        if (owner === site && belongsToSite(ref.url, site)) covered = true;
         continue;
       }
       if (rival) {
@@ -108,7 +107,7 @@ export function buildCitationRadar(input: z.input<typeof citationRadarInputSchem
     b.promptCount - a.promptCount || a.domain.localeCompare(b.domain, 'en'));
 
   const eligible = references.filter(r => !r.owner && !r.rival && byDomain.has(r.domain) &&
-    !seeded.has(canonicalUrl(normalizedGeoUrl(r.url))));
+    !seeded.has(geoPageKey(r.url)));
   const seedingTargets = [...Map.groupBy(eligible, r => r.engineId)].flatMap(([engineId, refs]) => {
     const targets = Array.from(Map.groupBy(refs, r => r.domain), ([domain, rows]) => ({
       domain, citationCount: rows.length, questions: new Set(rows.map(e => e.conceptId)).size,

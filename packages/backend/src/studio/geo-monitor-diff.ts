@@ -1,7 +1,8 @@
 import { addDays, beijingMidnight, isoWeekLabel, isoWeekRange, beijingDate, beijingStamp } from '@aihot/contracts/time';
-import { SI_MATURE_DAYS, type OutcomeHistory } from '@aihot/contracts/geo-v4';
+import { citationHost, geoPageKey } from '@aihot/contracts/geo-url';
 import {
-  canonicalUrl,
+  SI_MATURE_DAYS,
+  type OutcomeHistory,
   dimensions,
   type AuditView,
   type Decision,
@@ -19,7 +20,6 @@ import {
 import { claimResults, mentions, scoreFlows, slot, type ScoredAudit } from './geo-flows-engine.ts';
 import type { GscPageClickObservation } from '@aihot/contracts/studio-geo-revenue';
 
-export { canonicalUrl } from '@aihot/contracts/geo-v4';
 export function weekWindow(asOf: string) {
   return isoWeekRange(isoWeekLabel(beijingDate(asOf)))!;
 }
@@ -81,7 +81,7 @@ export function compareRuns(
   });
   const ids = new Set(concepts.map(c => c.conceptId));
   const targets = current.plan.targets.filter(t => ids.has(t.conceptId) && previous.plan.targets.some(p =>
-    canonicalUrl(p.url) === canonicalUrl(t.url) && p.conceptId === t.conceptId));
+    geoPageKey(p.url) === geoPageKey(t.url) && p.conceptId === t.conceptId));
   const slots = engines.length * concepts.length;
   const shared = (r: Run) => r.input.answers.filter(a => ids.has(a.conceptId) && engines.includes(a.engineId));
   const key = (a: Run['input']['answers'][number]) => slot(a.conceptId, a.engineId);
@@ -125,7 +125,7 @@ export function compareRuns(
   const ncAnswers = (r: Run) => r.input.answers.filter(a => ncIds.has(a.conceptId));
   const ncMentions = (r: Run) => ncAnswers(r).filter(a => mentions(a, r.aliases)).length;
   const total = ncAnswers(before).length;
-  const citations = (r: Run) => new Set(ncAnswers(r).flatMap(a => a.citations.map(c => canonicalUrl(c.url))));
+  const citations = (r: Run) => new Set(ncAnswers(r).flatMap(a => a.citations.map(c => geoPageKey(c.url))));
   const a = citations(before), b = citations(after);
   const complete = comparable && total > 0;
   return {
@@ -227,10 +227,10 @@ export function monitorTrends(
   function total(r: Run) {
     const first = beijingDate(r.input.windowStart),
       last = beijingDate(Date.parse(r.input.windowEnd) - 1),
-      targets = new Set(r.plan.targets.map((t) => canonicalUrl(t.url)));
+      targets = new Set(r.plan.targets.map((t) => geoPageKey(t.url)));
     const rows = new Map<string, GscPageClickObservation>();
     for (const c of clicks) {
-      const k = canonicalUrl(c.canonicalUrl);
+      const k = geoPageKey(c.canonicalUrl);
       if (
         c.windowStart !== first ||
         c.windowEnd !== last ||
@@ -265,8 +265,8 @@ export function opportunities(run: Run | null) {
       mentions: named.length, first: named.filter(a => a.rank === 'FIRST').length, missing: run.plan.engines.length - rows.length };
     const urls = targets.get(c.conceptId)?.map(t => t.url) ?? [null];
     return urls.flatMap(target => {
-      const page = target && canonicalUrl(target);
-      const quoted = page ? rows.filter(a => a.citations.some(r => canonicalUrl(r.url) === page)).length : 0;
+      const page = target && geoPageKey(target);
+      const quoted = page ? rows.filter(a => a.citations.some(r => geoPageKey(r.url) === page)).length : 0;
       if (named.length === rows.length && (!target || quoted === rows.length)) return [];
       return [{ ...common, target, quoted }];
     });
@@ -281,9 +281,10 @@ export function breakdown(run: Run | null): ObservationGroup[] {
   const answers = new Map(run.input.answers.map(a => [slot(a.conceptId, a.engineId), a]));
   for (const c of run.plan.concepts) for (const engine of run.plan.engines) {
     const a = answers.get(slot(c.conceptId, engine));
+    const mentioned = c.track === 'NC' && a && mentions(a, run.aliases);
     const groups: [string, string][] = [['引擎', engine], ['主题', c.topic], ['问题类型', c.track === 'NC' ? '无品牌问题' : '含品牌问题']];
     if (c.buyer) groups.push(['采购阶段', c.buyer.stage], ['采购角色', c.buyer.role], ['需求来源', c.buyer.source]);
-    if (a) for (const host of new Set(a.citations.map(v => new URL(v.url).hostname))) groups.push(['引用来源', host]);
+    if (a) for (const host of new Set(a.citations.map(v => citationHost(new URL(v.url).hostname)))) groups.push(['引用来源', host]);
     for (const [group, label] of groups) {
       const key = slot(group, label);
       const row = entries.get(key) ?? { group, label, planned: 0, observed: 0, nc: 0, mentions: 0, bc: 0, evaluated: 0, recommended: 0, first: 0 };
@@ -293,7 +294,7 @@ export function breakdown(run: Run | null): ObservationGroup[] {
       row.observed++;
       if (c.track === 'NC') {
         row.nc++;
-        if (mentions(a, run.aliases)) {
+        if (mentioned) {
           row.mentions++;
           if (a.rank === 'FIRST') row.first++;
         }
@@ -404,8 +405,8 @@ export function deriveOperations(input: {
     { id: 'region', name: '法域合规', state: 'GRAY', value: '待核验', reason: '补齐声明与批签后可判', pane: 'audit' },
     { id: 'rfq', name: '询盘归因', state: 'GRAY', value: '待核对', reason: '登记本周来源后可判', pane: 'impact' },
   ];
-  const byUrl = Map.groupBy(liveAudits, (a) => canonicalUrl(a.audit.targetUrl));
-  const monitored = new Set(run?.plan.targets.map((t) => canonicalUrl(t.url)));
+  const byUrl = Map.groupBy(liveAudits, (a) => geoPageKey(a.audit.targetUrl));
+  const monitored = new Set(run?.plan.targets.map((t) => geoPageKey(t.url)));
   const checks = [
     ...(input.reachHistory ?? []),
     ...liveAudits.map((a) => ({
@@ -415,10 +416,10 @@ export function deriveOperations(input: {
     })),
   ]
     .filter(
-      (a) => Date.parse(a.observedAt) <= Date.parse(asOf) && (!monitored.size || monitored.has(canonicalUrl(a.url))),
+      (a) => Date.parse(a.observedAt) <= Date.parse(asOf) && (!monitored.size || monitored.has(geoPageKey(a.url))),
     )
     .sort((a, b) => Date.parse(b.observedAt) - Date.parse(a.observedAt));
-  const groups = Map.groupBy(checks, (a) => canonicalUrl(a.url)),
+  const groups = Map.groupBy(checks, (a) => geoPageKey(a.url)),
     recent = [...groups.values()]
       .map((g) => g[0]!)
       .filter((a) => Date.parse(asOf) - Date.parse(a.observedAt) <= 86400000);
@@ -426,7 +427,7 @@ export function deriveOperations(input: {
     knownTargets = run?.plan.targets ?? [];
   if (bad.length) {
     const twice = bad.some((a) => {
-      const prev = groups.get(canonicalUrl(a.url))?.find((r) => r.observedAt !== a.observedAt);
+      const prev = groups.get(geoPageKey(a.url))?.find((r) => r.observedAt !== a.observedAt);
       return prev?.status != null && prev.status !== 200;
     });
     Object.assign(lamps[0]!, {
@@ -436,7 +437,7 @@ export function deriveOperations(input: {
     });
   } else if (
     knownTargets.length &&
-    knownTargets.every((t) => recent.some((a) => a.status === 200 && canonicalUrl(a.url) === canonicalUrl(t.url)))
+    knownTargets.every((t) => recent.some((a) => a.status === 200 && geoPageKey(a.url) === geoPageKey(t.url)))
   )
     Object.assign(lamps[0]!, { state: 'GREEN', value: '已响应', reason: '重点页 24 小时内可达' });
   const score = flow.scores.FI.score, paired = diff?.after.FI.score,

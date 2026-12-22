@@ -73,6 +73,14 @@ test('PG17 reconciles page windows, citation evidence and sales coverage under c
     await ok('/gsc-clicks', {...observation, canonicalUrl:tracked});
     assert.equal((await get(fixture)).summary.googleOrganicClicksTotal, 12);
   }
+  const alternate = registration.publishedUrl.replace('www.', '') + '#anchor';
+  assert.equal((await ok('', { ...registration, id: undefined, publishedUrl: alternate })).json().id, created.id);
+  await ok('/gsc-clicks', { ...observation, canonicalUrl: alternate });
+  assert.equal((await get({ ...fixture, canonicalUrl: alternate })).summary.googleOrganicClicksTotal, 12);
+  assert.equal((await get(fixture)).summary.googleOrganicClicksTotal, 12);
+  // Page grouping must never grant a URL-prefix property a different host.
+  assert.equal((await post('/gsc-clicks', { ...observation, canonicalUrl: alternate,
+    property: 'https://www.chipshow.com/' })).statusCode, 400);
   const modelUrl = registration.publishedUrl + '?model=c-max-a';
   const model = (await ok('', {...registration, id:undefined, publishedUrl:modelUrl})).json<PublishedGeoOutcomeView>();
   assert.notEqual(model.id, created.id);

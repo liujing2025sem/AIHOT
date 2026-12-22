@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import { CHIPSHOW_SITES } from './chipshow-sites.ts';
+import { canonicalUrl, geoPageKey } from './geo-url.ts';
+export { canonicalUrl } from './geo-url.ts';
 
 export const SCHEMA_VERSION = 1 as const;
 export const RUN_SCHEMA_VERSION = 2 as const;
@@ -71,18 +73,6 @@ export function belongsToSite(raw: string, site: Site): boolean {
     !/^\/(?:[a-z]{2}(?:[-_][a-z]{2,4})?|csm-sitemap\.xml|4edaa026)(?:\/|$)/i.test(path)
   );
 }
-export function canonicalUrl(raw: string): string {
-  const u = new URL(raw);
-  const query = [...u.searchParams].filter(([k]) => !/^utm_|^(?:gclid|fbclid|msclkid|gbraid|wbraid|mc_cid|mc_eid|yclid|_hsenc|_hsmi|igshid|si)$/i.test(k)).sort(([a], [b]) => a.localeCompare(b));
-  const params = new URLSearchParams(query).toString(),
-    hash = u.hash.split(':~:text=')[0];
-  return (
-    u.host.toLowerCase().replace(/^www\./, '') +
-    u.pathname.replace(/\/+$/, '') +
-    (params ? '?' + params : '') +
-    (hash && hash !== '#' ? hash : '')
-  );
-}
 export const geoPlan = z
   .strictObject({
     version: z.int().positive(),
@@ -116,7 +106,7 @@ export const geoPlan = z
       unique(p.concepts.map((c) => c.prompt.toLocaleLowerCase())) &&
       p.targets.every((t) => URL.canParse(t.url)) &&
       unique(p.targets.map(t => t.conceptId + '\0' + canonicalUrl(t.url))) &&
-      new Set(p.targets.map(t => canonicalUrl(t.url))).size <= 64 &&
+      new Set(p.targets.map(t => geoPageKey(t.url))).size <= 64 &&
       p.targets.every((t) => p.concepts.some((c) => c.conceptId === t.conceptId)),
     '问题、模型和问题与页面的关联不能重复，每期最多选 64 个不同页面',
   );

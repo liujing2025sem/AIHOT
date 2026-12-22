@@ -1,9 +1,11 @@
 import { z } from 'zod';
 import { readFile } from 'node:fs/promises';
-import { sentinelEvidence, runWrite } from '@aihot/contracts/geo-v4';
+import { geoPageKey } from '@aihot/contracts/geo-url';
 import { CHIPSHOW_SITES } from '@aihot/contracts/chipshow-sites';
 import {
   auditRecord,
+  runWrite,
+  sentinelEvidence,
   belongsToSite,
   checkWrite,
   generateWrite,
@@ -22,7 +24,6 @@ import { sha256, stableJson } from '../lib/ids.ts';
 import { readGeoOutcomeProjection } from './studio-geo-outcomes.ts';
 import { evaluate18, extractPageFacts } from './geo-site-audit-18.ts';
 import {
-  canonicalUrl,
   attributedWeek,
   breakdown,
   opportunities,
@@ -275,7 +276,7 @@ export async function createAudit(
       const { draftId, draftVersion } = input.source;
       const r = await db.begin('read only', tx => readDraftContext(tx, site, draftId, draftVersion));
       if (!r.title || !r.body) throw new GeoProblem(422, '请先补齐英文标题和正文');
-      if (r.canonical && canonicalUrl(r.canonical) !== canonicalUrl(input.targetUrl))
+      if (r.canonical && geoPageKey(r.canonical) !== geoPageKey(input.targetUrl))
         throw new GeoProblem(422, '草稿网址与当前页面不符');
       const title = r.title.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
       html =

@@ -1,12 +1,12 @@
 import { load } from 'cheerio';
 import { z } from 'zod';
-import { canonicalUrl, geoId, type Site } from '@aihot/contracts/geo-v4';
+import { geoId, type Site } from '@aihot/contracts/geo-v4';
 import {
   remediationDecisionWrite, storedChannel, type AuditRemediationResponse, type CitationRadarResponse,
   type ChannelRegistryResponse, type ChannelRegistryWrite, type ChannelWithdrawWrite, type GscPreflightWrite,
   type RemediationDecisionWrite, type RewritePreviewWrite, type RewritePreviewResponse,
 } from '@aihot/contracts/geo-v5';
-import { normalizedGeoUrl } from '@aihot/contracts/studio-geo-revenue';
+import { geoPageKey } from '@aihot/contracts/geo-url';
 import { audit } from '../audit.ts';
 import type { Sql, Tx } from '../db.ts';
 import { sha256 } from '../lib/ids.ts';
@@ -23,7 +23,6 @@ import { renderReviewedBody } from './studio-reviewed-html.ts';
 const readOnly = 'isolation level repeatable read read only';
 const channelKey = (site: Site) => 'studio.geo.v4.channels.' + site;
 const decisionKey = (site: Site) => 'studio.geo.v4.remediation.' + site;
-const normalized = (url: string) => canonicalUrl(normalizedGeoUrl(url));
 const storedChannels = z.array(storedChannel);
 type Channels = z.infer<typeof storedChannels>;
 async function readSetting<T>(tx: Tx, key: string, schema: z.ZodType<T>, initial: T) {
@@ -60,17 +59,17 @@ export function registerDistributionChannels(db: Sql, site: Site, input: Channel
   return withSiteTx(db, site, async tx => {
     const parent = await readDraftContext(tx, site, draftId, draftVersion);
     if (parent.status !== 'approved') throw new GeoProblem(409, '只能登记当前已批准版本');
-    if (parent.canonical && normalized(parent.canonical) !== normalized(canonicalUrl))
+    if (parent.canonical && geoPageKey(parent.canonical) !== geoPageKey(canonicalUrl))
       throw new GeoProblem(409, '登记目标与原稿网址不一致');
     const key = channelKey(site);
     const rows = await readSetting(tx, key, storedChannels, []);
     const existing = new Map(rows.map(r => [r.entryId,r]));
     const added: string[] = [];
     for (const row of entries) {
-      const entryId = sha256([site, draftId, draftVersion, row.channel, normalized(row.url)].join('\0'));
+      const entryId = sha256([site, draftId, draftVersion, row.channel, geoPageKey(row.url)].join('\0'));
       const prior = existing.get(entryId);
       if (prior) {
-        if (prior.withdrawnAt || prior.publishedAt !== row.publishedAt || normalized(prior.canonicalUrl) !== normalized(canonicalUrl)
+        if (prior.withdrawnAt || prior.publishedAt !== row.publishedAt || geoPageKey(prior.canonicalUrl) !== geoPageKey(canonicalUrl)
             || prior.backlink !== row.backlink) throw new GeoProblem(409, '回执已撤销或已用不同信息登记，请先核对记录');
         continue;
       }
@@ -108,7 +107,7 @@ export function readCitationRadar(db: Sql, site: Site, runId: string): Promise<C
     if (!run) throw new GeoProblem(404, '本站没有这期监测');
     const channels = await readSetting(tx, channelKey(site), storedChannels, []);
     const seeded = new Set(channels.filter(r => r.channel !== 'official_site' && r.publishedAt <= run.input.windowEnd.slice(0,10) &&
-      (!r.withdrawnAt || Date.parse(r.withdrawnAt) > Date.parse(run.input.windowEnd))).map(r => normalized(r.url)));
+      (!r.withdrawnAt || Date.parse(r.withdrawnAt) > Date.parse(run.input.windowEnd))).map(r => geoPageKey(r.url)));
     const concepts = new Map(run.plan.concepts.map(c => [c.conceptId, c]));
     const observations = run.input.answers.map(a => {
       const { prompt, track } = concepts.get(a.conceptId)!;
@@ -131,7 +130,7 @@ export function readCitationRadar(db: Sql, site: Site, runId: string): Promise<C
     const domains: CitationRadarResponse['domains'] = [];
     let brand = 0;
     for (const domain of radar.domains) {
-      const groups = Map.groupBy(domain.citations, c => seeded.has(normalized(c.url)));
+      const groups = Map.groupBy(domain.citations, c => seeded.has(geoPageKey(c.url)));
       for (const [owned, citations] of groups) {
         const engines = [...new Set(citations.map(c => c.engineId))];
         if (owned) brand += citations.length;
@@ -153,7 +152,7 @@ export function readCitationRadar(db: Sql, site: Site, runId: string): Promise<C
         domain, count: rows.length, share: rows.length / refs.length,
         evidence: rows.map(({ owner, rival, domain: _, ...edge }) => ({
           ...edge, attribution: owner ? 'owned' as const : rival ? 'competitor' as const :
-            seeded.has(normalized(edge.url)) ? 'seeded' as const : 'unverified' as const,
+            seeded.has(geoPageKey(edge.url)) ? 'seeded' as const : 'unverified' as const,
         })),
       })).sort((a,b) => b.count - a.count || a.domain.localeCompare(b.domain, 'en'));
       return { engineId, plannedSlots: concepts.size, observedSlots: answers.length, missingSlots: concepts.size - answers.length,
@@ -161,7 +160,7 @@ export function readCitationRadar(db: Sql, site: Site, runId: string): Promise<C
     });
     const topics = new Set([...gapPrompts.map(g => g.prompt), ...references
       .filter(ref => seedingTargets.some(t => t.domain === ref.domain && t.engines.includes(ref.engineId)) &&
-        !seeded.has(normalized(ref.url))).map(ref => ref.prompt)]);
+        !seeded.has(geoPageKey(ref.url))).map(ref => ref.prompt)]);
     const brief = ['# Chipshow · Off-site topic brief', 'Backlink: https://www.chipshow.com/', '## Buyer questions',
       ...Array.from(topics, prompt => '- ' + prompt), '## Seven-day outreach',
       ...seedingTargets.map(t => '- Day ' + t.day + ' · ' + t.engines.join(', ') + ' · ' + t.domain + ' — ' + t.action),
@@ -239,7 +238,7 @@ export function previewGeoRewrite(db: Sql, site: Site, input: RewritePreviewWrit
       const draft = await readDraftContext(tx, site, input.original.draftId, input.original.draftVersion);
       if (source !== draft.body?.trim() || (title && title !== draft.title))
         throw new GeoProblem(409, '原文与当前版本不一致，请重新读取');
-      if (draft.canonical && canonicalUrl && normalized(draft.canonical) !== normalized(canonicalUrl))
+      if (draft.canonical && canonicalUrl && geoPageKey(draft.canonical) !== geoPageKey(canonicalUrl))
         throw new GeoProblem(409, '改写目标与原稿网址不符');
     }
     const { facts, media } = await projection(tx, site);

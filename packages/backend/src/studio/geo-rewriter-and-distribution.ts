@@ -2,7 +2,7 @@ import { load } from 'cheerio';
 import { z } from 'zod';
 import { chipshowSiteForHostname } from '@aihot/contracts/chipshow-sites';
 import { belongsToSite, geoId, geoSite } from '@aihot/contracts/geo-v4';
-import { normalizedGeoUrl } from '@aihot/contracts/studio-geo-revenue';
+import { geoPageKey, normalizedGeoUrl } from '@aihot/contracts/geo-url';
 import { channel, channelEntry as entry, channelRegistryWrite, geoLocale as locale, pageUrl } from '@aihot/contracts/geo-v5';
 import { seedingChannelFor } from './geo-citation-radar.ts';
 
@@ -162,7 +162,7 @@ export const multiChannelDistributionInputSchema = channelRegistryWrite.extend({
   const seen = new Set<string>();
   for (const [i, row] of data.entries.entries()) {
     const url = new URL(row.url);
-    const key = row.channel + '\0' + normalizedGeoUrl(row.url).replace(/^https:\/\/www\./, 'https://');
+    const key = row.channel + '\0' + geoPageKey(row.url);
     if (seen.has(key)) ctx.addIssue({ code: 'custom', path: ['entries', i], message: 'Duplicate channel URL' });
     seen.add(key);
     if (!channelMatches(row.channel, url.hostname) || url.hash ||

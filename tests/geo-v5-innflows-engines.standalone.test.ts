@@ -109,6 +109,15 @@ test('channel classification uses host boundaries, with a stable seven-day prior
   assert.deepEqual(observations, before);
 });
 
+test('owned media and other locales stay out of placement suggestions without covering the selected site', () => {
+  const result = buildCitationRadar({ site: 'global', aliases, competitors, observations: [
+    answer('locale', ['https://rival.test/a', 'https://www.chipshow.com/de/produkte/']),
+    answer('assets', ['https://rival.test/b', 'https://media.chipshow.com/specs']),
+  ] });
+  assert.deepEqual(result.gapPrompts.map(g => g.conceptId), ['assets', 'locale']);
+  assert.deepEqual(result.domains, []);
+});
+
 test('radar accepts an old empty alias list and citation ports accepted by stored observations', () => {
   const result = buildCitationRadar({ site: 'global', aliases: [], competitors, observations: [
     answer('legacy', ['https://trade.test:8443/guide', 'https://trade.test:8443/guide#details']),

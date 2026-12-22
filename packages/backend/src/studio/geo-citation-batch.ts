@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { AI_CITATION_PLATFORMS, normalizedGeoUrl, recordAiCitationCheckCommand, DataOriginTag } from '@aihot/contracts/studio-seo-geo';
+import { geoPageKey } from '@aihot/contracts/geo-url';
+import { AI_CITATION_PLATFORMS, recordAiCitationCheckCommand, DataOriginTag } from '@aihot/contracts/studio-seo-geo';
 import type { Sql } from 'postgres';
 import { audit, Conflict } from '../audit.ts';
 import { sha256,stableJson } from '../lib/ids.ts';
@@ -17,7 +18,7 @@ type Sample=z.infer<typeof sampleSchema>;
 
 export function assessSample(sample:Sample,expectedUrl:string,truth:Spec[]) {
   const issues=new Set<string>();
-  if (sample.citationUrl && normalizedGeoUrl(sample.citationUrl)!==normalizedGeoUrl(expectedUrl)) issues.add('WRONG_URL');
+  if (sample.citationUrl && geoPageKey(sample.citationUrl)!==geoPageKey(expectedUrl)) issues.add('WRONG_URL');
   for (const claim of sample.claims) {
     const values=new Set(truth.filter(r=>r.cfgId===claim.cfgId && r.field===claim.field).map(r=>r.value.trim()));
     if (values.size!==1) issues.add('MISSING_TRUTH');

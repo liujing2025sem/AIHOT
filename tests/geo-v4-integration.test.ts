@@ -254,12 +254,15 @@ test('one answer has the same brand status across the board and radar, with a se
   const body = ['Chip Show is listed.', 'See ' + a, '[Chipshow](' + a + ')', 'Source: chipshow.com/specs'];
   input.answers = questions.map((conceptId, i) => ({
     conceptId, engineId: 'gemini', text: body[i]!, observedAt: input.windowStart, rank: 'NONE', claims: [],
-    citations: [{ url: conceptId === 'label' ? a : 'https://rival.test/spec', factId: 'spec', quote: 'Test evidence' }],
+    citations: [{ url: conceptId === 'label' ? a + '?utm_source=answer#specs' :
+      conceptId === 'link' ? 'https://www.rival.test/spec' : 'https://rival.test/spec', factId: 'spec', quote: 'Test evidence' }],
   }));
   const saved = await saveRun(sql, 'global', input, actor, asOf);
   const board = await overview(sql, 'global', asOf);
   assert.equal(board.breakdown.find(row => row.group === '引擎')!.mentions, 2);
   assert.deepEqual(board.opportunities.filter(row => row.conceptId === 'label').map(row => row.target), [b]);
+  assert.deepEqual(board.breakdown.filter(row => row.group === '引用来源').map(r => [r.label, r.observed]),
+    [['rival.test', 3], ['chipshow.com', 1]]);
   const radar = citationRadarResponse.parse((await app.inject(base + '/runs/' + saved.id + '/citation-radar')).json());
   assert.deepEqual(radar.gapPrompts.map(row => row.conceptId).sort(), ['host', 'link']);
 });

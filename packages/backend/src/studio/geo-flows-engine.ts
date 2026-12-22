@@ -12,7 +12,7 @@ import type {
   Run,
 } from '@aihot/contracts/geo-v4';
 import { belongsToSite, dimensions, FLOW_WEIGHTS, SI_MATURE_DAYS, SI_MIN_PAGES } from '@aihot/contracts/geo-v4';
-import { canonicalUrl } from '@aihot/contracts/geo-v4';
+import { canonicalUrl, geoPageKey } from '@aihot/contracts/geo-url';
 import { beijingMidnight } from '@aihot/contracts/time';
 
 export const slot = (concept: string, engine: string) => concept + '\0' + engine;
@@ -101,7 +101,7 @@ export function matureCohort(pages: PageOutcome[], plan: Plan | null, asOf: stri
       published(p.publishedAt) > cutoff
     )
       continue;
-    const key = canonicalUrl(p.url),
+    const key = geoPageKey(p.url),
       previous = byUrl.get(key);
     if (!previous || Date.parse(p.publishedAt) > Date.parse(previous.publishedAt)) byUrl.set(key, p);
   }
@@ -212,9 +212,9 @@ export function scoreFlows(
       scores.LO = gray('部分模型的选型实答不足九成');
     const byPage = new Map<string, Rule[]>();
     for (const { audit, rules } of audits.toSorted((a,b) => Date.parse(a.audit.observedAt) - Date.parse(b.audit.observedAt))) {
-      if (run.input.auditIds.includes(audit.id)) byPage.set(canonicalUrl(audit.targetUrl), rules);
+      if (run.input.auditIds.includes(audit.id)) byPage.set(geoPageKey(audit.targetUrl), rules);
     }
-    const urls = new Set(plan.targets.map(target => canonicalUrl(target.url)));
+    const urls = new Set(plan.targets.map(target => geoPageKey(target.url)));
     const sample = [...urls].map(url => byPage.get(url)?.filter(r => r.state !== 'NA'));
     for (const rules of sample) rules?.filter((r) => r.state === 'PENDING_PM').forEach((r) => pending.add(r.id));
     scores.WS =

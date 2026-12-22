@@ -1,9 +1,9 @@
-import { canonicalUrl } from '@aihot/contracts/geo-v4';
+import { geoPageKey } from '@aihot/contracts/geo-url';
 import { z } from 'zod';
 import {
   AiCitationSnapshotSchema, inferChipshowSiteFromUrl,
   CHIPSHOW_CRM_WIN_BASELINE,
-  GscPageClickObservationSchema, qualifiedInquiryCommand, normalizedGeoUrl, normalizedCitationQuery, chipshowOwnedUrlSchema,
+  GscPageClickObservationSchema, qualifiedInquiryCommand, normalizedCitationQuery, chipshowOwnedUrlSchema,
   type GeoOutcomesFilter, type GeoWindow, type GscPageClickObservation,
   latestPlatformCitationStatus,
   PublishedGeoOutcomeSchema,
@@ -181,7 +181,7 @@ function dayInWindow(checkedAt: string, timezone: string, window: GeoWindow) {
 
 type PageRegistration = Pick<PublishedGeoOutcome, 'site' | 'origin' | 'publishedUrl'>;
 function samePage(left: PageRegistration, right: PageRegistration) {
-  return left.site === right.site && left.origin === right.origin && normalizedGeoUrl(left.publishedUrl) === normalizedGeoUrl(right.publishedUrl);
+  return left.site === right.site && left.origin === right.origin && geoPageKey(left.publishedUrl) === geoPageKey(right.publishedUrl);
 }
 
 function observationForPage(o: PageRegistration, click: GscPageClickObservation) {
@@ -212,19 +212,19 @@ export async function readGeoOutcomeProjection(db:Db,site:NonNullable<GeoOutcome
   const panel=await listPublishedGeoOutcomes(db,{site},projection!,raw);
   const checks = Map.groupBy(raw.citations, c => c.outcomeId);
   const registrations = new Map(raw.outcomes.map(o => [o.id, o]));
-  const byPage = Map.groupBy(panel.outcomes, o => canonicalUrl(o.publishedUrl));
+  const byPage = Map.groupBy(panel.outcomes, o => geoPageKey(o.publishedUrl));
   const receipts = new Map(projection!.receipts.map(r => [r.id, r]));
   const published = new Map<string,string>();
   for (const row of panel.outcomes) {
-    const key = canonicalUrl(row.publishedUrl);
+    const key = geoPageKey(row.publishedUrl);
     const dates = [row, ...row.versionHistory ?? []].flatMap(v => {
       const receipt = v.publishReceiptId && receipts.get(v.publishReceiptId);
       return receipt && receipt.draft === row.draftId && receipt.version === String(v.draftVersion) &&
-        canonicalUrl(receipt.url) === key ? [v.publishedAt] : [];
+        geoPageKey(receipt.url) === key ? [v.publishedAt] : [];
     });
     if (dates.length) published.set(row.id, dates.sort()[0]);
   }
-  const targets = new Map(panel.outcomes.filter(o => published.has(o.id)).map(o => [o.id, canonicalUrl(o.publishedUrl)]));
+  const targets = new Map(panel.outcomes.filter(o => published.has(o.id)).map(o => [o.id, geoPageKey(o.publishedUrl)]));
   const confirmations = Map.groupBy(raw.confirmations.filter(c => targets.has(c.outcomeId) &&
     (c.origin ?? registrations.get(c.outcomeId)!.origin) === 'production_measured'), c => targets.get(c.outcomeId)!);
   // Page age follows confirmed publications, never unverified manual registrations.
@@ -237,7 +237,7 @@ export async function readGeoOutcomeProjection(db:Db,site:NonNullable<GeoOutcome
       url: owner.publishedUrl, publishedAt: first ?? owner.publishedAt, conceptId: owner.targetGeoTopicId ?? null,
       verified: owner.publicationState === 'published_verified',
       citations: citations.filter(c => (c.origin ?? owner.origin) === 'production_measured' && c.status !== 'unmeasured')
-        .map(c => ({ checkedAt: c.checkedAt, cited: c.status === 'cited' && !!c.citedUrl && canonicalUrl(c.citedUrl) === key })),
+        .map(c => ({ checkedAt: c.checkedAt, cited: c.status === 'cited' && !!c.citedUrl && geoPageKey(c.citedUrl) === key })),
       inquiries: (confirmations.get(key) ?? []).map(({ windowStart, windowEnd, count }) => ({ windowStart, windowEnd, count })),
     };
   });
@@ -245,22 +245,21 @@ export async function readGeoOutcomeProjection(db:Db,site:NonNullable<GeoOutcome
 }
 
 export async function listPublishedGeoOutcomes(db: Db = sql, scope?: GeoOutcomesFilter, projection?:ProjectionInput, raw?:ReturnType<typeof decodeOutcomeSettings>): Promise<GeoOutcomesPanel> {
-  const pageUrl=projection?canonicalUrl:normalizedGeoUrl;
   const filter = scope ?? {};
   const { outcomes, citations, clicks, confirmations } = raw ?? await readStoredState(db,projection?.settings);
   const origin = filter.origin ?? 'production_measured';
-  const canonical = filter.canonicalUrl && pageUrl(filter.canonicalUrl);
+  const canonical = filter.canonicalUrl && geoPageKey(filter.canonicalUrl);
   const pageByOutcome = new Map<string,string>();
   const selected = outcomes.filter(o => {
     if (o.origin !== origin || filter.site && o.site !== filter.site) return false;
-    const url = pageUrl(o.publishedUrl);
+    const url = geoPageKey(o.publishedUrl);
     if (canonical && canonical !== url) return false;
     pageByOutcome.set(o.id, o.site + '/' + url);
     return true;
   });
   // All indexes below are scoped to one origin.
   const outcomesByPage = Map.groupBy(selected, o => pageByOutcome.get(o.id)!);
-  const clicksByPage = Map.groupBy(clicks.filter(c => c.origin === origin), c => c.site + '/' + pageUrl(c.canonicalUrl));
+  const clicksByPage = Map.groupBy(clicks.filter(c => c.origin === origin), c => c.site + '/' + geoPageKey(c.canonicalUrl));
   const pageClicks = [...outcomesByPage.keys()].flatMap(key => clicksByPage.get(key) ?? []);
   const pageConfirmations = confirmations.filter(c => pageByOutcome.has(c.outcomeId));
   const citationsByOutcome = Map.groupBy(citations, c => c.outcomeId);
@@ -320,13 +319,13 @@ export async function listPublishedGeoOutcomes(db: Db = sql, scope?: GeoOutcomes
       if (c.status !== 'cited') return true;
       if (!c.citedUrl || inferChipshowSiteFromUrl(c.citedUrl) !== o.site) return false;
       return c.citedUrl === o.publishedUrl || chipshowOwnedUrlSchema.safeParse(c.citedUrl).success
-        && o.site + '/' + pageUrl(c.citedUrl) === pageKey;
+        && o.site + '/' + geoPageKey(c.citedUrl) === pageKey;
     });
     const count = versionInWindow ? page.count : null;
     const approved = draft?.status === 'approved' ? draft.version : null;
     const receipt = o.publishReceiptId && receiptById.get(o.publishReceiptId);
     const verified = o.origin === 'production_measured' && approved === o.draftVersion && receipt &&
-      receipt.draft === o.draftId && receipt.version === String(o.draftVersion) && pageUrl(receipt.url) === pageUrl(o.publishedUrl);
+      receipt.draft === o.draftId && receipt.version === String(o.draftVersion) && geoPageKey(receipt.url) === geoPageKey(o.publishedUrl);
     return {
       ...o, citations:evidence, platformStatus:latestPlatformCitationStatus(evidence),
       publicationState:verified ? 'published_verified' : draft && draft.status !== 'approved' ? 'draft_unreleased' : 'unverified_registration',
@@ -373,10 +372,10 @@ export async function upsertPublishedGeoOutcome(
       );
     }
     const { outcomes } = await readStoredState(tx);
-    const urlKey = normalizedGeoUrl(parsed.publishedUrl);
+    const urlKey = geoPageKey(parsed.publishedUrl);
     const index = parsed.id
       ? outcomes.findIndex(o => o.id === parsed.id)
-      : outcomes.findIndex(o => o.draftId === parsed.draftId && o.draftVersion === parsed.draftVersion && o.origin === parsed.origin && normalizedGeoUrl(o.publishedUrl) === urlKey);
+      : outcomes.findIndex(o => o.draftId === parsed.draftId && o.draftVersion === parsed.draftVersion && o.origin === parsed.origin && geoPageKey(o.publishedUrl) === urlKey);
     const existing = index >= 0 ? outcomes[index] : undefined;
     if (existing && (!samePage(existing, parsed) || existing.draftId !== parsed.draftId)) throw new Conflict('登记 ID 已绑定其他稿件、页面或来源');
     const changedVersion = existing && existing.draftVersion !== parsed.draftVersion;
@@ -424,7 +423,7 @@ export async function recordAiCitationCheck(
     if (parsed.status === 'cited') {
       if (!parsed.citedUrl || !chipshowOwnedUrlSchema.safeParse(parsed.citedUrl).success) throw Object.assign(new Error('已引用需要同站证据链接'), {statusCode:400});
       assertSiteMatchesUrl(current.site,parsed.citedUrl);
-      if (normalizedGeoUrl(parsed.citedUrl) !== normalizedGeoUrl(current.publishedUrl)) {
+      if (geoPageKey(parsed.citedUrl) !== geoPageKey(current.publishedUrl)) {
         throw Object.assign(new Error('引用证据必须指向此登记页面'), {statusCode:400});
       }
     }
@@ -515,7 +514,7 @@ export async function recordGscPageClickObservation(db: Db, input: unknown, acto
     // A pre-normalization snapshot can contain multiple tracking aliases for one window.
     clicks.sort((a,b) => Date.parse(b.observedAt) - Date.parse(a.observedAt));
     const index = clicks.findIndex(c => c.origin === row.origin && c.site === row.site && sameWindow(c,row)
-      && normalizedGeoUrl(c.canonicalUrl) === normalizedGeoUrl(row.canonicalUrl) && c.granularity === row.granularity
+      && geoPageKey(c.canonicalUrl) === geoPageKey(row.canonicalUrl) && c.granularity === row.granularity
       && (row.granularity === 'page_total' || c.sourceBatch === row.sourceBatch && c.id === sampleId));
     const existing = clicks[index];
     if (existing && Date.parse(existing.observedAt) > Date.parse(row.observedAt)) return existing;

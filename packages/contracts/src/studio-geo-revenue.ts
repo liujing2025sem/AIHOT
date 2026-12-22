@@ -1,5 +1,7 @@
 import { CHIPSHOW_CRM_WIN_BASELINE, chipshowOwnedUrlSchema } from './commercial-conversion.ts';
 export { CHIPSHOW_CRM_WIN_BASELINE, CHIPSHOW_WAREHOUSE_STOCK_SERIES, type ChipshowWarehouseStockSeries, chipshowOwnedUrlSchema } from './commercial-conversion.ts';
+import { geoPageKey } from './geo-url.ts';
+export { normalizedGeoUrl } from './geo-url.ts';
 import { CHIPSHOW_SITE_CODES } from './chipshow-sites.ts';
 export * from './chipshow-sites.ts';
 import { z } from 'zod';
@@ -50,19 +52,6 @@ export const qualifiedInquiryCommand = geoWindowSchema.safeExtend({
 
 export function normalizedCitationQuery(value: string): string {
   return value.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
-}
-
-export function normalizedGeoUrl(url: string): string {
-  const parsed = new URL(url);
-  const page = parsed.origin + (parsed.pathname.replace(/\/+$/, '') || '/');
-  if (!parsed.search) return page;
-  for (const key of new Set(parsed.searchParams.keys())) {
-    if (/^utm_|^(?:gclid|gbraid|wbraid|fbclid|msclkid|mc_cid|mc_eid|yclid|_hsenc|_hsmi|igshid|si)$/i.test(key)) {
-      parsed.searchParams.delete(key);
-    }
-  }
-  parsed.searchParams.sort();
-  return page + parsed.search;
 }
 
 export function formatQualifiedInquiries(count: number | null): string {
@@ -192,7 +181,7 @@ export function summarizeGeoOutcomes(
 
   for (const item of outcomes) {
     if (item.needsRepublishSync) versionDriftCount++;
-    const url = normalizedGeoUrl(item.publishedUrl);
+    const url = geoPageKey(item.publishedUrl);
     for (const check of item.citations) {
       if (check.status === 'unmeasured') continue;
       const key = JSON.stringify([item.site, url, check.platform, normalizedCitationQuery(check.query),
