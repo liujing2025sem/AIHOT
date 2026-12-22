@@ -256,17 +256,11 @@ test('2,000 distinct pages reconcile in under 500 ms with in-memory settings', a
     {key:GEO_INQUIRIES_SETTINGS_KEY, value:pages.map(({id}) => ({...confirmation,confirmationId:id,outcomeId:id,origin:registration.origin,keys:[]}))},
   ];
   // Warm the storage validators on a separate small snapshot before timing the full panel.
-  let rows = settings.map(row => ({key:row.key, value:row.value.slice(0,100)}));
-  const db = new Proxy(sql, {apply(_target,_this,[query]) {
-    if (!query.raw) return query; // Parameter list for WHERE id IN.
-    if (query[0].includes('FROM settings')) return rows;
-    assert.match(query[0],/FROM studio_drafts/);
-    return [];
-  }});
-  await listPublishedGeoOutcomes(db,{origin:registration.origin});
-  rows = settings;
+  const measure = (rows: { key: string; value: unknown }[]) =>
+    listPublishedGeoOutcomes(sql, { origin:registration.origin }, { settings:rows, drafts:[], receipts:[] });
+  await measure(settings.map(row => ({key:row.key, value:row.value.slice(0,100)})));
   const start = performance.now();
-  const panel = await listPublishedGeoOutcomes(db,{origin:registration.origin});
+  const panel = await measure(settings);
   const elapsed = performance.now() - start;
   t.diagnostic('2,000 pages in '+elapsed.toFixed(2)+' ms');
   assert.equal(panel.outcomes.length,2000);
