@@ -1,13 +1,12 @@
 """Read-only, equal-window reconciliation for the historical published roster."""
 import argparse
 import json
-import os
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 import duckdb
 
-DB = Path("D:/CHIPSHOW_ANALYTICS/db")
-OUTPUT = Path(os.environ.get("STUDIO_SUPERVISION_ROOT") or DB.parent / "supervision_v1") / "live_16pages_reconciliation_v2.json"
+from storage import storage_paths
+
 FIELDS = {"gsc": ("impressions", "clicks"), "ga4": ("sessions", "key_events"), "bq": ("contact_intents",)}
 DAY = timedelta(days=1)
 
@@ -70,10 +69,14 @@ def project(db, through):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--db",type=Path,default=DB)
+    ap.add_argument("--db",type=Path)
     ap.add_argument("--through",type=date.fromisoformat, default=date.today()-DAY)
-    ap.add_argument("--output",type=Path,default=OUTPUT)
+    ap.add_argument("--output",type=Path)
     args = ap.parse_args()
+    if args.db is None or args.output is None:
+        db_root, output_root = storage_paths()
+        args.db = args.db or db_root
+        args.output = args.output or output_root / "live_16pages_reconciliation_v2.json"
     args.output.parent.mkdir(parents=True,exist_ok=True)
     payload=json.dumps(project(args.db,args.through), ensure_ascii=False,indent=2,default=str)
     args.output.write_text(payload+"\n",encoding="utf-8")

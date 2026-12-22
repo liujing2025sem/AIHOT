@@ -1,8 +1,11 @@
 import { writeFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
-import * as k from 'file:///C:/Users/11505/.agents/skills/anatomy/kit/iso-kit.mjs';
-import { tubePieces, tubeSvg } from 'file:///C:/Users/11505/.agents/skills/anatomy/kit/tube.mjs';
-import * as audit from 'file:///C:/Users/11505/.agents/skills/anatomy/kit/audit.mjs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const kit = name => import(pathToFileURL(join(homedir(), '.agents', 'skills', 'anatomy', 'kit', name)));
+const [k, { tubePieces, tubeSvg }, audit] = await Promise.all([kit('iso-kit.mjs'), kit('tube.mjs'), kit('audit.mjs')]);
 
 const assetDir = new URL('../packages/backend/src/studio/visual-assets/', import.meta.url);
 const line = d => d ? `<path class="detail" d="${d}"/>` : '';

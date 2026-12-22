@@ -13,9 +13,9 @@ export type { PlanningMaterial } from '../studio/studio-materials.ts';
 import { createStudioTask } from '../studio/studio.ts';
 import { keywordMatch } from './studio-question-match.ts';
 import { editorialOwnedDomains, pageOwnership } from '@aihot/site/editorial-ownership';
-import { editorialSourceIds, editorialVersionSourceIds } from '../../../../site/editorial-sources.ts';
-import { classifyNewsKind, evaluateNewsEligibility, newsCardExpired, newsVersions, type NewsKind } from '../../../../industry/news-eligibility.ts';
-export { editorialSourceIds } from '../../../../site/editorial-sources.ts';
+import { editorialSourceIds, editorialVersionSourceIds } from '@aihot/site/editorial-sources';
+import { classifyNewsKind, evaluateNewsEligibility, newsCardExpired, newsVersions, type NewsKind } from '@aihot/industry/news-eligibility';
+export { editorialSourceIds } from '@aihot/site/editorial-sources';
 
 const invalid=(message:string):never=>{throw Object.assign(new Error(message),{statusCode:400});};
 const policyKey='studio.recommendations.weekly_limit';

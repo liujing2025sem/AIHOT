@@ -1,5 +1,6 @@
 import { useEffect, useState, type ComponentType } from "react";
 import { IntentLink } from "../components/ui/IntentLink";
+import { beijingMinute } from "@aihot/contracts/time";
 import type { ChangelogRelease, ChangelogResponse } from "@aihot/contracts/site";
 import { SITE } from "@aihot/site";
 import { useLoaderData } from "react-router";
@@ -102,7 +103,7 @@ function Day({ date, releases, id }: { date: string; releases: Release[]; id?: s
 }
 
 /** Draws a major release: its `feature`, whose shape is the site's. */
-type FeatureDrawing = ComponentType<{ release: Release; id?: string }>;
+type FeatureDrawing = ComponentType<{ release: Release; dateTime: string; id?: string }>;
 
 /** The site's drawing (site/changelog/FeatureRelease.tsx), when it ships one. */
 const SITE_FEATURE = Object.values(import.meta.glob<FeatureDrawing>("../../../../site/changelog/FeatureRelease.tsx", { eager: true, import: "FeatureRelease" }))[0];
@@ -118,7 +119,7 @@ function FeatureDay({ date, releases, Drawing }: { date: string; releases: Relea
   return (
     <>
       {features.map((r, i) => (
-        <Drawing key={`${r.date}-${r.time}`} release={r} id={i === 0 ? `d-${date}` : undefined} />
+        <Drawing key={`${r.date}-${r.time}`} release={r} dateTime={beijingMinute(r.date, r.time)} id={i === 0 ? `d-${date}` : undefined} />
       ))}
       {plain.length > 0 && <Day date={date} releases={plain} />}
     </>

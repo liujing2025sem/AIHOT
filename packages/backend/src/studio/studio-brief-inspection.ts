@@ -1,7 +1,7 @@
 // Read-only explanation of the same material and event rules used for brief composition.
 import { CATEGORIES } from '@aihot/industry/taxonomy';
-import { evaluateNewsEligibility, type NewsEligibility } from '../../../../industry/news-eligibility.ts';
-import { editorialVersionSourceIds } from '../../../../site/editorial-sources.ts';
+import { evaluateNewsEligibility, type NewsEligibility } from '@aihot/industry/news-eligibility';
+import { editorialVersionSourceIds } from '@aihot/site/editorial-sources';
 import { sha256 } from '../lib/ids.ts';
 import type { BriefMaterial } from './studio-materials.ts';
 import type { BriefDuplicateBasis, BriefSelection, BriefSelectionInspection } from '@aihot/contracts/studio-handoff';

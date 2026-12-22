@@ -2,7 +2,7 @@ import { writingProfile } from '@aihot/site/editorial-ownership';
 import childProcess from 'node:child_process';
 import { access, mkdir, mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { config } from '../config.ts';
 
 type Row = Record<string, any>;
 type MethodsResult = {
@@ -13,7 +13,6 @@ type MethodsResult = {
   reason?: string;
 };
 
-const stateRoot = path.join(process.env.AIHOT_DATA_DIR || fileURLToPath(new URL('../../../../.data/', import.meta.url)), 'camos-method-state');
 // These subjects have explicit corrections in KA01–KA20. Historical snippets
 // about them are excluded; the policy/correction documents supply the context.
 const correctedTopics = /6000|6,000|\b631\b|60\s*[%％/]\s*30|60\s*[%％].*30\s*[%％]|GPTBot|OAI-SearchBot|ChatGPT-User|bounce|跳出率|Consent|ad_storage|ad_user_data|GSC|Search Console|site\s*:|Indexing API|Schema|结构化数据|UGC|付费测评|品牌词|Direct|归因|GenAI|AI Assistant|事件名|\bJF\b|YG25|旧定位|\bP\d{3,}\b|官方认证|半官方|独立互证|三源共识|每\s*(?:30\s*天|6\s*个月)|3\.2\s*倍/i;
@@ -107,7 +106,7 @@ export async function camosMethods(input: {
   query: string;
   writing?: { site: string; target_url: string; page_type: string; language_profile?: string };
 }): Promise<MethodsResult> {
-  const configured = process.env.AIHOT_CAMOS_ROOT?.trim();
+  const configured = config.camosRoot;
   if (!configured) return { status: 'not_configured', ruleIds: [], text: '', provenance: {}, reason: 'AIHOT_CAMOS_ROOT 未配置' };
   const root = path.resolve(configured);
   const provenance: Row = { root, mode: 'LOCAL_CLI_METHODS_ONLY', modelCalled: false, externalCalls: false, businessLoaded: false };
@@ -143,6 +142,7 @@ export async function camosMethods(input: {
     if (!policy.trim() || !corrections.trim()) throw new Error('CAMOS_POLICY_REQUIRED');
     provenance.policies = ['data/expert_knowledge/expert-policy.md', 'data/expert_knowledge/corrections.md'];
     // Per-call scratch state uses CAMOS's own index; no AIHOT cache or gateway.
+    const stateRoot = path.join(config.dataDir, 'camos-method-state');
     await mkdir(stateRoot, { recursive: true });
     state = await mkdtemp(path.join(stateRoot, 'methods-'));
     const search = await cli(root, 'research.py', ['search', '--query', input.query, '--type', 'EXPERT_KNOWLEDGE', '--state', state]);

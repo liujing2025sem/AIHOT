@@ -4,12 +4,15 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 import duckdb
+from storage import storage_paths
 
 p=argparse.ArgumentParser()
 p.add_argument('--day',required=True)
 p.add_argument('--output',required=True,type=Path)
+p.add_argument('--db',type=Path)
 args=p.parse_args()
-with duckdb.connect('D:/CHIPSHOW_ANALYTICS/db/chipshow_kb_bi_v1.duckdb',read_only=True) as db:
+root = args.db or storage_paths()[0]
+with duckdb.connect(str(root / 'chipshow_kb_bi_v1.duckdb'),read_only=True) as db:
     slots=dict(db.execute('SELECT slot_readiness,count(*) FROM bridge_topic_media_slots GROUP BY 1').fetchall())
     drafts=dict(db.execute('SELECT publication_readiness,count(*) FROM fact_geo_aihot_articles GROUP BY 1').fetchall())
     held=db.execute("""SELECT geo_id FROM dim_geo_content_pipeline

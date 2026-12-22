@@ -17,6 +17,10 @@ test("the dependency check follows types, lazy imports and reexports but ignores
   const b = { file: "b.ts", text: "const help = \"from './a'\";" };
   assert.equal(inspectSource(a).localRoot, false);
   assert.equal(inspectSource({ ...a, text: "const folder = 'D:/archive';" }).localRoot, true);
+  assert.ok(inspectSource({file:"generator.mjs", text:"import kit from 'file:///C:/tools/module.mjs'"}).localRoot);
+  const typeOnly = inspectSource({...a, text:"import type { A } from './b'; export { type C } from './c'; import { d } from './d';"});
+  assert.deepEqual([...typeOnly.runtime], ["./d"]);
+  assert.deepEqual(typeOnly.imports, ["./b","./c","./d"]);
   const graph = new Map([[a.file, inspectSource(a).imports], [b.file, inspectSource(b).imports]]);
   assert.deepEqual(dependencyGraph(graph).cycles, []);
   for (const text of ["import type { A } from './a'", "type A = import('./a').A", "export * from './a'",
@@ -51,6 +55,12 @@ function violations(files: Array<{ file: string; text: string }>, broken: (file:
   });
 }
 
+test("operational scripts in Python and PowerShell do not pin a workstation", () => {
+  const files = sources("scripts", /\.(?:py|ps1)$/);
+  const pinned = files.filter(({ text }) => /["'](?:file:\/{2,3})?[a-z]:[\\/]/i.test(text));
+  assert.deepEqual(pinned.map(p => p.file), [], "obtain data paths through configuration");
+});
+
 test("the web reaches the backend only over HTTP", () => {
   const found = violations([...sources("apps/web"), ...moduleWeb()], (_file, spec) => spec.startsWith("@aihot/backend") || spec.includes("packages/backend") || spec === "postgres" || spec === "pg-boss");
   assert.deepEqual(found, [], "apps/web imports backend code; read it through /api/site or /api/admin instead");
@@ -63,7 +73,17 @@ test("knowledge ingestion owns the evidence used by release checks", () => {
 });
 
 test("packages never import the apps, and nothing below the admin imports it", () => {
-  assert.deepEqual(violations(sources("packages"), (_file, spec) => /(^|\/)apps\//.test(spec)), []);
+  const appPath = /(?:^|\/)apps\/|^@aihot\/(?:api|worker|web)(?:\/|$)/;
+  assert.deepEqual(violations(sources("packages"), (_file, spec) => appPath.test(spec)), []);
+  const leaves = [...sources("packages/contracts/src"), ...sources("site"), ...sources("industry")];
+  const upward = violations(leaves, (file, spec) => {
+    const runtime = project.facts.get(file)!.runtime.has(spec);
+    if (!runtime && (file === "site/modules/server.ts" && spec === "@aihot/backend/modules" ||
+        file === "site/modules/web.ts" && spec === "@aihot/web/modules")) return false;
+    if (file.startsWith("site/") && runtime && /^@aihot\/contracts(?:\/|$)/.test(spec)) return true;
+    return appPath.test(spec) || spec === "@aihot/backend" || backendPath(file, spec) !== null;
+  });
+  assert.deepEqual(upward, [], "keep configuration and shared contracts independent of applications and backend code");
   const found = violations([...sources("packages/backend/src"), ...sources("apps/worker")], (file, spec) =>
     !file.startsWith("packages/backend/src/admin/") && (backendPath(file, spec)?.startsWith("admin/") ?? false));
   assert.deepEqual(found, [], "admin/ is the top layer: move what others need to the folder that owns it");

@@ -1,7 +1,7 @@
 import { reportingMembership } from '../publication/scope.ts';
 import { historicalSourceIds, publishedReceipts } from './studio-receipts.ts';
-import { newsVersions } from '../../../../industry/news-eligibility.ts';
-import { editorialVersionSourceIds } from '../../../../site/editorial-sources.ts';
+import { newsVersions } from '@aihot/industry/news-eligibility';
+import { editorialVersionSourceIds } from '@aihot/site/editorial-sources';
 import { sql, type Db } from '../db.ts';
 
 export type BriefMaterial = {

@@ -13,7 +13,7 @@ export const BACKEND = "packages/backend/src";
  * parts on every system (path.relative gives backslashes on Windows): the rules compare and join these
  * names as POSIX paths.
  */
-export function sources(dir: string, kind = /\.tsx?$/): Array<{ file: string; text: string }> {
+export function sources(dir: string, kind = /\.(?:[cm]?[jt]s|[jt]sx)$/): Array<{ file: string; text: string }> {
   const out: Array<{ file: string; text: string }> = [];
   for (const entry of readdirSync(path.join(ROOT, dir), { withFileTypes: true, recursive: true })) {
     if (!entry.isFile() || !kind.test(entry.name)) continue;
@@ -40,7 +40,12 @@ export function inspectSource({ file, text }: { file: string; text: string }) {
     attachComment: false,
   });
   const imports = new Set<string>();
-  const drive = /^[a-z]:[\\/]/i;
+  const runtime = new Set<string>();
+  function record(spec: string, typeOnly = false) {
+    imports.add(spec);
+    if (!typeOnly) runtime.add(spec);
+  }
+  const drive = /^(?:file:\/{2,3})?[a-z]:[\\/]/i;
   let localRoot = false;
   let inlineDigest = false;
   traverseFast(tree, node => {
@@ -52,20 +57,25 @@ export function inspectSource({ file, text }: { file: string; text: string }) {
         localRoot ||= drive.test(node.quasis[0]!.value.raw);
         break;
       case "ImportDeclaration":
+        record(node.source.value, node.importKind === "type" ||
+          (node.specifiers.length > 0 && node.specifiers.every(s => s.type === "ImportSpecifier" && s.importKind === "type")));
+        break;
       case "ExportAllDeclaration":
       case "ExportNamedDeclaration":
-        if (node.source) imports.add(node.source.value);
+        if (node.source) record(node.source.value, node.exportKind === "type" ||
+          (node.type === "ExportNamedDeclaration" && node.specifiers.length > 0 &&
+            node.specifiers.every(s => s.type === "ExportSpecifier" && s.exportKind === "type")));
         break;
       case "ImportExpression":
-        if (node.source.type === "StringLiteral") imports.add(node.source.value);
+        if (node.source.type === "StringLiteral") record(node.source.value);
         if (node.source.type === "TemplateLiteral" && !node.source.expressions.length)
-          imports.add(node.source.quasis[0]!.value.raw);
+          record(node.source.quasis[0]!.value.raw);
         break;
       case "TSImportType":
         imports.add(node.argument.value);
         break;
       case "TSExternalModuleReference":
-        imports.add(node.expression.value);
+        record(node.expression.value);
         break;
       case "CallExpression":
         if (node.callee.type === "MemberExpression" && node.callee.object.type === "CallExpression") {
@@ -74,10 +84,10 @@ export function inspectSource({ file, text }: { file: string; text: string }) {
             args[0]?.type === "StringLiteral" && args[0].value === "sha256") inlineDigest = true;
         }
         if (node.callee.type === "Identifier" && node.callee.name === "require" && node.arguments[0]?.type === "StringLiteral")
-          imports.add(node.arguments[0].value);
+          record(node.arguments[0].value);
     }
   });
-  return { imports: [...imports], localRoot, inlineDigest };
+  return { imports: [...imports], runtime, localRoot, inlineDigest };
 }
 
 export function dependencyGraph(files: Map<string, string[]>) {
@@ -117,7 +127,7 @@ export function dependencyGraph(files: Map<string, string[]>) {
 }
 
 export function inspectProject() {
-  const files = [...production(), ...sources("site"), ...sources("industry"), ...sources("scripts")];
+  const files = [...production(), ...sources("site"), ...sources("industry"), ...sources("scripts"), ...sources("deployment")];
   const facts = new Map(files.map(source => [source.file, inspectSource(source)]));
   const graph = dependencyGraph(new Map([...facts].map(([file, info]) => [file, info.imports])));
   return { facts, ...graph };

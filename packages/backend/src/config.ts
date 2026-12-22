@@ -67,6 +67,7 @@ export const config = {
   /** Optional directory of per-group dotenv files (models.env, collectors.env, …); normally everything is in .env. */
   credentialsDir: credentialsDir ? path.resolve(REPO_ROOT, credentialsDir) : null,
   dataDir,
+  get camosRoot() { return str("AIHOT_CAMOS_ROOT", "").trim(); },
   // Retain the installed Windows collector's output directory, also used by the daily scripts.
   supervisionRoot: path.resolve(REPO_ROOT, str("STUDIO_SUPERVISION_ROOT", path.join(analyticsRoot, "supervision_v1"))),
   analyticsRoot,
