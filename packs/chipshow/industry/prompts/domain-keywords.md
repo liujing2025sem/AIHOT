@@ -1,0 +1,1 @@
+for a billboard sizing question, useful terms include billboard, dimensions, cabinet, installation, site survey, 户外, 尺寸. Do not return long paraphrases such as "LED sign quotation preparation": literal library matching would miss relevant evidence. Do not use LED alone as a keyword.

@@ -1,0 +1,12 @@
+{
+  "schema": "aihot-db-profile/1",
+  "profileId": "portable-v1",
+  "description": "Portable single-tenant database profile for new AIHOT v6 industry packs (hemao, zhufu-logistics, b2b-universal) without mutating published historical migrations 0001..0066.",
+  "installationIdentitySettingKey": "aihot_installation_identity",
+  "requiredFields": ["packId", "databaseProfile", "installationId", "initializedAt"],
+  "rules": [
+    "Historical migrations under database/migrations/ remain immutable.",
+    "New installations write aihot_installation_identity into settings on first boot and refuse to start if ACTIVE_PACK.packId mismatches the bound database packId.",
+    "Legacy Chipshow databases without aihot_installation_identity may only bind to packId='chipshow' (databaseProfile='chipshow-legacy')."
+  ]
+}

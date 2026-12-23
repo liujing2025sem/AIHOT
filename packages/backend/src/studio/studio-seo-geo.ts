@@ -1,3 +1,5 @@
+import { ACTIVE_PACK } from '@aihot/site/pack';
+import { geo } from '@aihot/industry/taxonomy';
 import { chipshowInternalBrand } from '@aihot/site/editorial';
 import {
   buildCadConversionCalloutEn, buildLlmsTxtEntry, buildPreBidChecklistEn, buildRfiClarificationBlockEn,
@@ -14,7 +16,7 @@ import { audit, Conflict } from '../audit.ts';
 import { sql, type Tx } from '../db.ts';
 import { newUuid, sha256 } from '../lib/ids.ts';
 import { demandProfiles, DemandCsvError } from './studio-demand.ts';
-import { demandCsvFields, demandCsvOptions, parseDemandCsv, piiCode } from './studio-demand-csv.ts';
+import { demandCsvFields, parseDemandCsv, piiCode } from './studio-demand-csv.ts';
 import { chipshowDrafts, listPublishedGeoOutcomes } from './studio-geo-outcomes.ts';
 import { asRecord, asString, extractStructuredEvidence, type PreflightDraftRow } from './studio-geo-evidence.ts';
 export {
@@ -28,8 +30,8 @@ type QuestionDoc = { question: string; question_en?: string; keywords: string[];
 type Question = { id: string; version: number; document: QuestionDoc };
 const weeklyKey = 'studio.recommendations.weekly_limit', daysKey = 'studio.recommendations.lookback_days';
 const baselineFingerprints = {
-  inquiry: sha256('chipshow-seo-geo-baseline-v2:inquiry'),
-  semrush: sha256('chipshow-seo-geo-baseline-v2:semrush'),
+  inquiry: sha256(ACTIVE_PACK.slot1Identity.baselineSeedFingerprints.inquiry),
+  semrush: sha256(ACTIVE_PACK.slot1Identity.baselineSeedFingerprints.semrush),
 };
 const signalKey = (s: Signal) => 'seo-geo-signal:' + sha256(`${s.kind}:${s.query.toLowerCase()}:${s.page}`).slice(0, 24);
 const questionTitle = (query: string) => `围绕“${query.slice(0, 420)}”，采购与工程落地前需要核对哪些条件与参数？`;
@@ -203,7 +205,7 @@ export async function recordStudioPersonaPreflight(input: unknown, actor: string
   const { draftId, personaId, rating, rationale, buyerReactionText } = recordPersonaPreflightCommand.parse(input);
   const fields = [personaId, rationale, buyerReactionText];
   const issue = fields.map(piiCode).find(Boolean)
-    || (/aihot|unishine|hemao|禾茂/i.test([draftId, ...fields].join('\n').normalize('NFKC')) && '请删除其他品牌或内部品牌名称');
+    || (chipshowInternalBrand.test([draftId, ...fields].join('\n').normalize('NFKC')) && '请删除其他品牌或内部品牌名称');
   if (issue) throw Object.assign(new Error(issue), {statusCode: 400});
   return sql.begin(async tx => {
     const [draft] = await tx`SELECT d.id FROM ${chipshowDrafts(tx)} WHERE d.id=${draftId} FOR SHARE OF d,t`;
@@ -383,6 +385,15 @@ async function preflightPanel(tx: Tx, outcomes: readonly PublishedGeoOutcomeView
       (after->>'rating')::int AS rating, after->>'rationale' AS rationale, after->>'buyerReactionPreview' AS "buyerReactionPreview", created_at AS "recordedAt"
     FROM audit_log WHERE action=${preflightAction} AND subject IN ${tx(subjects)}
     ORDER BY subject, after->>'personaId', created_at DESC, id DESC` : [];
+  const shared = {
+    draftOptions, selectedDraftPersonaInput: selected, draftAudits: await draftAudits(tx),
+    personaJudgments: records.map(r => ({...r, recordedAt: r.recordedAt.toISOString()})),
+    geoPersonas: personas.success ? personas.data : [...CHIPSHOW_DEFAULT_GEO_PERSONAS], geoPersonasCustomized: personas.success,
+  };
+  if (!ACTIVE_PACK.slot2Strategy.crmBaseline) return {
+    ...shared, conversionReadiness: null, llmsTxtEntry: null, cadConversionCalloutEn: null, d6ComplianceSummary: null,
+    projectMaterialCheck: null, preBidChecklistEn: null, rfiClarificationBlockEn: null,
+  };
   const linkedOutcome = selectedRow ? outcomes.find(o => o.draftId === selectedRow.draftId) : undefined;
   const extracted = selectedRow
     ? extractStructuredEvidence(selectedRow)
@@ -429,10 +440,7 @@ async function preflightPanel(tx: Tx, outcomes: readonly PublishedGeoOutcomeView
     whatsappShortcode: linkedOutcome?.whatsappShortcode,
   }) : null;
   return {
-    draftOptions, selectedDraftPersonaInput: selected, draftAudits: await draftAudits(tx),
-    personaJudgments: records.map(r => ({...r, recordedAt: r.recordedAt.toISOString()})),
-    geoPersonas: personas.success ? personas.data : [...CHIPSHOW_DEFAULT_GEO_PERSONAS], geoPersonasCustomized: personas.success,
-    conversionReadiness, llmsTxtEntry, cadConversionCalloutEn,
+    ...shared, conversionReadiness, llmsTxtEntry, cadConversionCalloutEn,
     d6ComplianceSummary: conversionReadiness?.d6ComplianceSummary ?? null,
     projectMaterialCheck, preBidChecklistEn, rfiClarificationBlockEn,
   };
@@ -500,17 +508,12 @@ export async function getSeoGeoCommandBoard({view = 'all', draftId, window = '30
   });
 }
 
-const roles = demandCsvOptions.role;
-const laneQuestion = {
-  defend_lead: {role: roles[3], scenario: '交通与户外 DOOH', dimension: '场景', term: '交通诱导屏', english: 'traffic sign'},
-  direct_tutorial: {role: roles[0], scenario: '控制系统实机调试', dimension: '控制软件', term: '控制软件', english: 'receiving card'},
-  blue_ocean: {role: roles[2], scenario: '户外招牌运营与合规', dimension: '费用', term: '运营工况', english: 'operating conditions'},
-  component_selection: {role: roles[1], scenario: '商显器件与选型', dimension: '部件', term: '器件选型', english: 'display components'},
-};
 function questionDocument(s: Signal, title = questionTitle(s.query)) {
-  const lane = laneOf(s), { role, scenario, dimension, term, english } = laneQuestion[lane];
+  const lane = laneOf(s), question = geo.questions[lane];
+  if (!question) throw new Error(`Missing GEO question definitions for lane ${lane}`);
+  const { role, scenario, dimension, term, english } = question;
   const keyword = s.query.trim().slice(0,80), en = /^[\x20-\x7e]+$/.test(keyword) && /[a-z]{2}/i.test(keyword) ? [keyword] : [english];
-  const zh = [term], tutorial = lane === 'direct_tutorial';
+  const zh = [term], tutorial = question.tutorial === true;
   return { question: title, question_en: `What specifications and operating conditions matter for ${s.query.slice(0,420)}?`,
     roles: [role], scenario, dimension, existing_url: chipshowPageOwnership(s.page) === 'own' ? s.page : '',
     existing_url_provenance: 'operator_entered', condition_refs: [], source_ids: [],
@@ -578,23 +581,17 @@ export async function createSignalRecommendationCard(input: unknown, actor: stri
   });
 }
 
-const sample = '[基线样本 2026-10/11]';
-const snapshot = '[Semrush 调研快照 2026-10-17]';
+function requireBaseline() {
+  if (!geo.baseline) throw Object.assign(new Error('当前行业未配置调研演练样本。'), { statusCode: 422 });
+  return geo.baseline;
+}
 export function chipshowSemrushBaselineTopics() {
-  const own = 'https://www.chipshow.com/', competitor = 'https://example.org/';
-  const rows: [string, string, number, number | null, string, boolean][] = [
-    ['digital billboard annual operating costs breakdown', own, 31, 720, '户外广告牌怎样按功耗和电价拆分年度运营成本？', true],
-    ['led billboard cost', own, 5, null, '户外广告牌采购报价应包含哪些项目？', false],
-    ['variable message sign', own, 4, 320, '交通 VMS 要核对哪些显示与验收条件？', false],
-    ['novastar vx1000 manual', competitor, 1, null, 'NovaStar VX1000 实机调试怎样复现配置步骤？', true],
-    ['led screen water damage', competitor, 9, 880, '户外显示屏出现水损时要核对哪些防护条件？', false],
-    ['cob led display', competitor, 17, 260, 'COB 封装怎样匹配观看距离和检修条件？', false],
-  ];
-  return rows.map(([query, host, position, volume, title, needsCard]) => {
+  const { topics, period, label } = requireBaseline();
+  return topics.map(([query, host, position, volume, title, needsCard]) => {
     const slug = query.replaceAll(' ', '-');
     const signal: Signal = {kind:'semrush', query, page:host + slug + '/', position, volume,
-      impressions:null, clicks:null, period:'2026-10-17 US ' + snapshot};
-    return {signal, title:snapshot + ' ' + title, key:'seo-geo-baseline:' + signalKey(signal), needsCard};
+      impressions:null, clicks:null, period};
+    return {signal, title:label + ' ' + title, key:'seo-geo-baseline:' + signalKey(signal), needsCard};
   });
 }
 
@@ -602,15 +599,7 @@ export async function seedChipshowSeoGeoBaseline(actor: string): Promise<SeedCou
   if (process.env.NODE_ENV === 'production') {
     throw Object.assign(new Conflict('生产环境禁止载入空库演练样本。'), {statusCode: 409});
   }
-  const inquiry = parseDemandCsv([demandCsvFields.join(','), ...[
-    ['北美',roles[0],'户外招牌','前维护','安装前要预留多大检修空间？'],
-    ['欧洲',roles[3],'交通 VMS','合规','诱导屏验收要核对哪些标准？'],
-    ['中非拉美',roles[1],'户外 DOOH','海运','装柜前要核对哪些箱体尺寸？'],
-    ['亚太',roles[0],'控制室与舞台','控制软件','怎样核对接收卡与软件版本？'],
-    ['北美',roles[2],'户外招牌','电费','怎样按亮灯时段试算电费？'],
-    ['欧洲',roles[2],'户外 DOOH','夜间亮度','怎样核对夜间调光条件？'],
-  ].map(([region,role,scenario,tag,q]) =>
-    ['2026-W44',region,'未知',role,'LED 显示屏 ' + sample,scenario,tag,sample + ' ' + q,'未知'].join(','))].join('\n'));
+  const inquiry = parseDemandCsv([demandCsvFields.join(','), ...requireBaseline().inquiryRows].join('\n'));
   if (!inquiry.ok) throw new DemandCsvError(inquiry.errors);
   const topics = chipshowSemrushBaselineTopics();
   return sql.begin(async tx => {
@@ -649,6 +638,7 @@ export async function seedChipshowSeoGeoBaseline(actor: string): Promise<SeedCou
 }
 
 export async function withdrawChipshowSeoGeoBaseline(actor: string): Promise<WithdrawSeedCounts> {
+  requireBaseline();
   return sql.begin(async tx => {
     await tx`LOCK TABLE studio_search_signals, studio_questions, studio_recommendations IN SHARE ROW EXCLUSIVE MODE`;
     const cards = await tx`DELETE FROM studio_recommendations r WHERE r.input_key LIKE 'seo-geo-baseline:%'

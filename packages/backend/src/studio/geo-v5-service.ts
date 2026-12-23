@@ -1,6 +1,8 @@
+import { ACTIVE_PACK } from '@aihot/site/pack';
+import { packBacklink, productionSite } from '@aihot/contracts/chipshow-sites';
 import { load } from 'cheerio';
 import { z } from 'zod';
-import { geoId, type Site } from '@aihot/contracts/geo-v4';
+import { geoId, geoSite, type Run, type Site } from '@aihot/contracts/geo-v4';
 import {
   remediationDecisionWrite, storedChannel, type AuditRemediationResponse, type CitationRadarResponse,
   type ChannelRegistryResponse, type ChannelRegistryWrite, type ChannelWithdrawWrite, type GscPreflightWrite,
@@ -49,12 +51,14 @@ async function registry(tx: Tx, site: Site, rows: Channels, asOf: string): Promi
 }
 
 export function listDistributionChannels(db: Sql, site: Site) {
+  geoSite.parse(site);
   return db.begin(readOnly, async tx => registry(tx, site,
     await readSetting(tx, channelKey(site), storedChannels, []), new Date().toISOString()));
 }
 
 export function registerDistributionChannels(db: Sql, site: Site, input: ChannelRegistryWrite, actor: string) {
   const { canonicalUrl, draftId, draftVersion, entries } = registerMultiChannelDistribution({ ...input, site });
+  if (productionSite(canonicalUrl)?.geoKey !== site) throw new GeoProblem(422, '仅可登记本站正式网页');
   const asOf = new Date().toISOString();
   if (entries.some(e => e.publishedAt > asOf.slice(0, 10))) throw new GeoProblem(422, '发布日期不能在未来');
   return withSiteTx(db, site, async tx => {
@@ -101,75 +105,82 @@ export function withdrawDistributionChannel(db: Sql, site: Site, entryId: string
   });
 }
 
+export function projectCitationRadar(site: Site, run: Run, channels: Channels = []): CitationRadarResponse {
+  if (run.site !== site) throw new GeoProblem(409, '监测记录与当前站点不符');
+  const seeded = new Set(channels.filter(r => r.channel !== 'official_site' && r.publishedAt <= run.input.windowEnd.slice(0, 10) &&
+    (!r.withdrawnAt || Date.parse(r.withdrawnAt) > Date.parse(run.input.windowEnd))).map(r => geoPageKey(r.url)));
+  const concepts = new Map(run.plan.concepts.map(c => [c.conceptId, c]));
+  const observations = run.input.answers.map(a => {
+    const { prompt, track } = concepts.get(a.conceptId)!;
+    return { ...a, prompt, track };
+  });
+  const radar = buildCitationRadar({ site, observations, aliases: run.aliases, competitors: run.competitors ?? [] }, seeded);
+  const { ncAnswers, totalCitations, references, gapPrompts, brandCoverage, unverifiedSiteLinks } = radar;
+  const share = (n: number) => totalCitations ? n / totalCitations : null;
+  const firstPartyBySite = { global: 0, us: 0, eu: 0 };
+  const competitors = new Map<string, string[]>();
+  for (const ref of references) {
+    if (ref.owner) firstPartyBySite[ref.owner]++;
+    if (ref.rival) {
+      const urls = competitors.get(ref.rival) ?? [];
+      urls.push(ref.url);
+      competitors.set(ref.rival, urls);
+    }
+  }
+  const competitorCitations = Array.from(competitors, ([name, urls]) => ({ name, count: urls.length, urls: [...new Set(urls)] }));
+  const domains: CitationRadarResponse['domains'] = [];
+  let brand = 0;
+  for (const domain of radar.domains) {
+    const groups = Map.groupBy(domain.citations, c => seeded.has(geoPageKey(c.url)));
+    for (const [owned, citations] of groups) {
+      const engines = [...new Set(citations.map(c => c.engineId))];
+      if (owned) brand += citations.length;
+      domains.push({ ...domain, citations, engines, engineCount: engines.length, citationCount: citations.length,
+        promptCount: new Set(citations.map(c => c.conceptId)).size, share: share(citations.length),
+        sourceClass: owned ? 'brand_seeded_offsite' : 'unverified_offsite' });
+    }
+  }
+  const first = references.filter(r => r.owner).length;
+  const rivals = references.filter(r => r.rival).length;
+  const sourceBreakdown = { firstPartyChipshow: share(first), competitor: share(rivals),
+    brandSeededOffsite: share(brand), unverifiedOffsite: share(totalCitations - first - rivals - brand) };
+  const seedingTargets = run.competitors ? radar.seedingTargets : [];
+  const ncPlanned = run.plan.concepts.filter(c => c.track === 'NC').length;
+  const engineBreakdown = run.plan.engines.map(engineId => {
+    const answers = observations.filter(a => a.engineId === engineId);
+    const refs = references.filter(r => r.engineId === engineId);
+    const domains = Array.from(Map.groupBy(refs, r => r.domain), ([domain, rows]) => ({
+      domain, count: rows.length, share: rows.length / refs.length,
+      evidence: rows.map(({ owner, rival, domain: _, ...edge }) => ({
+        ...edge, attribution: owner ? 'owned' as const : rival ? 'competitor' as const :
+          seeded.has(geoPageKey(edge.url)) ? 'seeded' as const : 'unverified' as const,
+      })),
+    })).sort((a,b) => b.count - a.count || a.domain.localeCompare(b.domain, 'en'));
+    return { engineId, plannedSlots: concepts.size, observedSlots: answers.length, missingSlots: concepts.size - answers.length,
+      ncPlanned, ncObserved: answers.filter(a => a.track === 'NC').length, totalCitations: refs.length, domains };
+  });
+  const topics = new Set([...gapPrompts.map(g => g.prompt), ...brandCoverage.linkOnly.map(g => g.prompt), ...references
+    .filter(ref => seedingTargets.some(t => t.domain === ref.domain && t.engines.includes(ref.engineId)) &&
+      !seeded.has(geoPageKey(ref.url))).map(ref => ref.prompt)]);
+  const brief = [ACTIVE_PACK.slot4Editorial.offsiteTopicBriefHeader,
+    ...(packBacklink ? ['Backlink: ' + packBacklink] : []), '## Buyer questions',
+    ...Array.from(topics, prompt => '- ' + prompt), '## Seven-day outreach',
+    ...seedingTargets.map(t => '- Day ' + t.day + ' · ' + t.engines.join(', ') + ' · ' + t.domain + ' — ' + t.action),
+    '## Evidence and disclosure', ACTIVE_PACK.slot4Editorial.offsiteDisclosureBullet,
+    '## Re-check', ...[24, 48, 72].map(h => '- [ ] +' + h + 'h · Re-check the answer, citation and backlink.')];
+  const markdownBrief = brief.filter(line => !publicCopyIssue(line, 'en') && !/aihot/i.test(line)).join('\n');
+  return { site, runId: run.id, asOf: run.input.windowEnd, awaitingAnswers: ncAnswers === 0, ncAnswers, totalCitations,
+    brandCoverage, unverifiedSiteLinks, historicalClassification: !!run.competitors, sourceBreakdown, firstPartyBySite,
+    competitorCitations, engineBreakdown, domains, gapPrompts, seedingTargets, markdownBrief };
+}
+
 export function readCitationRadar(db: Sql, site: Site, runId: string): Promise<CitationRadarResponse> {
   return db.begin(readOnly, async tx => {
     const { runs } = await readSiteState(tx, site);
     const run = runs.find(r => r.id === runId);
     if (!run) throw new GeoProblem(404, '本站没有这期监测');
     const channels = await readSetting(tx, channelKey(site), storedChannels, []);
-    const seeded = new Set(channels.filter(r => r.channel !== 'official_site' && r.publishedAt <= run.input.windowEnd.slice(0,10) &&
-      (!r.withdrawnAt || Date.parse(r.withdrawnAt) > Date.parse(run.input.windowEnd))).map(r => geoPageKey(r.url)));
-    const concepts = new Map(run.plan.concepts.map(c => [c.conceptId, c]));
-    const observations = run.input.answers.map(a => {
-      const { prompt, track } = concepts.get(a.conceptId)!;
-      return { ...a, prompt, track };
-    });
-    const radar = buildCitationRadar({ site, observations, aliases: run.aliases, competitors: run.competitors ?? [] }, seeded);
-    const { ncAnswers, totalCitations, references, gapPrompts } = radar;
-    const share = (n: number) => totalCitations ? n / totalCitations : null;
-    const firstPartyBySite = { global: 0, us: 0, eu: 0 };
-    const competitors = new Map<string, string[]>();
-    for (const ref of references) {
-      if (ref.owner) firstPartyBySite[ref.owner]++;
-      if (ref.rival) {
-        const urls = competitors.get(ref.rival) ?? [];
-        urls.push(ref.url);
-        competitors.set(ref.rival, urls);
-      }
-    }
-    const competitorCitations = Array.from(competitors, ([name, urls]) => ({ name, count: urls.length, urls: [...new Set(urls)] }));
-    const domains: CitationRadarResponse['domains'] = [];
-    let brand = 0;
-    for (const domain of radar.domains) {
-      const groups = Map.groupBy(domain.citations, c => seeded.has(geoPageKey(c.url)));
-      for (const [owned, citations] of groups) {
-        const engines = [...new Set(citations.map(c => c.engineId))];
-        if (owned) brand += citations.length;
-        domains.push({ ...domain, citations, engines, engineCount: engines.length, citationCount: citations.length,
-          promptCount: new Set(citations.map(c => c.conceptId)).size, share: share(citations.length),
-          sourceClass: owned ? 'brand_seeded_offsite' : 'unverified_offsite' });
-      }
-    }
-    const first = references.filter(r => r.owner).length;
-    const rivals = references.filter(r => r.rival).length;
-    const sourceBreakdown = { firstPartyChipshow: share(first), competitor: share(rivals),
-      brandSeededOffsite: share(brand), unverifiedOffsite: share(totalCitations - first - rivals - brand) };
-    const seedingTargets = run.competitors ? radar.seedingTargets : [];
-    const ncPlanned = run.plan.concepts.filter(c => c.track === 'NC').length;
-    const engineBreakdown = run.plan.engines.map(engineId => {
-      const answers = observations.filter(a => a.engineId === engineId);
-      const refs = references.filter(r => r.engineId === engineId);
-      const domains = Array.from(Map.groupBy(refs, r => r.domain), ([domain, rows]) => ({
-        domain, count: rows.length, share: rows.length / refs.length,
-        evidence: rows.map(({ owner, rival, domain: _, ...edge }) => ({
-          ...edge, attribution: owner ? 'owned' as const : rival ? 'competitor' as const :
-            seeded.has(geoPageKey(edge.url)) ? 'seeded' as const : 'unverified' as const,
-        })),
-      })).sort((a,b) => b.count - a.count || a.domain.localeCompare(b.domain, 'en'));
-      return { engineId, plannedSlots: concepts.size, observedSlots: answers.length, missingSlots: concepts.size - answers.length,
-        ncPlanned, ncObserved: answers.filter(a => a.track === 'NC').length, totalCitations: refs.length, domains };
-    });
-    const topics = new Set([...gapPrompts.map(g => g.prompt), ...references
-      .filter(ref => seedingTargets.some(t => t.domain === ref.domain && t.engines.includes(ref.engineId)) &&
-        !seeded.has(geoPageKey(ref.url))).map(ref => ref.prompt)]);
-    const brief = ['# Chipshow · Off-site topic brief', 'Backlink: https://www.chipshow.com/', '## Buyer questions',
-      ...Array.from(topics, prompt => '- ' + prompt), '## Seven-day outreach',
-      ...seedingTargets.map(t => '- Day ' + t.day + ' · ' + t.engines.join(', ') + ' · ' + t.domain + ' — ' + t.action),
-      '## Evidence and disclosure', '- Link the source, model, test conditions and limitations. Disclose the Chipshow affiliation.',
-      '## Re-check', ...[24, 48, 72].map(h => '- [ ] +' + h + 'h · Re-check the answer, citation and backlink.')];
-    const markdownBrief = brief.filter(line => !publicCopyIssue(line, 'en') && !/aihot/i.test(line)).join('\n');
-    return { site, runId, asOf: run.input.windowEnd, awaitingAnswers: ncAnswers === 0, ncAnswers, totalCitations,
-      historicalClassification: !!run.competitors, sourceBreakdown, firstPartyBySite, competitorCitations, engineBreakdown, domains, gapPrompts, seedingTargets, markdownBrief };
+    return projectCitationRadar(site, run, channels);
   });
 }
 
@@ -213,6 +224,8 @@ export function saveRemediationDecision(db: Sql, site: Site, auditId: string, in
 
 export function runGscPreflightCheck(site: Site, input: GscPreflightWrite) {
   requireSiteUrl(input.targetUrl, site);
+  if (input.isVmsTopic && ACTIVE_PACK.slot5Delivery.deliveryMode !== 'wordpress_matrix')
+    throw new GeoProblem(422, '当前行业未配置此道路专题');
   return evaluateGscRichResultPreflight({ ...input, site });
 }
 
@@ -221,6 +234,7 @@ function paragraphLines(text: string) {
 }
 
 export function previewGeoRewrite(db: Sql, site: Site, input: RewritePreviewWrite): Promise<RewritePreviewResponse> {
+  geoSite.parse(site);
   const { mode, title, hero, candidate, source, locale, sourceLocale, canonicalUrl, hreflang, query, impressions, clicks } = input;
   const markdown = title ? '# ' + title + '\n\n' + candidate : candidate;
   const rendered = renderReviewedBody(markdown);
@@ -267,7 +281,8 @@ export function previewGeoRewrite(db: Sql, site: Site, input: RewritePreviewWrit
     const verified = evaluated.filter(b => b.state === 'PASS');
     const eeat = runEeatSelfCheck({ site, locale, title, hero, body: candidate, factIds: [...selected],
       approvedFactIds: [...new Set(verified.map(b => b.factId))] });
-    if (/reviewed by chipshow engineering team/i.test(candidate) && !/reviewed by chipshow engineering team/i.test(source))
+    const signOffRe = new RegExp(ACTIVE_PACK.slot4Editorial.engineeringSignOffPhrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+    if (signOffRe.test(candidate) && !signOffRe.test(source))
       throw new GeoProblem(422, '不得新增未经确认的工程团队署名');
     if (eeat.issues.some(i => i.code === 'CJK')) throw new GeoProblem(422, 'CJK');
     const paragraphs: RewritePreviewResponse['paragraphs'] = [];

@@ -1,5 +1,6 @@
+import { ACTIVE_PACK } from '@aihot/site/pack';
 import { publicationAttribution } from './studio-receipts.ts';
-import {readFileSync} from 'node:fs';
+import { promptText as prompt } from '../editorial/prompts.ts';
 import {randomUUID} from 'node:crypto';
 import {z} from 'zod';
 import {sql} from '../db.ts';
@@ -10,16 +11,17 @@ import {normalizeUrl} from '../lib/url.ts';
 import {chatJson,type ChatJsonOptions} from '../providers/llm.ts';
 import {failureKind,failedReceiptId,ReceiptUnknownError} from '../providers/receipts.ts';
 import {searchPitchMaterials} from './studio-pitch-evidence.ts';
-import {studioMaterial,studioGenerationStatus,studioTask,receiveStudioTask} from './studio.ts';
+import { config } from '../config.ts';
+import { assertCollectEnabled } from '../sources/valve.ts';
+import {studioMaterial,requireStudioGeneration,studioTask,receiveStudioTask} from './studio.ts';
 import {companyFactRules} from './studio-company-facts.ts';
 import { discoverPitchEvidence, importLink, type Prep } from './studio-pitch-research.ts';
-import {buyerQuestionsSchema,editPlanSchema,pageUpdatePlanSchema,fragmentPlanSchema,fragmentSchema,operatorFactInputSchema,type OperatorFact,type Pitch} from '@aihot/contracts/studio-pitch';
+import {publicPitchUrl,buyerQuestionsSchema,editPlanSchema,pageUpdatePlanSchema,fragmentPlanSchema,fragmentSchema,operatorFactInputSchema,type OperatorFact,type Pitch} from '@aihot/contracts/studio-pitch';
 import {packetSchema} from './studio-handoff.ts';
 import {writingPolicyBundle} from './writing-policy-bundle.ts';
 import {splitPage,answerEvidence,evidenceFactQuote,pixelInputEvidence,calculateFact,validateEditPlan,validateFragment,assembleFragments,revisionCharacterLimit,editorialAdditions,type Fact,type Paragraph,type EditOperation} from './studio-pitch-fragments.ts';
 
 function invalid(s:string):never{throw Object.assign(new Error(s),{statusCode:400});}
-const prompt=(name:string)=>readFileSync(new URL(`../../../../industry/prompts/${name}.md`,import.meta.url),'utf8');
 type Question=z.infer<typeof buyerQuestionsSchema>['subquestions'][number];
 type Coverage={status:'page_good'|'page_weak'|'direct'|'calc'|'engineer'|'missing';page_paragraphs:string[];evidence:string[];reason?:string;action?:string};
 type Fragment={op_index:number;status:'pending'|'running'|'done'|'unknown'|'failed';html_en?:string;zh_review?:string;used_facts?:string[];figure?:z.infer<typeof fragmentSchema>['figure'];receipt_id?:number|null;error?:string;elapsed_ms?:number};
@@ -35,7 +37,7 @@ export function checkedOperatorFacts(prep:Prep,input:unknown):OperatorFact[]{
     const id=row.id??`operator-${randomUUID()}`;
     if(ids.has(id))invalid('事实编号重复，请刷新后保存。');ids.add(id);
     if(row.id&&!prep.operator_facts?.some(f=>f.id===row.id))invalid('事实编号不在当前输入中，请刷新后保存。');
-    if(row.url){if(!normalizeUrl(row.url))invalid('事实出处链接必须是公开网页地址。');const u=new URL(row.url);if(u.username||u.password)invalid('事实出处链接必须是公开网页地址。');}
+    if(row.url&&!publicPitchUrl(row.url))invalid('事实出处链接必须是公开网页地址。');
     const material=(prep.materials??[]).find(m=>row.article_id?m.id===row.article_id:row.url&&canonical(m.url)===canonical(row.url));
     if(row.article_id&&!material)invalid('事实所选资料不在本次备料中。');
     const verified=!!material&&material.body_status==='ok'&&!!row.quote&&!!material.body_text?.includes(row.quote)&&row.quote.includes(row.statement);
@@ -72,7 +74,7 @@ async function call<S extends z.ZodType>(options:ChatJsonOptions<S>,replay=false
     return {data:options.schema.parse(JSON.parse(content.replace(/^```(?:json)?\s*|\s*```$/g,''))),receiptId:Number(old.id),usage:old.usage,model:old.model,reused:true};
   }
   if(replay)invalid('没有已保存的回答，免调用重放已停止。');
-  const enabled=await studioGenerationStatus();if(!enabled.ready)invalid(enabled.reason);
+  await requireStudioGeneration();
   return chatJson(options);
 }
 const quoted=(text:string,body:string)=>body.includes(text);
@@ -98,7 +100,7 @@ async function demandFor(questions:Question[],url:string){
 export async function preparePitchV2(id:string,version:number,actor:string,mode:boolean|{retryEditPlanReceiptId:number}=false,research:typeof discoverPitchEvidence=discoverPitchEvidence){
   const replay=mode===true,retry=typeof mode==='object'?mode:null,reuseInputs=replay||!!retry;
   const card=await cardFor(id);let prep=card?.document.prep as V2;
-  if(!prep||prep.version!==version||prep.status!=='preparing'&&!reuseInputs||retry&&prep.status==='ready')return {reused:true};
+  if(!prep||prep.version!==version||prep.status==='unprepared'||prep.status!=='preparing'&&!reuseInputs||retry&&prep.status==='ready')return {reused:true};
   if(retry){
     const [previous]=await sql`SELECT id,status FROM receipts WHERE id=${retry.retryEditPlanReceiptId}
       AND subject=${`studio-pitch:${id}:${version}`} AND purpose='studio_prep_edit_plan'`;
@@ -122,7 +124,9 @@ export async function preparePitchV2(id:string,version:number,actor:string,mode:
     const page=linked.find(m=>m.existing_page);
     const [htmlRow]=page?await sql`SELECT body_html FROM articles WHERE id=${page.id}`:[];
     const sourceHtml=reuseInputs?(prep.source_html??''):htmlRow?.body_html??'';
-    if(prep.existing_url&&!sourceHtml)invalid('旧页正文 HTML 未取得，无法逐段保留；请补正文。');
+    if(prep.existing_url&&!sourceHtml)invalid(!reuseInputs&&!config.collectEnabled
+      ? '采集已暂停，现有材料没有旧页正文。请先补充正文或开启采集后再备料。'
+      : '旧页正文 HTML 未取得，无法逐段保留；请补正文。');
     const paragraphs=splitPage(sourceHtml);
     prep={...prep,paragraphs,source_html:sourceHtml,original_title:page?.title??'',link_errors};
     const system=prompt('studio-pitch-subquestions');
@@ -166,7 +170,7 @@ export async function preparePitchV2(id:string,version:number,actor:string,mode:
       const matched=evidence.by_question[q.id]??[];
       const ids=matched.flatMap(e=>{
         const m=materials.find(m=>m.id===e.article_id)!;const quote=answerQuote(e,m?.body_text??'');if(!quote)return [];
-        return [addFact({kind:m.existing_page?'page':'source',statement:quote,quote,article_id:m.id,revision:m.revision,date:m.publication_time??null,attribution:m.existing_page?'Chipshow page':m.source_name,url:m.url}).id];
+        return [addFact({kind:m.existing_page?'page':'source',statement:quote,quote,article_id:m.id,revision:m.revision,date:m.publication_time??null,attribution:m.existing_page?ACTIVE_PACK.slot4Editorial.pitchPageLabel:m.source_name,url:m.url}).id];
       });
       ids.push(...operatorFacts.filter(f=>f.verification==='source_verified'&&f.subquestion_id===q.id).map(f=>f.id));
       let status:Coverage['status']=ids.length?'direct':q.need==='company'?'engineer':'missing';
@@ -176,7 +180,7 @@ export async function preparePitchV2(id:string,version:number,actor:string,mode:
           ?pixelInputEvidence(q.calculation.inputs,{id:page.id,body_text:page.body_text,body_html:sourceHtml}):[];
         if(inputQuotes.length||quoted(basis,`${prep.question}\n${page?.body_text??''}`)){
           for(const quote of inputQuotes)ids.push(addFact({kind:'page',statement:quote,quote,article_id:page!.id,
-            revision:page!.revision,date:page!.publication_time??null,attribution:'Chipshow page',url:page!.url}).id);
+            revision:page!.revision,date:page!.publication_time??null,attribution:ACTIVE_PACK.slot4Editorial.pitchPageLabel,url:page!.url}).id);
           const computed=calculateFact(q.calculation.fn,q.calculation.inputs);
           const f=addFact({...computed.fact,kind:'calc',quote:''});ids.push(f.id);status='calc';
         }
@@ -186,7 +190,7 @@ export async function preparePitchV2(id:string,version:number,actor:string,mode:
         :`需要${q.need==='company'?'工程确认':q.need==='calc'?'可核对的计算输入':'参考资料'}：${q.zh}`},demand:demand[q.id]};
     });
     // A short exact quote from the existing page anchors titles without sending the whole page.
-    if(page&&!facts.some(f=>f.article_id===page.id)){const quote=shortQuote(paragraphs[0]?.text??'',page.body_text??'');if(quote)addFact({kind:'page',statement:quote,quote,article_id:page.id,revision:page.revision,date:page.publication_time??null,attribution:'Chipshow page',url:page.url});}
+    if(page&&!facts.some(f=>f.article_id===page.id)){const quote=shortQuote(paragraphs[0]?.text??'',page.body_text??'');if(quote)addFact({kind:'page',statement:quote,quote,article_id:page.id,revision:page.revision,date:page.publication_time??null,attribution:ACTIVE_PACK.slot4Editorial.pitchPageLabel,url:page.url});}
     const rules=companyFactRules();
     const unresolved=subquestions.filter(q=>q.coverage.status==='missing');
     const supported=subquestions.filter(q=>['direct','calc'].includes(q.coverage.status)&&q.coverage.evidence.some(fid=>facts.find(f=>f.id===fid)?.article_id));
@@ -194,7 +198,7 @@ export async function preparePitchV2(id:string,version:number,actor:string,mode:
     prep={...prep,question_en:decomposition.question_en,keywords:[...new Set(questions.flatMap(q=>q.terms))],entities:[],materials,related_pages:[],subquestions,facts,scope_options,weak_material_ids:evidence.weak_material_ids,blacklist:{configured:rules.configured,blocked:0,pending:0}};
     await savePrep(id,prep);
     if(!page&&(!facts.some(f=>f.kind!=='calc')||unresolved.length)){
-      await complete('insufficient',scope_options.length?'已找到可回答的买家问题，请选择保留的范围；未核实的部分不会写入正文。':'自动检索暂未取得足够原文。可以继续自动查找，或保存这个命题稍后处理。');
+      await complete('insufficient',scope_options.length?'已找到可回答的买家问题，请选择保留的范围；未核实的部分不会写入正文。' : prep.research?.state==='disabled'?'采集已暂停，现有资料不足。可保留问题，稍后补充资料。':'自动检索暂未取得足够原文。可以继续自动查找，或保存这个命题稍后处理。');
       return {status:'insufficient'};
     }
     const oldPage=(prep.output_type==='auto'||prep.output_type==='update')?page:undefined;
@@ -261,6 +265,7 @@ export function confirmedFragmentPlan(raw:Prep,input:{article_ids:string[];outli
 /** Upgrade a saved v1 attempt explicitly; retain its task and unknown receipt intact. */
 export async function upgradePitch(id:string,input:unknown,actor:string){
   const b=z.object({version:z.number().int()}).strict().parse(input);
+  await requireStudioGeneration();
   return sql.begin(async tx=>{
     const [card]=await tx`SELECT * FROM studio_recommendations WHERE id=${id} FOR UPDATE`;
     if(!card)return null;const old=card.document.prep as V2;
@@ -276,9 +281,10 @@ export async function upgradePitch(id:string,input:unknown,actor:string){
 
 export async function supplementPitchEvidence(id:string,input:unknown,actor:string){
   const b=z.object({version:z.number().int(),subquestion_id:z.string().optional(),url:z.union([z.url(),z.literal('')]).optional()}).strict().parse(input);
+  assertCollectEnabled();
+  if(b.url&&!publicPitchUrl(b.url))invalid('补充链接必须是公开网页地址。');
   return continuePreparation(id,b.version,actor,old=>{
     if(b.subquestion_id&&!old.subquestions?.some(q=>q.id===b.subquestion_id))invalid('子问题不存在。');
-    if(b.url){const u=new URL(b.url);if(!normalizeUrl(b.url)||u.username||u.password)invalid('补充链接必须是公开网页地址。');}
     return {...old,links:b.url?[...new Set([...old.links,b.url])].slice(-3):old.links,research_question_id:b.subquestion_id};
   },'studio.pitch.research');
 }
@@ -295,6 +301,7 @@ export async function choosePitchScope(id:string,input:unknown,actor:string){
 }
 
 async function continuePreparation(id:string,version:number,actor:string,change:(old:V2)=>V2,action:string){
+  await requireStudioGeneration();
   await ensureQueue(QUEUES.studioPrep);
   return sql.begin(async tx=>{
     const [card]=await tx`SELECT * FROM studio_recommendations WHERE id=${id} FOR UPDATE`;
@@ -313,6 +320,7 @@ async function continuePreparation(id:string,version:number,actor:string,change:
 
 export async function queueFragmentRetry(id:string,index:number,input:unknown,actor:string){
   const b=z.object({version:z.number().int(),confirm_unknown:z.literal(true)}).strict().parse(input);
+  await requireStudioGeneration();
   const card=await cardFor(id);if(!card)return null;const prep=card.document.prep as V2;
   if(prep.version!==b.version)throw new Conflict('版本已变化。');
   const f=prep.fragments?.find(f=>f.op_index===index);if(!f||!['unknown','failed'].includes(f.status))invalid('仅失败或结果未知片段可人工重试。');
@@ -332,7 +340,7 @@ export async function generatePitchFragments(id:string,actor:string,options:{fra
   const fragments:Fragment[]=prep.fragments??items.map(op_index=>({op_index,status:'pending'}));prep.fragments=fragments;
   const persist=()=>savePrep(id,prep);
   const system=prompt('studio-pitch-fragment')+'\n\n'+writingPolicyBundle(packet,'fragment').text;
-  const methodId=packet.methods?.ruleIds.find(id=>id==='chipshow-three-site-writing')??packet.methods?.ruleIds[0];
+  const methodId=packet.methods?.ruleIds.find(id=>id===ACTIVE_PACK.slot1Identity.writingProfileIds.owned)??packet.methods?.ruleIds[0];
   const methodSection=methodId?packet.methods!.text.split(/\n(?=## CAMOS )/).find(s=>s.split('\n')[0].includes(methodId)):undefined;
   const methodExcerpt=methodSection?.slice(0,700)??'';
   if(packet.methods?.status==='connected'&&!methodExcerpt)invalid('CAMOS采用条目没有可读取的方法片段。');
@@ -378,7 +386,7 @@ export async function generatePitchFragments(id:string,actor:string,options:{fra
   await sql`UPDATE studio_tasks SET request=${sql.json(packet as never)} WHERE id=${task!.id} AND state='waiting'`;
   const primary=packet.articles.find(a=>a.binding.article_id===packet.pitch!.primary_article_id)!;
   const cited=plan.facts.filter(f=>done.some(d=>d.used_facts.includes(f.id))&&f.article_id&&f.quote);
-  if(!cited.length){const quote=shortQuote(primary.body_text??'',primary.body_text??'');if(quote)cited.push({id:'page-context',kind:'page',statement:'Existing page retained.',quote,attribution:'Chipshow page',article_id:primary.binding.article_id});}
+  if(!cited.length){const quote=shortQuote(primary.body_text??'',primary.body_text??'');if(quote)cited.push({id:'page-context',kind:'page',statement:'Existing page retained.',quote,attribution:ACTIVE_PACK.slot4Editorial.pitchPageLabel,article_id:primary.binding.article_id});}
   const body=assembled.html_en;
   const composed = {news_status:'reported',source:primary.binding,title_zh:`[UPDATE] ${packet.pitch!.question}`,title_en:`[UPDATE] ${packet.pitch!.selected_title}`,body_en:body,review_zh:done.map(d=>d.zh_review).join('\n\n'),evidence:cited.map(f=>({claim:f.statement,quote:f.quote})),questions_zh:prep.engineer_questions?.map(q=>q.question)??[],keyword_hypothesis:prep.question_en??prep.question,meta_description_en:packet.pitch!.selected_title,camos_rule_ids:plan.method_rule_ids,figures:done.flatMap(f=>f.figure?[{...f.figure,fact_ids:f.figure.fact_ids??f.used_facts}]:[]).slice(0,3)};
   const { decisions } = publicationAttribution(packet, composed);

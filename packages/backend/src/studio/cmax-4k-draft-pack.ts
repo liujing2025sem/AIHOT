@@ -1,3 +1,4 @@
+import { ACTIVE_PACK } from '@aihot/site/pack';
 import { brandTheme as style, masthead } from './chipshow-brand-theme.ts';
 import { cmaxElevation } from './cmax-elevation.ts';
 import { visualPlate } from './studio-visual-plate.ts';
@@ -12,10 +13,22 @@ import { draftDocument, finalizeReceipt } from './draft-pack-assembler.ts';
 import { articleGraph, attachmentMetadata, type DraftDates } from './studio-interlock-document.ts';
 import { assertDraftTargets } from '../interlock/three-site-routing.ts';
 
+const campaign = (ACTIVE_PACK.slot5Delivery.campaigns as Record<string, Record<string, string>>).cmax4k ?? {};
 const model = cmaxCatalog.cabinets[0];
 const catalogVersion = cmaxCatalog.catalogVersion;
-const title = 'How many C-MAX-A cabinets cover a 4K UHD picture?';
-const previewUrl = 'https://www.chipshow.com/guides/c-max-a-4k-cabinet-layout/';
+const title = campaign.title ?? 'How many cabinets cover a 4K UHD picture?';
+const previewUrl = campaign.previewUrl ?? ACTIVE_PACK.slot1Identity.defaultPlaceholderGuideUrl;
+const modelShort = campaign.modelShortName ?? model.publicModelName;
+const defaultController = campaign.controller ?? model.controllers[0] ?? 'primary-controller';
+const campaignQuestionId = campaign.questionId ?? 'GEO-072';
+const topicMismatchCode = campaign.topicMismatchError ?? 'INDOOR_TOPIC_MISMATCH';
+const inquiryFilename = campaign.inquiryFilename ?? 'project-inquiry.json';
+const explodedCadSource = campaign.explodedCadSource ?? 'exploded-cad.jpg';
+const explodedCadAsset = campaign.explodedCadAsset ?? 'assets/exploded-cad.jpg';
+const cabinetRenderSource = campaign.cabinetRenderSource ?? 'cabinet-front.png';
+const cabinetRenderAsset = campaign.cabinetRenderAsset ?? 'assets/cabinet-front.png';
+const wallGlbAsset = campaign.wallGlbAsset ?? 'cabinet_wall.glb';
+const salesTitle = campaign.salesTitle ?? `${modelShort} · 4K wall specification`;
 export const cmaxCatalogClaim = `${model.publicModelName} uses a ${model.wMm}×${model.hMm} mm cabinet at ${model.pitchUm[0]} µm pitch.`;
 const json = (value:unknown) => JSON.stringify(value,null,2);
 const local = {externalWrites:0, releaseWritten:false} as const;
@@ -24,7 +37,7 @@ let browserAssets:Promise<Record<string,Buffer>> | undefined;
 async function buildBrowserAssets() {
   const bundle = await rolldown({input:fileURLToPath(import.meta.resolve('@aihot/contracts/studio-4k-configurator')),platform:'browser'});
   const engine = await bundle.generate({format:'es',minify:true}).finally(()=>bundle.close());
-  const names = ['stage-loader.js','stage-3d.js','cabinet_640x480_wall.glb'];
+  const names = ['stage-loader.js','stage-3d.js',wallGlbAsset];
   const assets:Record<string,Buffer> = Object.fromEntries(await Promise.all(names.map(async name =>
     ['assets/'+name, await readFile(new URL('./cmax-assets/'+name,import.meta.url))])));
   assets['assets/intent-engine.js'] = Buffer.from(engine.output[0].code);
@@ -40,24 +53,24 @@ export async function renderCmax4kPack(draftVersion:number, binding?:Binding, da
   const size = `${model.wMm}×${model.hMm} mm`, matrix = `${wall.cabinetWidthPx}×${wall.cabinetHeightPx} px`;
   const summary = `${model.publicModelName} · ${size} · ${matrix}/cabinet · ${grid} = ${wall.totalCabinets} cabinets · ${native} · ${physical}`;
   const intentBase = {v:1,catalogVersion,draftVersion,productId:model.productId,pitchUm:model.pitchUm[0],
-    wMm:wall.wallWMm,hMm:wall.wallHMm,controller:'novastar',fps:60,bitDepth:8} as const;
+    wMm:wall.wallWMm,hMm:wall.wallHMm,controller:defaultController,fps:60,bitDepth:8} as const;
   const facts = {product:model.publicModelName, catalogVersion, draftVersion, cabinetWMm:model.wMm,cabinetHMm:model.hMm,
-    wall,summary,intentBase};
+    wall,summary,intentBase,inquiryFilename};
   const example:StudioIntentV1 = {...intentBase,market:'US',siteV:120,phases:1,mappingMode:mappingModes[0]};
   const encoded = encodeStudioIntentV1(example), inquiry = replayCmaxInquiry(encoded);
   if (!inquiry.ok || inquiry.submittalAllowed) throw Error('Expected a replayable inquiry with an engineering hold');
-  const lead = `Each ${size} C-MAX-A P1.25 cabinet carries ${matrix} at a pitch of 1.25 mm. Covering a ${target} UHD picture takes ${wall.columns} columns and ${wall.rows} rows, or ${wall.totalCabinets} cabinets. The assembled wall has ${native}. Center the original picture at native resolution or scale it to fill the display.`;
+  const lead = `Each ${size} ${modelShort} cabinet carries ${matrix} at a pitch of 1.25 mm. Covering a ${target} UHD picture takes ${wall.columns} columns and ${wall.rows} rows, or ${wall.totalCabinets} cabinets. The assembled wall has ${native}. Center the original picture at native resolution or scale it to fill the display.`;
   const faqs = [{q:'Can I show every UHD source pixel?',a:`Yes. Center the ${target} picture at 1:1 and leave ${wall.cropLeftPx} pixels on each side and ${wall.cropTopPx} above and below it unused.`},
     {q:'What changes when the processor scales to fill?',a:`The processor resamples the entire UHD picture to ${native}, filling the wall while preserving the 16:9 aspect ratio.`},
     {q:'What should I include in a project inquiry?',a:'Choose the project market, supply and mapping mode. Add the available mounting space and playback requirements to your inquiry draft.'}];
   const canonical = binding?.canonicalUrl ?? previewUrl;
   assertDraftTargets('GLOBAL', canonical, []);
   const graph = articleGraph(title,lead,canonical,faqs,dates);
-  const assembly = await visualPlate('t03-cmax-4k-exploded-cad.jpg','assets/cmax-4k-exploded-cad.jpg','CAD',
+  const assembly = await visualPlate(explodedCadSource,explodedCadAsset,'CAD',
     'Modular wall elevation behind an exploded cabinet and its four front modules',
-    'Exploded CAD schematic · 8×6 modular array proportion grid and 640×480 mm three-stage COB cabinet assembly');
-  const cabinet = await visualPlate('t03_r4_cmax_640x480_blender_front_exploded.png','assets/cmax-640x480-cabinet.png','R4',
-    'Front module lifted away from the cabinet','Blender rendering · 640×480 mm die-cast cabinet with front-removable module.');
+    `Exploded CAD schematic · ${grid} modular array proportion grid and ${size} three-stage COB cabinet assembly`);
+  const cabinet = await visualPlate(cabinetRenderSource,cabinetRenderAsset,'R4',
+    'Front module lifted away from the cabinet',`Blender rendering · ${size} die-cast cabinet with front-removable module.`);
   const diagram = cmaxElevation(wall);
   const rows = [['Target UHD',target+' px'],['Cabinet',size+' · '+matrix],['Actual wall',grid+' = '+wall.totalCabinets+' cabinets'],
     ['Installed dimensions',physical],['Native wall raster',native],['Excess width / height',`+${wall.excessWidthPx} px / +${wall.excessHeightPx} px`],
@@ -100,14 +113,14 @@ export async function renderCmax4kPack(draftVersion:number, binding?:Binding, da
   const manifest = Object.fromEntries(Object.entries(channels).map(([channel,paths])=>[channel,{
     files:paths,facts,status:'LOCAL_DRAFT',evidence:{catalogVersion, cabinetId:model.id,kitId:model.kitId},
   }]));
-  const identity = {questionId:'CS-GEO-072',ownerSite:'GLOBAL',canonicalUrl:canonical,deliveryMode:'manual',draftVersion,catalogVersion,
+  const identity = {questionId:campaignQuestionId,ownerSite:'GLOBAL',canonicalUrl:canonical,deliveryMode:'manual',draftVersion,catalogVersion,
     ...binding, status:binding ? 'REVIEWED_LOCAL_DRAFT':'LOCAL_PREVIEW',
     sites:{GLOBAL:{canonicalUrl:canonical},US:{status:'HOLD',reason:'No US-owned page reviewed for this question.'},
       EU:{status:'HOLD',reason:'No EU-owned page reviewed for this question.'}}, ...local};
   const outputs = {'index.html':index,'project-rfq.html':rfq,'project-worksheet.txt':summary+'\nCatalog '+catalogVersion+' · draft '+draftVersion+'\nMarket:\nSite voltage and phases:\nMapping choice:\nAvailable space:\nPlayback requirements:\n',
     'intent-config.json':json({facts,link:'project-rfq.html?intent='+encoded,...inquiry}),
     'linkedin-engineering-post.md':`# Planning a 4K indoor wall\n\n${lead}\n\n${summary}.\n\n${faqs[0].a} ${faqs[1].a}\n\nCatalog ${catalogVersion} · draft ${draftVersion}. Bring the wall dimensions and mapping choice to your project review.\n`,
-    'sales-one-pager.html':html('C-MAX-A P1.25 · 4K wall specification',`<p>${summary}</p>${diagram}${table}`),
+    'sales-one-pager.html':html(salesTitle,`<p>${summary}</p>${diagram}${table}`),
     'video-storyboard-16x9-9x16.json':json({facts,formats:[{ratio:'16:9',composition:'Elevation on left, native and target dimensions on right.'},
       {ratio:'9:16',composition:'Keep the full elevation centered above stacked dimension labels.'}],
       shots:[{template:'T7',seconds:[0,8],visual:summary,narration:lead},{template:'T10',seconds:[8,16],visual:'Overlay the centered UHD window, then expand to fill.',narration:faqs[0].a+' '+faqs[1].a}]}),
@@ -121,8 +134,8 @@ export async function compileCmax4kPack(db:postgres.Sql, input:InterlockDraftReq
   const {page,verdict,topicBridge,downgradedClaims} = await dryRunInterlockPreflight(db,input);
   if (!page) return {ok:false,errorCode:verdict.failures[0],verdict,...local} as const;
   const review = page.studio.review;
-  if (review.site !== 'GLOBAL' || topicBridge?.questionId !== 'CS-GEO-072')
-    return {ok:false,errorCode:'CMAX_TOPIC_MISMATCH',...local} as const;
+  if (review.site !== 'GLOBAL' || topicBridge?.questionId !== campaignQuestionId)
+    return {ok:false,errorCode:topicMismatchCode,...local} as const;
   const verified = new Set(page.claims.map(claim => claim.text));
   if (downgradedClaims.length || !verified.has(cmaxCatalogClaim) || !review.proposedClaims.includes(cmaxCatalogClaim)
     || review.proposedClaims.some(claim => !verified.has(claim))

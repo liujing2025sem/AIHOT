@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { ACTIVE_PACK } from '@aihot/site/pack';
 import { useAdminAction, useAdminMe } from './action';
 import { geoApi, readGeo } from '../../lib/geo';
 import type { Site } from '@aihot/contracts/geo-v4';
@@ -22,6 +23,7 @@ export function EngineeringVision(props: Props) {
   const [index, setIndex] = useState(0);
   const [open, setOpen] = useState(false);
   const asset = context?.assets[index];
+  const canRender = visionTemplate.options.some(t => visualTemplates[t].site === site);
   useEffect(() => {
     if (!open) return;
     const controller = new AbortController();
@@ -35,7 +37,7 @@ export function EngineeringVision(props: Props) {
     return () => controller.abort();
   }, [site, draftId, draftVersion, reload, open]);
   return <details className="geo-surface geo-section geo-v5" onToggle={e => setOpen(e.currentTarget.open)}>
-    <summary>工程图与分镜 · 核对授权并下载</summary>
+    <summary>{canRender ? '工程图与分镜 · 核对授权并下载' : '素材使用授权'}</summary>
     {error && <p role="alert">{error}</p>}
     {open && !context && !error && <p role="status">正在读取稿件与批准资料…</p>}
     {context && (asset ? <>
@@ -43,7 +45,7 @@ export function EngineeringVision(props: Props) {
         {context.assets.map((a,i) => <option key={a.assetId} value={i}>{a.assetId}</option>)}
       </select></label>
       <RightsPanel key={asset.assetId} asset={asset} context={context} refresh={() => setReload(n => n + 1)}/>
-      {!asset.failures.length && <VisionBuilder context={context} asset={asset} key={asset.assetId}/>}
+      {!asset.failures.length && canRender && <VisionBuilder context={context} asset={asset} key={asset.assetId}/>}
     </> : <p>当前版本还没有绑定工程示意图。</p>)}
   </details>;
 }
@@ -123,7 +125,7 @@ function VisionBuilder({ context, asset }: { context: VisionContext; asset: Asse
         throw Error('授权或成品版本未通过复核，请重新打开工程图核对。');
       const link = document.createElement('a');
       link.href = URL.createObjectURL(await response.blob());
-      link.download = 'chipshow-engineering.zip';
+      link.download = `${ACTIVE_PACK.packId}-engineering.zip`;
       link.click();
       setTimeout(() => URL.revokeObjectURL(link.href), 1000);
     } catch (e) {

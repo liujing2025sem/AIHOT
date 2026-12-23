@@ -1,3 +1,5 @@
+import { sourceUtcOffset } from './studio-materials.ts';
+import { ACTIVE_PACK } from '@aihot/site/pack';
 import { independentWritingSite, writingBrand } from '@aihot/site/editorial-ownership';
 import type {ProjectCard} from '@aihot/contracts/studio-geo-revenue';
 import { randomUUID } from 'node:crypto';
@@ -17,10 +19,10 @@ import { config, credential } from '../config.ts';
 import { editorialGate, evaluateDraft } from './editorial-gate.ts';
 import { inferChipshowSiteFromUrl } from '@aihot/contracts/chipshow-sites';
 import { camosMethods } from './camos-methods.ts';
-import { documentIdentity } from './studio-review.ts';
+import { currentDraftGate, documentIdentity, priorConfirmations, syncDraftEvidence } from './studio-review.ts';
 import { aggregateWritingProfile } from './studio-demand.ts';
 import { pitchMaterialHits } from './studio-pitch-evidence.ts';
-import { editorialDirection, editorialTopic, publicEnglishFindings, publicCopyIssue } from '@aihot/site/editorial';
+import { editorialDirection, publicCopyIssue } from '@aihot/site/editorial';
 import { publicDraft } from './studio-publication.ts';
 import { applyReviewEdit, englishReviewHash, manuallyEditedFragmentPacket, reviewEditSuggestions } from './studio-review-edits.ts';
 import { applyDraftRevision, revisionGoalSchema, revisionGoalLabels, revisionResultSchema, type RevisionRequest } from './studio-revision-edits.ts';
@@ -28,18 +30,19 @@ import { enqueue, ensureQueue, QUEUES } from '../jobs/queue.ts';
 import { failedReceiptId, failureKind } from '../providers/receipts.ts';
 import { publicStudioTitle, studioUpgradeContext } from './studio-upgrade.ts';
 import { buildStudioDocx, studioDocxType } from './studio-docx.ts';
-import { renderReviewedBody, renderedCopyText } from './studio-reviewed-html.ts';
+import { renderReviewedBody } from './studio-reviewed-html.ts';
 import { previewStudioDraftMedia } from './studio-draft-media.ts';
 import { buildEditorialIssues, validateEditorialConfirmations } from './editorial-issues.ts';
-import { responseSchema, type Packet, type EditorialDraft, type GateReport, type EditorialIssues, type EditorialConfirmation } from '@aihot/contracts/studio-handoff';
+import { responseSchema, type Packet, type EditorialDraft, type GateReport, type SourceBinding, type EditorialConfirmation } from '@aihot/contracts/studio-handoff';
 import { sha256 } from '../lib/ids.ts';
-import { packetSchema, storedDraft, validateResponse, writingHandoffFiles, responseFormat } from './studio-handoff.ts';
+import { deliveryMaterials, sourceDigest, verifiedMaterialTime, requireVerifiedMaterials, draftEvidenceSummary } from '../editorial/verified-material.ts';
+import { draftContext, packetSchema, storedDraft, validateResponse, writingHandoffFiles, responseFormat } from './studio-handoff.ts';
 import { writingPolicyBundle } from './writing-policy-bundle.ts';
-import { studioDeliveryCapabilities } from './studio-delivery.ts';
+import { requireStudioSourceSites, studioDeliveryCapabilities, studioDeliverySite } from './studio-delivery.ts';
 
 const invalid = (message: string): never => { throw Object.assign(new Error(message), { statusCode: 400 }); };
 const draftSchema = responseSchema.shape.drafts.element;
-interface DraftRow { id: string; task_id: string; article_id: string; document: z.infer<typeof draftSchema> & { editorial_gate?: GateReport; camos?: unknown; review_sync?: { status: 'stale'; english_hash: string }; revision_request?: RevisionRequest }; status: string; version: number; updated_by: string; updated_at: Date; reviewed_by: string | null; reviewed_at: Date | null }
+interface DraftRow { id: string; task_id: string; article_id: string; document: z.infer<typeof draftSchema> & { editorial_gate?: GateReport; evidence_sync?: SourceBinding[]; camos?: unknown; review_sync?: { status: 'stale'; english_hash: string }; revision_request?: RevisionRequest }; status: string; version: number; updated_by: string; updated_at: Date; reviewed_by: string | null; reviewed_at: Date | null }
 
 export async function studioOverview(f: { q?: string; source?: string; quality?: string; page?: string } = {}) {
   f = { ...f, quality: f.quality ?? 'ready' };
@@ -54,7 +57,7 @@ export async function studioOverview(f: { q?: string; source?: string; quality?:
   const [rows, count, stats, sources, tasks, drafts] = await Promise.all([
     sql`WITH page AS (
       SELECT a.id,a.title,a.url,a.source_id,s.name AS source_name,a.published_at,a.publication_time,a.discovered_at,a.body_status,
-        length(a.body_text) AS body_length,a.revision
+        length(a.body_text) AS body_length,a.revision,${verifiedMaterialTime} AS editorial_verified_at
       FROM articles a JOIN sources s ON s.id=a.source_id
       WHERE ${where} ORDER BY ${newestFirst} LIMIT 30 OFFSET ${(page - 1) * 30}
     ), decisions AS (
@@ -109,8 +112,13 @@ export async function studioGenerationStatus() {
   }
 }
 
+export async function requireStudioGeneration() {
+  const generation = await studioGenerationStatus();
+  if (!generation.ready) invalid(generation.reason);
+}
+
 export async function studioMaterial(id: string, db: Db = sql, lock = false) {
-  const [a] = await db`SELECT a.id,a.title,a.url,a.source_id,s.name AS source_name,coalesce(s.config->'detail'->>'publishedAtUtcOffset',s.config->>'publishedAtUtcOffset','+08:00') AS source_utc_offset,a.revision,a.published_at,a.publication_time,a.body_status,a.body_text,a.discovered_at,
+  const [a] = await db`SELECT a.id,a.title,a.url,a.source_id,s.name AS source_name,${sourceUtcOffset} AS source_utc_offset,a.revision,a.published_at,a.publication_time,a.body_status,a.body_text,a.discovered_at,${verifiedMaterialTime} AS editorial_verified_at,a.editorial_source->>'anchor_quote' AS verified_quote,
     (SELECT jsonb_build_object('state',l.after->>'state','notice',l.after->>'notice','at',l.created_at)
       FROM audit_log l WHERE l.subject='content:' || a.id AND l.action='studio.material.extract'
       ORDER BY l.created_at DESC,l.id DESC LIMIT 1) AS last_extraction
@@ -118,7 +126,8 @@ export async function studioMaterial(id: string, db: Db = sql, lock = false) {
   return a ?? null;
 }
 function snapshot(a: Record<string, any>) {
-  return { binding: { article_id: a.id, revision: a.revision, content_sha256: sha256(JSON.stringify([a.title,a.body_status,a.body_text])), url: a.url, published_at: a.published_at ? new Date(a.published_at).toISOString() : null },
+  return { binding: { article_id: a.id, revision: a.revision, content_sha256: sourceDigest({title:a.title,body_status:a.body_status,body_text:a.body_text}), url: a.url,
+      ...(a.editorial_verified_at ? {editorial_verified_at: a.editorial_verified_at} : {}), published_at: a.published_at ? new Date(a.published_at).toISOString() : null },
     source_id: a.source_id, source_name: a.source_name, title: a.title, body_status: a.body_status, body_text: a.body_text };
 }
 async function checkSources(packet: Packet, db: Db) {
@@ -136,26 +145,6 @@ async function checkPlannedEvidence(packet:Packet,db:Db=sql){
   const engineering=ids.length?await db`SELECT a.id FROM articles a JOIN sources s ON s.id=a.source_id WHERE a.id IN ${db(ids)} AND s.kind='external' AND s.first_party=true`:[];
   if(!engineering.length)invalid('教程缺少工程实机来源，保持HOLD；请先绑定人工上传的实机版本、截图、步骤和报错资料，模型不得补写。');
 }
-async function currentDraftGate(packet: Packet, draft: z.infer<typeof draftSchema>, id: string, db: Db = sql, chineseStale = false) {
-  const history=await db`SELECT document->>'body_en' AS en,document->>'review_zh' AS zh FROM studio_drafts WHERE status='approved' AND id<>${id}`;
-  const article=packet.articles.find(a=>a.binding.article_id===draft.source.article_id);
-  const topic=editorialTopic(`${article?.title ?? ''}\n${article?.body_text ?? ''}`);
-  const gate=evaluateDraft(packet,draft,{reviewLanguage:chineseStale?'en':undefined,publishedTexts:history.flatMap(r=>[r.en,r.zh]).filter(Boolean),newTopic:!!topic&&!history.some(r=>editorialTopic(`${r.en}\n${r.zh}`)===topic)});
-  const findings=[...gate.findings];
-  if(!draft.brief&&!draft.body_en.includes(draft.source.url)&&!(packet.pitch?.fragments_plan&&packet.pitch.output_type==='update'))findings.push({ruleId:'D1',severity:'BLOCK',field:'body_en',start:0,end:Math.min(300,draft.body_en.length),quote:draft.body_en.slice(0,300),reason:'英文稿缺少绑定原文链接；可以继续保存，交付前须补回出处。'});
-  for (const issue of publicEnglishFindings(draft, packet.writing?.site, renderedCopyText))
-    findings.push({ ruleId: 'D1', severity: 'BLOCK', ...issue });
-  return {...gate,findings,blocked:findings.some(f=>f.severity==='BLOCK')};
-}
-function matchingConfirmations(issues: EditorialIssues, records: unknown): EditorialConfirmation[] {
-  if (!Array.isArray(records)) return [];
-  return records.filter(c=>c&&issues.items.some(i=>i.confirmable&&i.id===c.issueId&&i.fingerprint===c.fingerprint));
-}
-async function priorConfirmations(id: string, issues: EditorialIssues, db: Db = sql) {
-  const [record]=await db`SELECT after FROM audit_log WHERE subject=${`studio-draft:${id}`} AND action IN ('studio.draft.confirm','studio.draft.approve') ORDER BY created_at DESC,id DESC LIMIT 1`;
-  return matchingConfirmations(issues,record?.after?.confirmations);
-}
-
 async function prepareStudioTask(
   taskId: string,
   input: unknown,
@@ -189,7 +178,7 @@ async function prepareStudioTask(
       ...(lockedRefs ? { catalog_refs: lockedRefs as NonNullable<Packet['editorial_plan']>['catalog_refs'] } : {}),
     };
   }
-  const rows = ids.length ? await db`SELECT a.*,s.name AS source_name FROM articles a JOIN sources s ON s.id=a.source_id WHERE a.id IN ${db(ids)} ORDER BY a.id` : [];
+  const rows = ids.length ? await db`SELECT a.*,s.name AS source_name,${verifiedMaterialTime} AS editorial_verified_at FROM articles a JOIN sources s ON s.id=a.source_id WHERE a.id IN ${db(ids)} ORDER BY a.id` : [];
   if (rows.length !== ids.length) invalid('部分素材已不存在，请刷新后重选。');
   if (rows.some(a => a.body_status !== 'ok' || !a.body_text)) invalid('选中的素材尚无完整正文，请先补采正文。');
   const articleRevisionById = new Map(rows.map(a => [a.id as string, Number(a.revision)]));
@@ -202,15 +191,16 @@ async function prepareStudioTask(
     }
     return { ...mat, articleRevision: rev };
   });
-  const methods = await camosMethods({ query: (rows.map(a => a.title).join(' ') || lockedPlan?.question || 'LED display editorial').slice(0, 500), writing: body.writing });
+  const methods = await camosMethods({ query: (rows.map(a => a.title).join(' ') || lockedPlan?.question || `${ACTIVE_PACK.slot4Editorial.draftPromptContextEn} editorial`).slice(0, 500), writing: body.writing });
   const profile = await aggregateWritingProfile(db);
+  const primaryPubSite = ACTIVE_PACK.slot1Identity.primaryPublicationSite;
   return packetSchema.parse({
     methods, schema: 'aihot-editorial-pilot/1', task_id: taskId, created_at: new Date().toISOString(),
     ...(lockedPlan ? { editorial_plan: lockedPlan } : {}),
     ...(body.project_context ? { project_context: body.project_context } : {}),
     ...(normalizedProjectMaterials?.length ? { project_materials: normalizedProjectMaterials } : {}),
     ...(profile.lastImportedAt && body.writing?.site !== independentWritingSite ? { reader_profile: { ...profile, descriptions: profile.descriptions.slice(0, 20) } } : {}),
-    scope: 'LOCAL_AGENT_HANDOFF_NOT_AUTOMATED_AIHOT_PIPELINE', ...(!body.writing || body.writing.site === 'chipshow.com' ? { editorial_policy: editorialDirection } : {}),
+    scope: 'LOCAL_AGENT_HANDOFF_NOT_AUTOMATED_AIHOT_PIPELINE', ...(!body.writing || body.writing.site === primaryPubSite ? { editorial_policy: editorialDirection } : {}),
     articles: rows.map(snapshot),
     draft_article_ids: body.pitch ? [body.pitch.primary_article_id] : ids,
     ...(body.pitch ? { pitch: body.pitch } : {}),
@@ -360,8 +350,7 @@ export async function generateStudioTask(id: string, actor: string) {
   if(!packet.articles.length)invalid('该选题尚未绑定完整原文，请先补证据；画像不是事实来源。');
   if (packet.articles.length > (packet.pitch?9:4)) invalid('单次成稿素材超过上限，请减少选择。');
   await checkPlannedEvidence(packet);
-  const generation = await studioGenerationStatus();
-  if (!generation.ready) invalid(generation.reason);
+  await requireStudioGeneration();
   const channel = await resolveChannel();
   await sql.begin(tx => checkSources(packet, tx));
   const files = writingHandoffFiles(packet, 'draft');
@@ -382,20 +371,19 @@ export async function studioDraft(id: string, db: Db = sql) {
   const [row] = await db<DraftRow[]>`SELECT * FROM studio_drafts WHERE id=${id}`;
   if (!row) return null;
   const task=await studioTask(row.task_id, db);
-  const packet=packetSchema.parse(task.request);
-  const { draft } = storedDraft.parse(row.document);
+  const { packet, draft } = draftContext(task.request, row.document);
   const reconciled=(row.status==='draft'||row.status==='in_review')&&!packet.brief&&!draft.brief&&packet.pitch?.fragments_plan?.fragments?.length
     ? manuallyEditedFragmentPacket(packet,draft) : null;
-  const [state, [approval], [pitch], material, history] = await Promise.all([
+  const [state, [approval], [pitch], material, history, evidence_summary] = await Promise.all([
     draftReviewState(row,draft,packet,db),
     db<{after:{version?:number}}[]>`SELECT after FROM audit_log WHERE subject=${`studio-draft:${id}`}
       AND action='studio.draft.approve' ORDER BY id DESC LIMIT 1`,
     db<{id:string}[]>`SELECT id FROM studio_recommendations WHERE task_id=${row.task_id} ORDER BY created_at DESC LIMIT 1`,
-    studioMaterial(row.article_id, db), auditHistory(`studio-draft:${id}`, 20, db),
+    studioMaterial(row.article_id, db), auditHistory(`studio-draft:${id}`, 20, db), draftEvidenceSummary(packet, draft, db),
   ]);
   const geoTarget = packet.writing?.target_url || packet.pitch?.existing_url || packet.editorial_plan?.existing_url;
   const geoSite = geoTarget ? inferChipshowSiteFromUrl(geoTarget) : draft.interlock?.site.toLowerCase() ?? 'global';
-  return { ...row, geoSite, ...state, pitch_id:pitch?.id??null, currentVersion:row.version, approvedVersion:approval?.after.version??null,
+  return { ...row, geoSite, ...state, evidence_summary, pitch_id:pitch?.id??null, currentVersion:row.version, approvedVersion:approval?.after.version??null,
     manual_edit_recovery:reconciled&&reconciled!==packet?{available:true as const}:null,
     suggestions:reviewEditSuggestions(packet,draft,state.issues),
     review_sync:row.document.review_sync??null, upgrade_context:studioUpgradeContext(packet),
@@ -410,13 +398,19 @@ export async function studioDraftFigures(id:string){
   const [row]=await sql<DraftRow[]>`SELECT * FROM studio_drafts WHERE id=${id}`;
   if(!row)return null;
   const task=await studioTask(row.task_id);
-  const { draft, figureIssues } = storedDraft.parse(row.document);
-  const preview = await previewStudioDraftMedia(packetSchema.parse(task.request), draft);
+  const { packet, draft, figureIssues } = draftContext(task.request, row.document);
+  const preview = await previewStudioDraftMedia(packet, draft);
   return { ...preview, issues: [...figureIssues, ...preview.issues] };
 }
 // Editing prose must not move a historical slot or strip metadata used by an adoption receipt.
+// A fragment edit may change the shared writing plan, never overwrite the task's original source bindings.
+async function saveFragmentPlan(db:Db, taskId:string, packet:Packet) {
+  const plan = packet.pitch?.fragments_plan;
+  if (!plan) throw new Conflict('缺少待保存的片段计划。');
+  await db`UPDATE studio_tasks SET request=jsonb_set(request,'{pitch,fragments_plan}',${db.json(plan)}) WHERE id=${taskId}`;
+}
 function editedDocument(row: DraftRow, draft: EditorialDraft, gate: GateReport) {
-  return { ...draft, figures: row.document.figures, camos: row.document.camos, editorial_gate: gate };
+  return { ...draft, figures: row.document.figures, camos: row.document.camos, evidence_sync: row.document.evidence_sync, editorial_gate: gate };
 }
 
 const editSchema = z.object({ version: z.number().int().positive(), title_zh: z.string().trim().min(1).max(300), title_en: z.string().trim().min(1).max(300),
@@ -430,16 +424,16 @@ export async function saveStudioDraft(id: string, input: unknown, actor: string)
     if (!row) return null;
     if (row.version !== b.version) throw new Conflict('这篇稿件已被修改，请刷新查看最新版本后再保存。');
     const { version: _, ...fields } = b;
-    const { draft } = storedDraft.parse({ ...row.document, ...fields });
     const [task]=await tx`SELECT request FROM studio_tasks WHERE id=${row.task_id} FOR UPDATE`;
-    const packet=packetSchema.parse(task.request),updatedPacket=manuallyEditedFragmentPacket(packet,draft);
+    const {packet,draft} = draftContext(task.request,{...row.document,...fields});
+    const updatedPacket=manuallyEditedFragmentPacket(packet,draft);
     if(!updatedPacket)throw new Conflict('修改涉及原文保留段或无法区分的片段边界。请保留原文段落，并逐个片段修改、保存。');
     const packetChanged=updatedPacket!==packet;
     const changed=packetChanged||englishReviewHash(draft)!==englishReviewHash(row.document)||draft.title_zh!==row.document.title_zh||draft.review_zh!==row.document.review_zh;
     const gate=await currentDraftGate(updatedPacket,draft,id,tx,changed||!!row.document.review_sync);
     const document = { ...editedDocument(row, draft, gate),
       ...(changed||row.document.review_sync?{review_sync:{status:'stale' as const,english_hash:englishReviewHash(draft)}}:{})};
-    if(packetChanged)await tx`UPDATE studio_tasks SET request=${tx.json(updatedPacket as never)} WHERE id=${row.task_id}`;
+    if(packetChanged)await saveFragmentPlan(tx,row.task_id,updatedPacket);
     await tx`UPDATE studio_drafts SET document=${tx.json(document as never)},status='draft',version=version+1,updated_by=${actor},updated_at=now(),reviewed_by=NULL,reviewed_at=NULL WHERE id=${id}`;
     await audit(actor, 'studio.draft.save', `studio-draft:${id}`, null,
       packetChanged?{document:row.document,request:packet}:row.document,
@@ -454,7 +448,7 @@ export async function applyStudioReviewEdit(id:string,input:unknown,actor:string
     if(!row)return null;
     if(row.version!==b.version)throw new Conflict('稿件版本已更新，请刷新后再采纳修改。');
     const [task]=await tx`SELECT request FROM studio_tasks WHERE id=${row.task_id} FOR UPDATE`;
-    const packet=packetSchema.parse(task.request),{ draft: current } = storedDraft.parse(row.document);
+    const {packet, draft:current} = draftContext(task.request,row.document);
     const gate=await currentDraftGate(packet,current,id,tx,row.document.review_sync?.status==='stale');
     const issues=buildEditorialIssues(packet,current,gate);
     let changed:ReturnType<typeof applyReviewEdit>;
@@ -462,7 +456,7 @@ export async function applyStudioReviewEdit(id:string,input:unknown,actor:string
     const nextGate=await currentDraftGate(changed.packet,changed.draft,id,tx,true);
     const document = { ...editedDocument(row, changed.draft, nextGate),
       review_sync:{status:'stale' as const,english_hash:englishReviewHash(changed.draft)}};
-    if(changed.packet!==packet)await tx`UPDATE studio_tasks SET request=${tx.json(changed.packet as never)} WHERE id=${row.task_id}`;
+    if(changed.packet!==packet)await saveFragmentPlan(tx,row.task_id,changed.packet);
     await tx`UPDATE studio_drafts SET document=${tx.json(document as never)},status='draft',version=version+1,
       updated_by=${actor},updated_at=now(),reviewed_by=NULL,reviewed_at=NULL WHERE id=${id}`;
     await audit(actor,'studio.draft.apply-edit',`studio-draft:${id}`,'采纳已展示的英文修改；其余问题仍需审核',
@@ -473,7 +467,7 @@ export async function applyStudioReviewEdit(id:string,input:unknown,actor:string
 }
 const reviewDraftSchema = z.object({
   version: z.number().int().positive(),
-  action: z.enum(['submit', 'approve', 'request_revision', 'update_confirmations', 'recover_revision', 'keep_revision_original', 'return', 'confirm'])
+  action: z.enum(['submit', 'approve', 'sync_evidence', 'request_revision', 'update_confirmations', 'recover_revision', 'keep_revision_original', 'return', 'confirm'])
     .transform(action => action === 'return' ? 'request_revision' : action === 'confirm' ? 'update_confirmations' : action),
   note: z.string().max(3000).default(''),
   revision_goals: z.array(revisionGoalSchema).max(3).default([]),
@@ -489,10 +483,10 @@ export async function reviewStudioDraft(id: string, input: unknown, actor: strin
   }
   if(b.action==='recover_revision')await ensureQueue(QUEUES.studioRevision);
   return sql.begin(async tx => {
-    const [row] = await tx`SELECT * FROM studio_drafts WHERE id=${id} FOR UPDATE`;
+    const [row] = await tx<DraftRow[]>`SELECT * FROM studio_drafts WHERE id=${id} FOR UPDATE`;
     if (!row) return null;
     if (row.version !== b.version) throw new Conflict('稿件版本已更新，请刷新后再审核。');
-    const previous=row.document.revision_request as RevisionRequest|undefined;
+    const previous=row.document.revision_request;
     if(b.action==='keep_revision_original'){
       if(!previous||!['queued','running','unknown','failed'].includes(previous.status))return invalid('当前没有需要退出的修订。');
       const revision:RevisionRequest={...previous,status:'cancelled'};
@@ -514,6 +508,7 @@ export async function reviewStudioDraft(id: string, input: unknown, actor: strin
     if (b.action === 'submit' && row.status !== 'draft') invalid('只有草稿可以提交审稿。');
     if (b.action === 'approve' && row.status !== 'in_review') invalid('请先提交审稿，再确认通过。');
     if(previous&&previous.version===row.version&&['queued','running','unknown'].includes(previous.status))invalid('修订尚未结束，请核对修订结果，或选择保留原稿继续。');
+    if(b.action==='sync_evidence')return syncDraftEvidence(row,actor,tx);
     if(b.action==='request_revision'){
       const [lock]=await tx`SELECT pg_try_advisory_xact_lock(hashtextextended(${`studio-revision:${id}`},0)) AS acquired`;
       if(!lock.acquired)invalid('上次修订仍在收尾，原稿可继续审核；暂不发起新的付费修订。');
@@ -533,10 +528,9 @@ export async function reviewStudioDraft(id: string, input: unknown, actor: strin
     let briefDates: Awaited<ReturnType<typeof checkBriefDates>>|undefined;
     {
       const [task] = await tx`SELECT request FROM studio_tasks WHERE id=${row.task_id}`;
-      const packet = packetSchema.parse(task.request);
+      const {packet, draft:doc} = draftContext(task.request, row.document);
       const article = packet.articles.find(a => a.binding.article_id === row.article_id)!;
       await checkSources(packet.brief||packet.pitch?packet:{ ...packet, articles: [article] }, tx);
-      const { draft: doc } = storedDraft.parse(row.document);
       const gate=await currentDraftGate(packet,doc,id,tx,row.document.review_sync?.status==='stale');
       if(b.action==='approve'&&gate.blocked)invalid('存在否决项，必须修改内容后重新审核：'+gate.findings.filter(f=>f.severity==='BLOCK').map(f=>f.ruleId+' '+f.quote).join('；'));
       const issues=buildEditorialIssues(packet,doc,gate);
@@ -590,7 +584,7 @@ async function executeStudioDraftRevision(data:{draftId:string;version:number;ac
     if(!row||row.version!==version||revision?.version!==version)return null;
     if(data.recoverOnly?!['queued','running','unknown','failed'].includes(revision.status):revision.status!=='queued')return null;
     const task=await studioTask(row.task_id,tx);
-    const packet=packetSchema.parse(task.request),{ draft } = storedDraft.parse(row.document);
+    const {packet, draft} = draftContext(task.request,row.document);
     if(sha256(JSON.stringify(draft))!==revision.base_hash){
       const stopped:RevisionRequest={...revision,status:'cancelled',error:'稿件已变化，不会覆盖当前修改。'};
       await tx`UPDATE studio_drafts SET document=jsonb_set(document,'{revision_request}',${tx.json(stopped as never)}),updated_at=now() WHERE id=${id}`;
@@ -637,7 +631,7 @@ async function executeStudioDraftRevision(data:{draftId:string;version:number;ac
         return {id,reused:true,superseded:true,receiptId};
       }
       const [currentTask]=await tx`SELECT request FROM studio_tasks WHERE id=${row.task_id} FOR UPDATE`;
-      if(JSON.stringify(packetSchema.parse(currentTask.request))!==JSON.stringify(snapshot.packet))throw new Conflict('写作任务已变化，原稿已保留。');
+      if(JSON.stringify(draftContext(currentTask.request,row.document).packet)!==JSON.stringify(snapshot.packet))throw new Conflict('写作任务已变化，原稿已保留。');
       await checkSources(changed.packet,tx);
       const chineseStale=changed.chineseStale||row.document.review_sync?.status==='stale';
       const gate=await currentDraftGate(changed.packet,changed.draft,id,tx,chineseStale);
@@ -645,7 +639,7 @@ async function executeStudioDraftRevision(data:{draftId:string;version:number;ac
       const document = { ...editedDocument(row, changed.draft, gate), revision_request:revision,
         ...(chineseStale?{review_sync:{status:'stale' as const,english_hash:englishReviewHash(changed.draft)}}:{})};
       await tx`UPDATE studio_drafts SET document=${tx.json(document as never)},status='draft',version=version+1,updated_by=${actor},updated_at=now(),reviewed_by=NULL,reviewed_at=NULL WHERE id=${id}`;
-      if(changed.packet!==snapshot.packet)await tx`UPDATE studio_tasks SET request=${tx.json(changed.packet as never)} WHERE id=${row.task_id}`;
+      if(changed.packet!==snapshot.packet)await saveFragmentPlan(tx,row.task_id,changed.packet);
       await audit(actor,'studio.draft.revised',`studio-draft:${id}`,'按选定目标修订，保留原稿记录，仍需审核',row.document,{document,version:version+1,receipt_id:receiptId},{db:tx});
       return {id,status:'draft',version:version+1,receiptId,gate};
     });
@@ -673,13 +667,12 @@ async function approvedDraft(row: DraftRow, tx: Db) {
     const id = row.id;
     if (row.status !== 'approved') invalid('请完成当前版本的审稿后再交付成稿。');
     const task=await studioTask(row.task_id,tx,true);
-    const packet=packetSchema.parse(task.request);
+    const {packet, draft:d, figureIssues} = draftContext(task.request,row.document);
     const source=packet.articles.find(a=>a.binding.article_id===row.article_id);
     if (!source) throw new Conflict('稿件无法匹配已审核的原文，请重新建立采编任务。');
     await checkSources(packet.brief||packet.pitch?packet:{...packet,articles:[source]},tx);
     const material=await studioMaterial(row.article_id,tx,true);
     if (!material) throw new Conflict('原文已不存在，请重新建立采编任务。');
-    const { draft: d, figureIssues } = storedDraft.parse(row.document);
     const review=await draftReviewState(row,d,packet,tx);
     if(review.gate.blocked)invalid('当前稿件存在否决项，请修改并重新审稿。');
     const [approved]=await tx`SELECT after FROM audit_log WHERE subject=${`studio-draft:${id}`} AND action='studio.draft.approve' ORDER BY created_at DESC,id DESC LIMIT 1`;
@@ -688,9 +681,14 @@ async function approvedDraft(row: DraftRow, tx: Db) {
     if(!sourceDate||sourceDate.publicationTime!==material.publication_time||sourceDate.utcOffset!==material.source_utc_offset)throw new Conflict('来源日期精度或时区与批准记录不一致，请重新审稿。');
     if(packet.brief&&JSON.stringify(approved.after.brief_source_dates)!==JSON.stringify(await checkBriefDates(packet,tx)))throw new Conflict('短讯各来源日期与批准记录不一致，请重新审稿。');
     if(row.document.review_sync?.status==='stale'&&approved.after.english_reviewed_hash!==englishReviewHash(row.document))invalid('当前英文改稿尚未被人工核对，请重新审稿。');
-    return { d, packet, site: packet.writing?.site, sourceDate, gate: review.gate, figureIssues };
+    const ids = deliveryMaterials(packet,d);
+    const used = packet.articles.filter(a=>ids.has(a.binding.article_id)).map(a=>a.binding);
+    return { d, packet, used, ids:[...ids], sourceDate, gate: review.gate, figureIssues };
 }
-function approvedPublication({ d, site, sourceDate }: Awaited<ReturnType<typeof approvedDraft>>) {
+async function approvedPublication({ d, packet, used, ids, sourceDate }: Awaited<ReturnType<typeof approvedDraft>>, tx: Db) {
+    const site = studioDeliverySite(packet, d);
+    requireStudioSourceSites(site, used);
+    await requireVerifiedMaterials(packet, ids, tx);
     try { const publication=publicDraft(d,site,sourceDate);return {...publication,title:publicStudioTitle(publication.title)}; }
     catch(error) { throw new Conflict('来源日期无法确认，请重新审稿：'+(error instanceof Error?error.message:String(error))); }
 }
@@ -699,7 +697,7 @@ export async function lockStudioPublication(id: string, version: number, tx: Db)
   if (!row) return null;
   if (row.version !== version) throw new Conflict('稿件版本已更新，请刷新并核对后再推送。');
   const approved=await approvedDraft(row,tx);
-  return {...approvedPublication(approved),packet:approved.packet,draft:approved.d,figureIssues:approved.figureIssues};
+  return {...await approvedPublication(approved,tx),packet:approved.packet,used:approved.used,draft:approved.d,figureIssues:approved.figureIssues};
 }
 type DraftExport<T> = { type: string; extension: string; body: T } | null;
 export function exportStudioDraft(id: string, format: 'docx', version?: number): Promise<DraftExport<Buffer>>;
@@ -713,13 +711,13 @@ export async function exportStudioDraft(id: string, format: string, version?: nu
     if(version!==undefined&&row.version!==version)throw new Conflict('稿件版本已更新，请刷新并核对当前版本后再下载。');
     const approved=await approvedDraft(row,tx);
     if (format === 'review') return { type: 'application/json', extension: 'review.json', body: JSON.stringify({ id, version: row.version, audience: 'INTERNAL_REVIEW_ONLY', reviewed_by: row.reviewed_by, reviewed_at: row.reviewed_at, document: {...approved.d,camos:row.document.camos,editorial_gate:approved.gate} }, null, 2) };
-    const publication = approvedPublication(approved);
+    const publication = await approvedPublication(approved,tx);
     const markdown = `# ${publication.title}\n\n${publication.body}\n\nMeta description: ${publication.meta_description}\n`;
-    const issue = publicCopyIssue(markdown, 'en', approved.site);
+    const issue = publicCopyIssue(markdown, 'en', publication.target_site);
     if (issue) invalid(issue);
-    if (format === 'docx') return { type: studioDocxType, extension: 'docx', body: buildStudioDocx(markdown, 'en', undefined, approved.site) };
+    if (format === 'docx') return { type: studioDocxType, extension: 'docx', body: buildStudioDocx(markdown, 'en', undefined, publication.target_site) };
     if (format === 'json') return { type: 'application/json', extension: 'json', body: JSON.stringify({ id, version: row.version, publication }, null, 2) };
-    if (format === 'html') return { type: 'text/html; charset=utf-8', extension: 'html', body: `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${writingBrand(approved.site)} · Reviewed English draft</title><style>body{max-width:850px;margin:48px auto;padding:20px;font:16px/1.8 system-ui;color:#263238}a{color:#176b75}img{max-width:100%}</style><article>${renderReviewedBody(markdown)}</article></html>` };
+    if (format === 'html') return { type: 'text/html; charset=utf-8', extension: 'html', body: `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${writingBrand(publication.target_site)} · Reviewed English draft</title><style>body{max-width:850px;margin:48px auto;padding:20px;font:16px/1.8 system-ui;color:#263238}a{color:#176b75}img{max-width:100%}</style><article>${renderReviewedBody(markdown)}</article></html>` };
     return { type: 'text/markdown; charset=utf-8', extension: 'md', body: markdown };
   });
 }

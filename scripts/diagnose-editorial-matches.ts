@@ -54,7 +54,7 @@ try {
     const before = questionMap.parse(json(execFileSync('git', ['show', `${baseline}:industry/question-map.example.json`], {
       cwd: root, encoding: 'utf8', maxBuffer: 2 * 1024 * 1024,
     }))).questions.filter(q => q.active);
-    const after = questionMap.parse(json(readFileSync(new URL('../industry/question-map.example.json', import.meta.url), 'utf8'))).questions.filter(q => q.active);
+    const after = questionMap.parse(json(readFileSync(new URL('../packs/chipshow/industry/question-map.example.json', import.meta.url), 'utf8'))).questions.filter(q => q.active);
     const rows = input.previews.flatMap(source => (source.output?.items ?? []).map(item => ({
       source: source.id,
       title: item.title,

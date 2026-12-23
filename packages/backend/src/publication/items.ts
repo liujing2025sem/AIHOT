@@ -9,7 +9,7 @@ import { isEmptyOrLinkOnly } from "../content/posts.ts";
 import { proxiedImage, proxiedImageSet } from "../media/imgproxy.ts";
 import { sourceOwnsPost } from "../sources/account.ts";
 import { displayTags, publicSourceName } from "./rules.ts";
-import { foldableSelectionCondition, seatedCondition } from "./scope.ts";
+import { foldableSelectionCondition, seatedCondition, verifiedAtColumn } from "./scope.ts";
 
 export interface ItemRow {
   id: string;
@@ -25,6 +25,7 @@ export interface ItemRow {
   url: string;
   published_at: Date | null;
   discovered_at: Date;
+  verified_at?: string | null;
   timeline_at: Date;
   /** Holds its fact's selected seat (publish.ts settleSeats). */
   seat: boolean;
@@ -55,7 +56,8 @@ export const ITEM_COLUMNS = sql`
   a.x_post, a.author, a.language,
   CASE WHEN s.kind = 'x_search' AND ${sourceOwnsPost(sql`s.config`, sql`a.x_post->>'handle'`)} THEN s.icon_url END AS author_avatar_url,
   st.public_id::text AS story_public_id, st.title AS story_title,
-  CASE WHEN p.channel = 'x' THEN tr.body_text END AS zh_text, qt.text_zh AS quoted_zh`;
+  CASE WHEN p.channel = 'x' THEN tr.body_text END AS zh_text, qt.text_zh AS quoted_zh,
+  ${verifiedAtColumn} AS verified_at`;
 
 /** Public API listings never render article bodies, X media or story metadata. */
 export type ApiItemRow = Pick<ItemRow, "id" | "title" | "original_title" | "summary" | "source_name" | "url" | "published_at" | "discovered_at" | "category" | "score" | "selected" | "reason">;
@@ -161,6 +163,7 @@ export function toItemSummary(row: ItemRow): ItemSummary {
     links: { original: row.url },
     publishedAt: row.published_at?.toISOString() ?? null,
     discoveredAt: row.discovered_at.toISOString(),
+    verifiedAt: row.verified_at ?? null,
     timelineAt: row.timeline_at.toISOString(),
     category: (row.category as CategoryKey | null) ?? null,
     tags: displayTags(row.tags),
@@ -177,7 +180,7 @@ export function toFeedItemSummary(row: ItemRow): FeedItemSummary {
   const x = showsPost(row) ? xView(row, true) : null;
   return {
     id: item.id, title: item.title, summary: item.summary ?? (x?.text || null), reason: item.reason,
-    source: item.source, publishedAt: item.publishedAt, timelineAt: item.timelineAt,
+    source: item.source, links: item.links, publishedAt: item.publishedAt, discoveredAt: item.discoveredAt, verifiedAt: item.verifiedAt ?? null, timelineAt: item.timelineAt,
     category: item.category, tags: item.tags, score: item.score, selected: item.selected, channel: item.channel,
     x: x ? {
       authorName: x.authorName, handle: x.handle, avatarUrl: x.avatarUrl,

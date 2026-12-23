@@ -1,19 +1,51 @@
+import { ACTIVE_PACK } from '@aihot/site/pack';
 import * as z from 'zod/mini';
 
+const cmaxCampaign = (ACTIVE_PACK.slot5Delivery.campaigns as Record<string, {
+  publicModelName?: string;
+  controller?: string;
+  catalog?: {
+    catalogVersion: string;
+    productId: string;
+    approvalStatus: string;
+    envDomain: string;
+    kitId: string;
+    wMm: number;
+    hMm: number;
+    dMm: number;
+    pitchUm: readonly number[];
+    markets: readonly string[];
+    nitsRange: readonly [number, number];
+  };
+}> | undefined)?.cmax4k;
+const cat = cmaxCampaign?.catalog;
+const defaultController = (cmaxCampaign?.controller ?? 'primary-controller') as string;
 export const UHD_4K_TARGET = { widthPx: 3840, heightPx: 2160 } as const;
 export const mappingModes = ['one_to_one_center_crop', 'processor_scale_to_fill'] as const;
 export const marketSupply = { US: { volts: [120, 208, 240, 277], hz: 60 }, EU: { volts: [230, 400], hz: 50 } } as const;
-export const cmaxProductId = 'd1-fixed-3c8f80a13b57d97c7c28';
+export const cmaxProductId: string = cat?.productId ?? 'pack-modular-panel-default';
 
-// Public projection of the approved cabinet in studio-catalog.73c35d2b78d6.json.
+// Public projection of the approved panel/cabinet from the active IndustryPack catalog (zero kernel hardcoding).
 const cabinet = {
-  id: cmaxProductId, productId: cmaxProductId, publicModelName: 'C-MAX-A P1.25 (COB)',
-  approvalStatus: 'approved_for_studio', envDomain: 'indoor', kitId: 'cabinet_640x480',
-  wMm: 640, hMm: 480, dMm: 48, pitchUm: [1250], markets: ['US', 'EU'], controllers: ['novastar'],
-  lamps: [{lamp: 'std', nitsRange: [500, 500]}], avgPowerW: {known:false}, maxPowerW: {known:false},
-  weightKg: {known:false}, cabinetsPerCase: {known:false},
-} as const;
-export const cmaxCatalog = { catalogVersion: '2026q2-f85bf032dee4', cabinets: [cabinet] } as const;
+  id: cmaxProductId,
+  productId: cmaxProductId,
+  publicModelName: cmaxCampaign?.publicModelName ?? 'Modular 4K Unit',
+  approvalStatus: cat?.approvalStatus ?? 'unconfigured',
+  envDomain: cat?.envDomain ?? 'indoor',
+  kitId: cat?.kitId ?? 'modular_unit',
+  wMm: cat?.wMm ?? 0,
+  hMm: cat?.hMm ?? 0,
+  dMm: cat?.dMm ?? 0,
+  pitchUm: cat?.pitchUm ?? [],
+  markets: cat?.markets ?? ['US', 'EU'],
+  controllers: [defaultController],
+  lamps: [{ lamp: 'std', nitsRange: cat?.nitsRange ?? [0, 0] }],
+  avgPowerW: { known: false as const },
+  maxPowerW: { known: false as const },
+  weightKg: { known: false as const },
+  cabinetsPerCase: { known: false as const },
+};
+export const cmaxCatalog = { catalogVersion: cat?.catalogVersion ?? '2026q1-000000000000', cabinets: [cabinet] } as const;
 
 interface CabinetGeometry {
   wMm: number; hMm: number; pitchUm: readonly number[];
@@ -59,7 +91,7 @@ const intentSchema = z.strictObject({
   v:z.literal(1), catalogVersion:z.string().check(z.regex(/^\d{4}q[1-4]-[a-f0-9]{12}$/)),
   draftVersion:positiveInt, productId:z.literal(cmaxProductId), pitchUm:positiveInt,
   wMm:positiveInt, hMm:positiveInt, market:z.enum(['US','EU']), siteV:z.literal([120,208,240,277,230,400]),
-  phases:z.literal([1,3]), controller:z.literal('novastar'), fps:z.literal([50,60,120]),
+  phases:z.literal([1,3]), controller:z.string().check(z.refine(v => v === defaultController)), fps:z.literal([50,60,120]),
   bitDepth:z.literal([8,10,12]), mappingMode:z.enum(mappingModes),
 });
 export type StudioIntentV1 = z.infer<typeof intentSchema>;
@@ -95,7 +127,7 @@ export function evaluateCmaxWall(intent:Omit<StudioIntentV1,'market'> & {market:
   const validPhases = intent.market === 'EU' ? intent.phases === (intent.siteV === 400 ? 3 : 1)
     : intent.phases === 1 || intent.siteV === 208;
   const row = catalog.cabinets.find(c => c.productId === intent.productId && c.approvalStatus === 'approved_for_studio'
-    && c.kitId === 'cabinet_640x480' && c.envDomain === 'indoor' && c.markets.includes(intent.market)
+    && c.kitId === cabinet.kitId && c.envDomain === 'indoor' && c.markets.includes(intent.market)
     && c.pitchUm.includes(intent.pitchUm) && c.controllers.includes(intent.controller));
   if (!validPhases || !row) return blocked('INVALID_OPTION_FOR_DOMAIN');
   const layout = planUhd4kWall(row, intent.pitchUm);

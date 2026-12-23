@@ -32,7 +32,7 @@ async function launchBrowser() {
 }
 
 const realCatalog = sourceCatalogFileSchema.parse(
-  JSON.parse(readFileSync(path.resolve(import.meta.dirname, "../../../industry/source-catalog.json"), "utf8")),
+  JSON.parse(readFileSync(path.resolve(import.meta.dirname, "../../../packs/chipshow/industry/source-catalog.json"), "utf8")),
 );
 
 function buildCatalogFixture(tab: "sites" | "tenders"): SourceCatalogResponse {
@@ -248,7 +248,7 @@ function buildSeoGeoBoardFixture(): SeoGeoBoardResponse {
 }
 
 let web: WebServer;
-let promoteDelayMs = 0;
+let promotion: Promise<void> | undefined;
 
 before(async () => {
   const board = buildSeoGeoBoardFixture();
@@ -305,7 +305,7 @@ before(async () => {
       return buildCatalogFixture(tab);
     }
     if (url.pathname === "/api/admin/sources/catalog/promote" && req.method === "POST") {
-      if (promoteDelayMs > 0) await new Promise((r) => setTimeout(r, promoteDelayMs));
+      if (promotion) await promotion;
       return {
         id: "rec-oregon-4683",
         input_key: "procurement_example:oregonbuys-s-10700-00014683",
@@ -542,8 +542,9 @@ test("/admin/sources 92-site catalog tabs, busy button width lock, max-3 Toaster
   await expect(page.getByText("仅本地只读 · 零外联")).toBeVisible();
 
   // Verify busy Button locks width during async promote + promoted label removes question_id=null jargon
-  promoteDelayMs = 350;
-  t.after(() => { promoteDelayMs = 0; });
+  const response = Promise.withResolvers<void>();
+  promotion = response.promise;
+  t.after(() => { response.resolve(); promotion = undefined; });
   const firstPromoteBtn = page.getByRole("button", { name: "转为本地候选选题" }).first();
   const promoteWidthBefore = (await firstPromoteBtn.boundingBox())!.width;
   await firstPromoteBtn.click();
@@ -553,6 +554,7 @@ test("/admin/sources 92-site catalog tabs, busy button width lock, max-3 Toaster
     Math.abs(promoteWidthBusy - promoteWidthBefore) < 1,
     `busy button width jumped: ${promoteWidthBefore} -> ${promoteWidthBusy}`,
   );
+  response.resolve();
   await expect(page.getByRole("link", { name: "已建本地候选 · 查看 →" })).toBeVisible();
   await expect(page.getByText("question_id=null")).toHaveCount(0);
 

@@ -1,3 +1,5 @@
+import { config } from '@aihot/backend/config';
+import { verifyMaterial } from '@aihot/backend/editorial/verified-material';
 import type { FastifyInstance } from 'fastify';
 import { actorOf } from '@aihot/backend/admin/auth';
 import { adminHandler } from './admin-auth.ts';
@@ -23,7 +25,11 @@ export function registerAdminStudio(app: FastifyInstance) {
   app.post('/api/admin/studio/review-policy',adminHandler(async(req,_reply,admin)=>setStudioReviewPolicy(body(req),actorOf(admin))));
   app.post('/api/admin/studio/drafts/:id/intervention',adminHandler(async(req,reply,admin)=>orNotFound(req,reply,await recordStudioReview(param(req,'id'),body(req),actorOf(admin)))));
   app.get('/api/admin/studio', adminHandler(async req => studioOverview(q(req))));
-  app.get('/api/admin/studio/materials/:id', adminHandler(async (req,reply) => orNotFound(req,reply,await studioMaterial(param(req,'id')))));
+  app.get('/api/admin/studio/materials/:id', adminHandler(async (req,reply) => {
+    const material = await studioMaterial(param(req,'id'));
+    return orNotFound(req,reply,material && {...material,collection_enabled:config.collectEnabled});
+  }));
+  app.post('/api/admin/studio/materials/:id/verify', adminHandler(async (req,reply,admin) => orNotFound(req,reply,await verifyMaterial(param(req,'id'),actorOf(admin)))));
   app.post('/api/admin/studio/materials/:id/extract', adminHandler(async (req,reply,admin) => orNotFound(req,reply,await extractStudioMaterial(param(req,'id'),actorOf(admin)))));
   app.post('/api/admin/studio/sources/:id/collect', adminHandler(async (req,reply,admin) => orNotFound(req,reply,await collectStudioSource(param(req,'id'),actorOf(admin)))));
   app.post('/api/admin/studio/tasks', adminHandler(async (req,_reply,admin) => createStudioTask(body(req),actorOf(admin))));

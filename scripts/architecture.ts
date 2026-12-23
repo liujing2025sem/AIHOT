@@ -2,10 +2,11 @@
 import { createRequire } from "node:module";
 import { parse } from "@babel/parser";
 import { traverseFast } from "@babel/types";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 
 export const ROOT = path.resolve(import.meta.dirname, "..");
+const REAL_ROOT = realpathSync(ROOT);
 export const BACKEND = "packages/backend/src";
 
 /**
@@ -94,7 +95,14 @@ export function dependencyGraph(files: Map<string, string[]>) {
   const visiting = new Set<string>(), done = new Set<string>(), cycles: string[] = [];
   const resolve = createRequire(import.meta.url).resolve;
   function local(file: string, spec: string) {
-    if (spec.startsWith("@aihot/")) return path.relative(ROOT, resolve(spec)).split(path.sep).join("/");
+    if (spec.startsWith("@aihot/")) {
+      const resolved = realpathSync(resolve(spec));
+      const rel = path.relative(REAL_ROOT, resolved).split(path.sep).join("/");
+      if (rel.startsWith("..") || path.isAbsolute(rel)) {
+        throw new Error(`Workspace specifier ${spec} in ${file} resolved outside repository root: ${resolved}`);
+      }
+      return rel;
+    }
     if (!spec.startsWith(".") && !spec.startsWith("~/")) return;
     const base = spec.startsWith("~/") ? "apps/web/app" : path.posix.dirname(file);
     const target = path.posix.join(base, spec.replace(/^~\//, "").split("?")[0]!);
@@ -123,18 +131,117 @@ export function dependencyGraph(files: Map<string, string[]>) {
     done.add(file);
   }
   for (const file of files.keys()) visit(file);
-  return { edges, cycles };
+  return { edges, cycles, resolveLocal: local };
 }
 
 export function inspectProject() {
-  const files = [...production(), ...sources("site"), ...sources("industry"), ...sources("scripts"), ...sources("deployment")];
+  const packFiles = existsSync(path.join(ROOT, "packs")) ? sources("packs") : [];
+  const files = [...production(), ...sources("site"), ...sources("industry"), ...packFiles, ...sources("scripts"), ...sources("deployment")];
   const facts = new Map(files.map(source => [source.file, inspectSource(source)]));
   const graph = dependencyGraph(new Map([...facts].map(([file, info]) => [file, info.imports])));
-  return { facts, ...graph };
+  return { facts, edges: graph.edges, cycles: graph.cycles, resolveLocal: graph.resolveLocal };
+}
+
+/** Transitive runtime reachability from browser entry points (apps/web/app and modules web surfaces). */
+export function browserNodeViolations(project: ReturnType<typeof inspectProject>): string[] {
+  const entries = [...project.facts.keys()].filter(file =>
+    (file.startsWith("apps/web/app/") || /^modules\/[^/]+\/web(?:\.|\/)/.test(file)) &&
+    !file.endsWith(".server.ts") && !file.endsWith(".server.tsx") && file !== "apps/web/app/entry.server.tsx",
+  );
+  const seen = new Set<string>();
+  const stack = [...entries];
+  const bad: string[] = [];
+  while (stack.length) {
+    const file = stack.pop()!;
+    if (seen.has(file)) continue;
+    seen.add(file);
+    const info = project.facts.get(file);
+    if (!info) continue;
+    for (const spec of info.runtime) {
+      if (spec.startsWith("node:")) {
+        bad.push(`${file} → ${spec}`);
+        continue;
+      }
+      const target = project.resolveLocal(file, spec);
+      if (target && project.facts.has(target) && !target.endsWith(".server.ts") && !seen.has(target)) {
+        stack.push(target);
+      }
+    }
+  }
+  return bad.sort();
+}
+
+const CORE_BRAND_HARDCODING_RE = /chipshow|unishine|齐普|hemao|禾茂|mingpu|明普|us10009589b2|c-slim|cslim|c-max|cmax|c-smart|c-lite|c-easy|c-alloy|c-shine|c-carbon|novastar|nationstar|colorlight|linsn|huidu|novalct|viplex|ledvision|hdplayer|\babsen\b|unilumin|daktronics|leyard|liantronics|roe\s*visual|\bcoex\b|mx40|cs-geo-|led\s+display|commercial\s+led|led\s*商显|户外屏|灯珠|zhufu|祝福物流|中远海运|\bcosco\b|640x480|640×480|d1-fixed-3c8f80a13b57d97c7c28/i;
+// A single occurrence per established wire key, route or pre-pack database owner.
+// These literals identify existing contracts. A second copy does not inherit permission.
+const legacyLiterals: Record<string, string[]> = {
+  "site/pack.ts": ["chipshow"],
+  "apps/web/app/features/admin/geo-v5-panels.tsx": ["firstPartyChipshow"],
+  "apps/api/src/routes/admin-studio-seo-geo.ts": [
+    "outdoorCslim", "/outdoor-cslim-pack", "/outdoor-cslim-tco-diff", "cmax4k", "/cmax-4k-pack", "/cmax-4k-inquiry",
+  ],
+};
+const PROXY_REDIRECT_URL_RE = /vertexaisearch\.cloud\.google\.com\/grounding-api-redirect|(?:^|\/\/)(?:www\.)?google\.[a-z.]+\/url\?|bing\.com\/ck\/a\b/i;
+const JINA_PROXY_URL_RE = /https?:\/\/r\.jina\.ai\//i;
+const JINA_PROVIDER_FILES = new Set([
+  "packages/backend/src/providers/jina.ts",
+  "packages/backend/src/sources/collect.ts",
+  "packages/backend/src/studio/studio.ts",
+]);
+
+/** Enforce zero brand/industry business literal hardcoding inside shared packages/, site/site.ts, and apps/. */
+export function coreHardcodingViolations(): string[] {
+  const hits: string[] = [];
+  const scanFile = (file: string, text: string) => {
+    const compatibility = new Set(legacyLiterals[file]);
+    const tree = parse(text, {
+      sourceType: "unambiguous",
+      sourceFilename: file,
+      createImportExpressions: true,
+      plugins: file.endsWith("x") ? ["typescript", "jsx"] : ["typescript"],
+      attachComment: false,
+    });
+    traverseFast(tree, node => {
+      let value: string | null = null;
+      if (node.type === "StringLiteral") value = node.value;
+      else if (node.type === "JSXText") value = node.value;
+      else if (node.type === "TemplateElement") value = node.value.raw;
+      else if (node.type === "RegExpLiteral") value = node.pattern;
+      if (!value || !CORE_BRAND_HARDCODING_RE.test(value)) return;
+      if (compatibility.delete(value)) return;
+      if (value.startsWith("@aihot/") || value.startsWith("./") || value.startsWith("../")) return;
+      hits.push(`${file}:${node.loc?.start.line ?? 0} → ${JSON.stringify(value.slice(0, 80))}`);
+    });
+  };
+  for (const dir of ["packages", "site", "industry", "apps/api/src", "apps/web/app", "apps/worker/src"]) {
+    for (const { file, text } of sources(dir)) {
+      // The generated projection is compared byte-for-byte with the selected pack in its own test.
+      if (file !== "site/selected-pack.ts") scanFile(file, text);
+    }
+  }
+  return hits;
+}
+
+/** Enforce zero search/grounding proxy redirect URLs in production code and packs (except regex definitions). */
+export function proxyRedirectViolations(): string[] {
+  const dirs = ["packages", "site", "industry", "apps", ...(existsSync(path.join(ROOT, "packs")) ? ["packs"] : [])];
+  const hits: string[] = [];
+  for (const dir of dirs) {
+    for (const { file, text } of sources(dir, /\.(?:[cm]?[jt]s|[jt]sx|json)$/)) {
+      if (file.endsWith("provenance.ts")) continue;
+      for (const [idx, line] of text.split(/\r?\n/).entries()) {
+        if (PROXY_REDIRECT_URL_RE.test(line)) hits.push(`${file}:${idx + 1}`);
+        if (!JINA_PROVIDER_FILES.has(file) && JINA_PROXY_URL_RE.test(line)) hits.push(`${file}:${idx + 1}`);
+      }
+    }
+  }
+  return hits;
 }
 
 if (import.meta.main) {
   const { edges, cycles } = inspectProject();
-  console.log(JSON.stringify({ edges: Object.fromEntries(edges), cycles }, null, 2));
-  if (cycles.length) process.exitCode = 1;
+  const coreHardcoding = coreHardcodingViolations();
+  const proxyRedirects = proxyRedirectViolations();
+  console.log(JSON.stringify({ edges: Object.fromEntries(edges), cycles, coreHardcoding, proxyRedirects }, null, 2));
+  if (cycles.length || coreHardcoding.length || proxyRedirects.length) process.exitCode = 1;
 }

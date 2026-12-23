@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { ACTIVE_PACK } from '@aihot/site/pack';
+import { Link, useNavigate, useSearchParams } from 'react-router';
+import { geoToolUrl } from '../../lib/geo';
 import {
   COMMERCIAL_KB_PAGE_SIZE, evaluateBuyerPersonaPreflight, type CommercialKbQuery, type CommercialKbResult,
   type KnowledgeCard, type KnowledgeEvidence, type KnowledgeLink, type PersonaJudgment, type GeoPersona, type SeoGeoBoardResponse,
@@ -185,12 +187,12 @@ function PersonaEditor({ persona, board, command }: Props & { persona: GeoPerson
     <form className="mt-3 grid gap-3" onSubmit={save}>
       <label>画像名称<Input name="nameZh" required minLength={2} maxLength={80} defaultValue={persona.nameZh}/></label>
       <label>项目工况（英文）<Textarea name="context" required minLength={20} maxLength={600} defaultValue={persona.operatingContextEn}/></label>
-      <label>预算与电价（英文）<Textarea name="budget" required minLength={10} maxLength={300} defaultValue={persona.budgetAndTariffEn}/></label>
+      <label>{ACTIVE_PACK.slot4Editorial.energyBudgetHeading ? '预算与电价' : '预算与费用条件'}（英文）<Textarea name="budget" required minLength={10} maxLength={300} defaultValue={persona.budgetAndTariffEn}/></label>
       <label>适用标准（逗号分隔）<Input name="standards" required defaultValue={persona.complianceStandards.join(', ')}/></label>
       <label>买家追问（每行一项）<Textarea name="prompts" rows={4} required defaultValue={persona.fanOutPromptsEn.join('\n')}/></label>
       <div className="flex flex-wrap gap-2"><Button type="submit" tone="primary" disabled={command.busy}>保存画像配置</Button>
         {board.geoPersonasCustomized && <Button type="button" disabled={command.busy}
-          onClick={() => command.run('POST', endpoint, { reset: true }, { success: '已恢复默认画像' })}>恢复默认四类画像</Button>}
+          onClick={() => command.run('POST', endpoint, { reset: true }, { success: '已恢复默认画像' })}>{ACTIVE_PACK.slot2Strategy.defaultGeoPersonas.length === 4 ? '恢复默认四类画像' : '恢复默认画像'}</Button>}
       </div>
     </form>
   </details>;
@@ -248,6 +250,7 @@ function DraftEvaluation({ persona, draft, judgment, command }: {
 export function BuyerPersonaPreflightCard({ board, command }: Props) {
   const expert = useOperatorMode() === 'expert';
   const navigate = useNavigate();
+  const [params] = useSearchParams();
   const [personaId, setPersonaId] = useState('');
   const persona = board.geoPersonas.find(p => p.id === personaId) ?? board.geoPersonas[0]!;
   const draft = board.selectedDraftPersonaInput;
@@ -255,7 +258,7 @@ export function BuyerPersonaPreflightCard({ board, command }: Props) {
     <div className="flex flex-wrap gap-2">{board.geoPersonas.map(p => <button key={p.id} type="button" aria-pressed={p.id === persona.id}
       className={'touch-manipulation rounded-full px-3 py-2 transition-[color,background-color,transform] duration-[var(--dur-micro)] ease-[var(--ease-press)] active:scale-[0.985] motion-reduce:active:scale-100 ' + (p.id === persona.id ? 'bg-ink text-bg' : 'bg-bg-sunk text-ink-2 hover:bg-bg-muted')} onClick={() => setPersonaId(p.id)}>{p.nameZh}</button>)}</div>
     {board.draftOptions.length > 0 && <label className="my-3 block font-medium">预审英文稿<Select value={draft?.draftId ?? ''}
-      onChange={e => navigate('?' + new URLSearchParams({view: 'preflight', draftId: e.target.value}), {preventScrollReset: true})}>
+      onChange={e => navigate(geoToolUrl(params, 'preflight', { draftId: e.target.value }), {preventScrollReset: true})}>
       {!draft && <option value="">请选择稿件</option>}
       {draft && !board.draftOptions.some(d => d.draftId === draft.draftId) && <option value={draft.draftId}>{draft.titleEn} · v{draft.version}</option>}
       {board.draftOptions.map(d => <option key={d.draftId} value={d.draftId}>{d.titleEn} · v{d.version}</option>)}</Select></label>}

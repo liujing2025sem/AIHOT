@@ -10,7 +10,7 @@ import { toggleStar, useIsStarred } from "../../lib/local-state";
 /** The text colour of a report: grey once this browser has opened it, so the unread ones stand out. */
 export const readTone = (read: boolean, unread: string) => (read ? "text-ink-4" : unread);
 
-export function SourceLine({ item, className = "" }: { item: Pick<FeedItemSummary, "source" | "x" | "channel">; className?: string }) {
+export function SourceLine({ item, className = "" }: { item: Pick<FeedItemSummary, "source" | "x" | "channel" | "links">; className?: string }) {
   if (item.channel === "x" && item.x) {
     return (
       <span className={`flex min-w-0 items-center gap-1.5 ${className}`}>
@@ -18,6 +18,27 @@ export function SourceLine({ item, className = "" }: { item: Pick<FeedItemSummar
         <span className="truncate text-ink-3">{item.x.authorName}</span>
         <span className="hidden shrink-0 text-ink-4 min-[400px]:inline">@{item.x.handle}</span>
       </span>
+    );
+  }
+  const href = item.links?.original && /^https:\/\//i.test(item.links.original) ? item.links.original : null;
+  if (href) {
+    let label = "";
+    try {
+      const u = new URL(href);
+      const pathPreview = u.pathname.length > 1 ? (u.pathname.length > 28 ? u.pathname.slice(0, 28) + "…" : u.pathname) : "";
+      label = u.hostname.replace(/^www\./, "") + pathPreview;
+    } catch { label = ""; }
+    return (
+      <a
+        href={href}
+        target="_blank"
+        rel="noopener noreferrer"
+        onClick={(e) => e.stopPropagation()}
+        title={`打开一手来源：${href}`}
+        className={`relative z-10 min-w-0 truncate transition-colors hover:text-accent hover:underline ${className}`}
+      >
+        {item.source.name}{label ? ` · ${label} ↗` : " ↗"}
+      </a>
     );
   }
   return <span className={`min-w-0 truncate ${className}`}>{item.source.name}</span>;

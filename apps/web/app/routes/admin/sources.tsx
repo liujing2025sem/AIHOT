@@ -1,4 +1,5 @@
 import { SITE } from "@aihot/site";
+import { ACTIVE_PACK } from "@aihot/site/pack";
 import { Form, Link, useNavigate, useSearchParams } from "react-router";
 import type { Route } from "./+types/sources";
 import type { AdminSources } from "@aihot/contracts/admin";
@@ -35,7 +36,9 @@ export async function loader({ request }: Route.LoaderArgs) {
 
   const [sources, catalog] = await Promise.all([
     adminGet<AdminSources>(request, `/api/admin/sources${crawlQuery ? `?${crawlQuery}` : ""}`),
-    adminGet<SourceCatalogResponse>(request, `/api/admin/sources/catalog${catalogQuery ? `?${catalogQuery}` : ""}`),
+    ACTIVE_PACK.slot3Sources.editorialSourceIds.length
+      ? adminGet<SourceCatalogResponse>(request, `/api/admin/sources/catalog${catalogQuery ? `?${catalogQuery}` : ""}`)
+      : null,
   ]);
   return { view, sources, catalog };
 }
@@ -55,7 +58,7 @@ export default function Sources({ loaderData }: Route.ComponentProps) {
       title="信源"
       subtitle={
         isCatalog
-          ? "92 站点只读行业信源库与欧美招投标线索：保留五级证据身份、原始时区与许可边界，可一键转为本地候选选题而不触发采集。"
+          ? "对照信源身份、原始时区和使用许可。转为本地候选选题不会触发采集。"
           : "列表按健康度排序：失败的在最前。点进详情可以预览抓取、手动采集、调整频率与参与方式。"
       }
       actions={!isCatalog ? <ButtonLink to="/admin/sources/new" tone="primary">新建信源</ButtonLink> : undefined}
@@ -79,7 +82,7 @@ export default function Sources({ loaderData }: Route.ComponentProps) {
         >
           <span className="num">采集配置（{num(totals.total)} 入口）</span>
         </Link>
-        <Link
+        {catalog && <Link
           to="/admin/sources?view=catalog"
           role="tab"
           aria-selected={isCatalog}
@@ -94,12 +97,12 @@ export default function Sources({ loaderData }: Route.ComponentProps) {
           <span className={`num rounded-full px-2 py-0.5 text-[11px] ${isCatalog ? "bg-bg/15 text-bg" : "bg-bg-sunk text-ink-3"}`}>
             {catalog.summary.totalProcurementExamples} 真招标
           </span>
-        </Link>
+        </Link>}
       </div>
 
       <div key={view} className="studio-view-enter">
         {isCatalog ? (
-          <SourceCatalogPanel catalog={catalog} />
+          catalog ? <SourceCatalogPanel catalog={catalog} /> : <p role="status">本站未配置采集目录。</p>
         ) : (
         <>
           <div className="mb-5 grid grid-cols-2 gap-3 md:grid-cols-4">

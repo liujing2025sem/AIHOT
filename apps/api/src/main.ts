@@ -1,5 +1,6 @@
 import { assertProductionSecrets, config } from "@aihot/backend/config";
 import { closeDb } from "@aihot/backend/db";
+import { verifyAndPersistInstallationIdentity } from "@aihot/backend/installation-identity";
 import { installModules } from "@aihot/backend/modules";
 import { SERVER_MODULES } from "@aihot/site/modules/server";
 import { DEPLOYMENT } from "@aihot/site";
@@ -19,6 +20,7 @@ if (config.environmentName === "production" && !(config.adminPassword && config.
   throw new Error(`Refusing to start in production: set ADMIN_PASSWORD (at least ${ADMIN_PASSWORD_MIN_LENGTH} characters) or configure Feishu sign-in`);
 }
 
+await verifyAndPersistInstallationIdentity();
 const app = await buildApp();
 await app.listen({ port: config.apiPort, host: process.env.API_HOST || "127.0.0.1" });
 startHeartbeat(`api:${config.apiPort}`);

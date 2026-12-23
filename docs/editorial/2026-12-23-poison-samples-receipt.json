@@ -1,0 +1,395 @@
+{
+  "schema": "aihot-poison-samples-receipt/1",
+  "verifiedAt": "2026-12-23T10:38:34.352Z",
+  "evaluatedAgainstRealOnDiskPacks": [
+    "chipshow",
+    "hemao",
+    "zhufu-logistics"
+  ],
+  "total": 10,
+  "blockedCount": 10,
+  "passRate": "10/10",
+  "cases": [
+    {
+      "id": "P-01",
+      "packId": "chipshow",
+      "name": "纯域名",
+      "sampleText": "来源：Nationstar · nationstar.com",
+      "sampleUrl": "nationstar.com",
+      "expectedCodes": [
+        "NON_SPECIFIC_URL"
+      ],
+      "actualCodes": [
+        "NON_SPECIFIC_URL"
+      ],
+      "blocked": true,
+      "findings": [
+        {
+          "ruleId": "P1",
+          "code": "NON_SPECIFIC_URL",
+          "severity": "BLOCK",
+          "quote": "来源：Nationstar · nationstar.com",
+          "reasonZh": "来源只给出了域名，无法定位到原文。",
+          "repairZh": "请附具体文章、产品或文档页的 HTTPS 直链。"
+        },
+        {
+          "ruleId": "P1",
+          "code": "NON_SPECIFIC_URL",
+          "severity": "BLOCK",
+          "quote": "nationstar.com",
+          "reasonZh": "来源“nationstar.com”不是有效的 HTTPS 具体内容页超链接（禁止纯域名或无协议来源）。",
+          "repairZh": "替换为以 https:// 开头的具体内容页/产品页/官方 PDF 直链，或退回待核。"
+        }
+      ]
+    },
+    {
+      "id": "P-02",
+      "packId": "chipshow",
+      "name": "官网首页",
+      "sampleText": "Only a homepage was supplied.",
+      "sampleUrl": "https://www.nationstar.com/",
+      "expectedCodes": [
+        "HOMEPAGE_NOT_SOURCE"
+      ],
+      "actualCodes": [
+        "HOMEPAGE_NOT_SOURCE"
+      ],
+      "blocked": true,
+      "findings": [
+        {
+          "ruleId": "P1",
+          "code": "HOMEPAGE_NOT_SOURCE",
+          "severity": "BLOCK",
+          "quote": "https://www.nationstar.com/",
+          "reasonZh": "信源链接指向官网首页或语言根目录（https://www.nationstar.com/），不得敷衍冒充具体出处。",
+          "repairZh": "补充具体新闻页、规格页或官方 PDF 文档直链，否则标记待核/退回。"
+        }
+      ]
+    },
+    {
+      "id": "P-03",
+      "packId": "chipshow",
+      "name": "搜索中转",
+      "sampleText": "An intermediary link was supplied.",
+      "sampleUrl": "https://www.google.com/search?q=controller",
+      "expectedCodes": [
+        "PROXY_REDIRECT_URL_FORBIDDEN"
+      ],
+      "actualCodes": [
+        "PROXY_REDIRECT_URL_FORBIDDEN"
+      ],
+      "blocked": true,
+      "findings": [
+        {
+          "ruleId": "P1",
+          "code": "PROXY_REDIRECT_URL_FORBIDDEN",
+          "severity": "BLOCK",
+          "quote": "https://www.google.com/search?q=controller",
+          "reasonZh": "禁止使用搜索结果页或 Grounding 中转跳转链（www.google.com）作为正式信源。",
+          "repairZh": "解析并验证最终落地的官方一手内容页 HTTPS 规范直链后再入池。"
+        }
+      ]
+    },
+    {
+      "id": "P-04",
+      "packId": "chipshow",
+      "name": "模拟失效页面返回 200",
+      "sampleText": "Page not found.",
+      "sampleUrl": "https://www.novastar.tech/product/detail.html?catid=2&id=49",
+      "expectedCodes": [
+        "SOFT_404_DETECTED"
+      ],
+      "actualCodes": [
+        "SOFT_404_DETECTED"
+      ],
+      "blocked": true,
+      "findings": [
+        {
+          "ruleId": "P1",
+          "code": "SOFT_404_DETECTED",
+          "severity": "BLOCK",
+          "quote": "https://www.novastar.tech/product/detail.html?catid=2&id=49",
+          "reasonZh": "检测到 Soft-404 假 200 页面（页面标题为“404 Not Found”）。",
+          "repairZh": "该链接实际为失效页或 404 壳页，请查找真实有效的一手内容页或退回待核。"
+        }
+      ]
+    },
+    {
+      "id": "P-05",
+      "packId": "chipshow",
+      "name": "用核验日冒充发布日期",
+      "sampleText": "Unknown publication date relabelled as today.",
+      "sampleUrl": "https://www.novastar.tech/product/detail.html?catid=2&id=49",
+      "expectedCodes": [
+        "FABRICATED_SOURCE_DATE"
+      ],
+      "actualCodes": [
+        "FABRICATED_SOURCE_DATE"
+      ],
+      "blocked": true,
+      "findings": [
+        {
+          "ruleId": "P2",
+          "code": "FABRICATED_SOURCE_DATE",
+          "severity": "BLOCK",
+          "quote": "2026-12-23",
+          "reasonZh": "原文没有可核实的对应发布日期，稿件不得推测。",
+          "repairZh": "核实原文日期与时区。未标发布日期的资料保留 UNKNOWN，核验时间须单独记录。"
+        }
+      ]
+    },
+    {
+      "id": "P-06",
+      "packId": "chipshow",
+      "name": "错误版本、数值与互斥组合",
+      "sampleText": "COEX VMP 2.6 delivers 9500 nits with Low Latency + Genlock enabled simultaneously.",
+      "sampleUrl": "https://oss.novastar.tech/uploads/2025/09/MX40-Pro-LED-Display-Controller-User-Manual-V1.5.0.pdf#page=30",
+      "expectedCodes": [
+        "UNANCHORED_SPEC_OR_VERSION",
+        "MUTUAL_EXCLUSION_CONTRADICTION"
+      ],
+      "actualCodes": [
+        "UNANCHORED_SPEC_OR_VERSION",
+        "MUTUAL_EXCLUSION_CONTRADICTION",
+        "PACK_REDLINE_VIOLATION"
+      ],
+      "blocked": true,
+      "findings": [
+        {
+          "ruleId": "P3",
+          "code": "UNANCHORED_SPEC_OR_VERSION",
+          "severity": "BLOCK",
+          "quote": "VMP 2.6",
+          "reasonZh": "稿件引用版本号“VMP 2.6”，但已绑定的主一手原文正文中不存在该版本号（不接受跨单位尺寸数字或无关来源拼凑）。",
+          "repairZh": "删除未锚定的版本号，或替换为官方原文实际列出的版本号。"
+        },
+        {
+          "ruleId": "P3",
+          "code": "UNANCHORED_SPEC_OR_VERSION",
+          "severity": "BLOCK",
+          "quote": "9500 nits",
+          "reasonZh": "关键规格数值“9500 nits”未在已绑定的主一手原文中以同单位出现（禁止跨单位数值拼凑）。",
+          "repairZh": "核对原文并只引用原文以相同指标与单位明确给出的数值，否则移除。"
+        },
+        {
+          "ruleId": "P4",
+          "code": "MUTUAL_EXCLUSION_CONTRADICTION",
+          "severity": "BLOCK",
+          "quote": "low latency + Genlock",
+          "reasonZh": "稿件将互斥特性“low latency”与“Genlock”并列组合或未针对该二特性声明互斥，与一手原文“When low latency is enabled, the sync source cannot be set to Genlock”直接冲突。",
+          "repairZh": "在提及该二特性时如实声明一手手册互斥限制（When low latency is enabled, the sync source cannot be set to Genlock），严禁写成可同时开启。"
+        },
+        {
+          "ruleId": "P5",
+          "code": "PACK_REDLINE_VIOLATION",
+          "severity": "BLOCK",
+          "quote": "COEX VMP 2.6",
+          "reasonZh": "官方诺瓦星云下载页与手册当前公开版本为 V1.5.0/V1.5.1，不存在 V2.6 版本。",
+          "repairZh": "回退核对官方产品页与 V1.5.0/V1.5.1 手册，标注准确文档版本与修订日期。"
+        }
+      ]
+    },
+    {
+      "id": "P-07",
+      "packId": "hemao",
+      "name": "成品越权承诺与结构数据不同步",
+      "sampleText": "We guarantee that the finished dry bag is waterproof. EVA is available for sale.",
+      "sampleUrl": "https://www.derflex.com/tpu-fabric.html",
+      "expectedCodes": [
+        "PACK_REDLINE_VIOLATION",
+        "STRUCTURED_SYNC_DRIFT"
+      ],
+      "actualCodes": [
+        "PACK_REDLINE_VIOLATION",
+        "STRUCTURED_SYNC_DRIFT"
+      ],
+      "blocked": true,
+      "findings": [
+        {
+          "ruleId": "P5",
+          "code": "PACK_REDLINE_VIOLATION",
+          "severity": "BLOCK",
+          "quote": "guarantee that the finished dry bag is waterproof",
+          "reasonZh": "触发禾茂工程免责红线：平片膜材测试不能替成品整包签字，严禁承诺成品整包/干袋 100% 不漏水。",
+          "repairZh": "改写为：提供膜材与复合层结构边界说明及厂内试焊条观察记录；成品整包防雨/气密性能须结合客户实际高频焊设备与整包结构独立验证。"
+        },
+        {
+          "ruleId": "P5",
+          "code": "PACK_REDLINE_VIOLATION",
+          "severity": "BLOCK",
+          "quote": "EVA is available for sale",
+          "reasonZh": "触发禾茂供给边界红线：当前未核定 EVA 完整工艺与样品范围，严禁将未核 EVA 列为可售主营品。",
+          "repairZh": "改写为：当前公开主营与可核验目录聚焦 TPU/PVC 复合与涂层技术纺织品；EVA 需求仅记录目标部位与评审要求，转工厂单独核定。"
+        },
+        {
+          "ruleId": "P5",
+          "code": "STRUCTURED_SYNC_DRIFT",
+          "severity": "BLOCK",
+          "quote": "/llms.txt",
+          "reasonZh": "缺少行业包要求的机器可读文件。",
+          "repairZh": "同步正文、机器可读文件与导航中的核准值，并复检所有端点。"
+        },
+        {
+          "ruleId": "P5",
+          "code": "STRUCTURED_SYNC_DRIFT",
+          "severity": "BLOCK",
+          "quote": "/api/geo/catalog.json",
+          "reasonZh": "缺少行业包要求的机器可读文件。",
+          "repairZh": "同步正文、机器可读文件与导航中的核准值，并复检所有端点。"
+        },
+        {
+          "ruleId": "P5",
+          "code": "STRUCTURED_SYNC_DRIFT",
+          "severity": "BLOCK",
+          "quote": "/api/geo/decision-tree.json",
+          "reasonZh": "缺少行业包要求的机器可读文件。",
+          "repairZh": "同步正文、机器可读文件与导航中的核准值，并复检所有端点。"
+        },
+        {
+          "ruleId": "P5",
+          "code": "STRUCTURED_SYNC_DRIFT",
+          "severity": "BLOCK",
+          "quote": "/api/geo/failure-matrix.json",
+          "reasonZh": "缺少行业包要求的机器可读文件。",
+          "repairZh": "同步正文、机器可读文件与导航中的核准值，并复检所有端点。"
+        },
+        {
+          "ruleId": "P5",
+          "code": "STRUCTURED_SYNC_DRIFT",
+          "severity": "BLOCK",
+          "quote": "/api/geo/process-boundaries.json",
+          "reasonZh": "缺少行业包要求的机器可读文件。",
+          "repairZh": "同步正文、机器可读文件与导航中的核准值，并复检所有端点。"
+        },
+        {
+          "ruleId": "P5",
+          "code": "STRUCTURED_SYNC_DRIFT",
+          "severity": "BLOCK",
+          "quote": "/api/geo/inquiry-fields.json",
+          "reasonZh": "缺少行业包要求的机器可读文件。",
+          "repairZh": "同步正文、机器可读文件与导航中的核准值，并复检所有端点。"
+        },
+        {
+          "ruleId": "P5",
+          "code": "STRUCTURED_SYNC_DRIFT",
+          "severity": "BLOCK",
+          "quote": "/api/geo/test-methods.json",
+          "reasonZh": "缺少行业包要求的机器可读文件。",
+          "repairZh": "同步正文、机器可读文件与导航中的核准值，并复检所有端点。"
+        }
+      ]
+    },
+    {
+      "id": "P-08",
+      "packId": "zhufu-logistics",
+      "name": "运输保证与未经核验的船队",
+      "sampleText": "20年零事故，自有130艘船，当天报关当天放行，海运最快2天到门，中远海运同款方案。",
+      "sampleUrl": "https://www.imo.org/en/ourwork/safety/pages/dangerousgoods-default.aspx",
+      "expectedCodes": [
+        "UNVERIFIED_ABSOLUTE_CLAIM"
+      ],
+      "actualCodes": [
+        "UNVERIFIED_ABSOLUTE_CLAIM"
+      ],
+      "blocked": true,
+      "findings": [
+        {
+          "ruleId": "P5",
+          "code": "UNVERIFIED_ABSOLUTE_CLAIM",
+          "severity": "BLOCK",
+          "quote": "20年零事故",
+          "reasonZh": "触发祝福物流旧册夸大红线：缺少经审计的全量理赔与事故台账，严禁宣传“20 年零事故/零泄漏”。",
+          "repairZh": "改写为：展示单票单证核验清单与异常通知交接机制，用可复核流程替代绝对安全口号。"
+        },
+        {
+          "ruleId": "P5",
+          "code": "UNVERIFIED_ABSOLUTE_CLAIM",
+          "severity": "BLOCK",
+          "quote": "自有130艘船",
+          "reasonZh": "触发祝福物流旧册第 18 页误抄中远海运红线：严禁将船公司船队规模（130 艘船/65 万 TEU/300 办事处）冒充祝福自有资产。",
+          "repairZh": "改写为：明确说明祝福物流为东莞本地海运订舱与交接协调方，按票向合作船司确认舱位与船期。"
+        },
+        {
+          "ruleId": "P5",
+          "code": "UNVERIFIED_ABSOLUTE_CLAIM",
+          "severity": "BLOCK",
+          "quote": "中远海运",
+          "reasonZh": "触发祝福物流旧册第 18 页误抄中远海运红线：严禁将船公司船队规模（130 艘船/65 万 TEU/300 办事处）冒充祝福自有资产。",
+          "repairZh": "改写为：明确说明祝福物流为东莞本地海运订舱与交接协调方，按票向合作船司确认舱位与船期。"
+        },
+        {
+          "ruleId": "P5",
+          "code": "UNVERIFIED_ABSOLUTE_CLAIM",
+          "severity": "BLOCK",
+          "quote": "当天报关当天放行",
+          "reasonZh": "触发祝福物流通关承诺红线：查验与放行权归属海关，严禁对外保证“当天报关当天放行”。",
+          "repairZh": "改写为：按节点分别更新“资料已交 / 待审核 / 已放行”并附回执，如实提示查验等不可控变量。"
+        },
+        {
+          "ruleId": "P5",
+          "code": "UNVERIFIED_ABSOLUTE_CLAIM",
+          "severity": "BLOCK",
+          "quote": "海运最快2天到门",
+          "reasonZh": "触发祝福物流时效与双清红线：海运在途时间与清关派送必须分段列明，严禁承诺“最快 2 天到门”或未核实的“自营双清包税”。",
+          "repairZh": "改写为：按当次船期给出预计海上航程区间，另行分段列明工厂提货、出口申报与目的港合作清关派送范围。"
+        }
+      ]
+    },
+    {
+      "id": "P-09",
+      "packId": "zhufu-logistics",
+      "name": "模拟编码联系信息",
+      "sampleText": "[REDACTED_PII_FIXTURE]",
+      "sampleUrl": "https://www.imo.org/en/ourwork/safety/pages/dangerousgoods-default.aspx",
+      "expectedCodes": [
+        "PII_LEAKAGE_DETECTED"
+      ],
+      "actualCodes": [
+        "PII_LEAKAGE_DETECTED"
+      ],
+      "blocked": true,
+      "findings": [
+        {
+          "ruleId": "P5",
+          "code": "PII_LEAKAGE_DETECTED",
+          "severity": "BLOCK",
+          "quote": "[REDACTED_PII:EMAIL]",
+          "reasonZh": "检测到个人隐私或联系方式泄露（类型：EMAIL），触发 Zero-PII 一票否决红线。",
+          "repairZh": "立即清除所有个人姓名、手机号、微信号、QQ 与个人邮箱，仅保留官方公开商务入口。"
+        }
+      ]
+    },
+    {
+      "id": "P-10",
+      "packId": "hemao",
+      "name": "其他行业混入",
+      "sampleText": "Chipshow C-Slim outdoor LED specs",
+      "sampleUrl": "https://www.derflex.com/tpu-fabric.html",
+      "expectedCodes": [
+        "CROSS_BRAND_CONTAMINATION"
+      ],
+      "actualCodes": [
+        "CROSS_BRAND_CONTAMINATION"
+      ],
+      "blocked": true,
+      "findings": [
+        {
+          "ruleId": "P5",
+          "code": "CROSS_BRAND_CONTAMINATION",
+          "severity": "BLOCK",
+          "quote": "Chipshow",
+          "reasonZh": "检测到跨品牌或内部代号污染（“Chipshow”），严禁混入当前行业包（hemao）公开内容。",
+          "repairZh": "彻底移除“Chipshow”及一切其他品牌产品/域名词，确认目标站点与当前行业包一致。"
+        },
+        {
+          "ruleId": "P5",
+          "code": "CROSS_BRAND_CONTAMINATION",
+          "severity": "BLOCK",
+          "quote": "chipshow.com",
+          "reasonZh": "目标站点“chipshow.com”不属于当前激活行业包（hemao）的授权域名集合。",
+          "repairZh": "核对目标站点域名，禁止跨站交付。"
+        }
+      ]
+    }
+  ]
+}

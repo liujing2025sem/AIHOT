@@ -1,3 +1,4 @@
+import { ACTIVE_PACK } from '@aihot/site/pack';
 import { brandTheme as style, masthead } from './chipshow-brand-theme.ts';
 import { visualPlate } from './studio-visual-plate.ts';
 import type postgres from 'postgres';
@@ -15,11 +16,21 @@ import { draftDocument, finalizeReceipt, zipDraftFiles } from './draft-pack-asse
 import { articleGraph, attachmentMetadata, type AdoptedFigure, type DraftDates } from './studio-interlock-document.ts';
 import { dimensionsSvg, energySvg, rearSealing, salesPdf, tonalSamples } from './outdoor-cslim-artwork.ts';
 
+const outdoorCampaign = (ACTIVE_PACK.slot5Delivery.campaigns as Record<string, Record<string, string>>).outdoorCslim ?? {};
+const outdoorModelName = outdoorCampaign.publicModelName ?? 'Outdoor P6.67';
+const outdoorSeriesShort = outdoorCampaign.seriesShortName ?? 'Outdoor';
+const outdoorGuidePath = outdoorCampaign.guidePath ?? '/guides/outdoor-brightness/';
+const outdoorQuestionPrefix = outdoorCampaign.questionIdPrefix ?? 'GEO-051-';
+const outdoorExplodedCadSource = outdoorCampaign.explodedCadSource ?? 'exploded-cad.jpg';
+const outdoorExplodedCadAsset = outdoorCampaign.explodedCadAsset ?? 'exploded-cad.jpg';
+const outdoorRearRenderSource = outdoorCampaign.rearRenderSource ?? 'rear-casting.png';
+const outdoorRearRenderAsset = outdoorCampaign.rearRenderAsset ?? 'rear-casting.png';
+const outdoorRearCaption = outdoorCampaign.rearCaption ?? 'Blender rendering · 960×960 mm rear casting.';
 const [high, normal] = outdoorCatalog.cabinets;
 const {catalogVersion} = outdoorCatalog;
 const range = (nits:readonly number[]) => nits.map(n => n.toLocaleString('en-US')).join('–')+' nit';
 const highRange = range(high.lamps[0].nitsRange), normalRange = range(normal.lamps[0].nitsRange);
-export const outdoorCatalogClaim = `The C-Slim P6.67 ${high.wMm}×${high.hMm}×${high.dMm} mm cabinet has separate ${normalRange} and ${highRange} catalog configurations.`;
+export const outdoorCatalogClaim = `The ${outdoorModelName} ${high.wMm}×${high.hMm}×${high.dMm} mm cabinet has separate ${normalRange} and ${highRange} catalog configurations.`;
 const local = {externalWrites:0, releaseWritten:false} as const;
 export const outdoorGlobalHold = {siteKey:'GLOBAL', host:CHIPSHOW_SITES.GLOBAL.canonicalHost, status:'HOLD_REGIONAL_SPLIT',
   note:'Select the US or EU project jurisdiction before evaluating the site supply and electricity costs.',
@@ -49,22 +60,22 @@ type ReviewedOverlay = {articleHtml:string; figures:readonly AdoptedFigure[]};
 
 export async function renderOutdoorCslimPack(market:OutdoorMarket, draftVersion:number, binding?:Binding, dates?:DraftDates, highEconomics:Economics = {}, reviewed?:ReviewedOverlay) {
   const host = CHIPSHOW_SITES[market].canonicalHost;
-  const canonical = binding?.canonicalUrl ?? `https://${host}/guides/c-slim-outdoor-brightness/`;
+  const canonical = binding?.canonicalUrl ?? `https://${host}${outdoorGuidePath}`;
   assertDraftTargets(market,canonical,[],binding?.csmManagedPaths);
-  const questionId = 'CS-GEO-051-'+market;
+  const questionId = outdoorQuestionPrefix+market;
   const {hz,volts} = marketSupply[market], {standards,currency} = electricalBasis[market];
   const basis = `Project service ${volts.map(v => v+'V').join(' / ')} at ${hz}Hz. Review against ${standards.join(' / ')}. Use the project tariff in ${currency} per kWh.`;
   const title = market === 'US' ? 'Which brightness fits a US outdoor sign?' : 'Which brightness fits an EU outdoor display?';
-  const lead = `Compare the two C-Slim P6.67 cabinets against the sunlight at your ${market} site and the hours the display will run. The ${highRange} option requires a power supply review before a formal quote. Bring the site voltage, phase arrangement and electricity tariff so engineering can assess the installation and estimate its running cost.`;
+  const lead = `Compare the two ${outdoorModelName} cabinets against the sunlight at your ${market} site and the hours the display will run. The ${highRange} option requires a power supply review before a formal quote. Bring the site voltage, phase arrangement and electricity tariff so engineering can assess the installation and estimate its running cost.`;
   const faqs = [{q:'What should I bring to the power review?', a:'Bring a supply drawing, photos of the viewing direction and a daily operating schedule. Identify how the site feed will supply the cabinet input.'},
     {q:'How is annual electricity cost calculated?', a:'Multiply average cabinet power in kilowatts by operating hours per year and the local energy rate. Use a dated bill for the project site.'},
-    {q:'Which records confirm availability and approvals?', a:'Request a dated C-Slim local warehouse inventory record for the exact cabinet revision. Ask for the matching conformity documents when preparing the project submittal.'}];
+    {q:'Which records confirm availability and approvals?', a:`Request a dated ${outdoorSeriesShort} local warehouse inventory record for the exact cabinet revision. Ask for the matching conformity documents when preparing the project submittal.`}];
   const header = masthead(market+' outdoor displays');
-  const assembly = await visualPlate('t04-cslim-exploded-cad.jpg','cslim-exploded-cad.jpg','CAD',
+  const assembly = await visualPlate(outdoorExplodedCadSource,outdoorExplodedCadAsset,'CAD',
     'Exploded louver modules, frame, perimeter gasket, power bay and rear door with four detail views',
     'Exploded weatherproof CAD schematic · Louver face, perimeter frame, compression gasket, sealed power bay and latched rear door. Request spray-test footage for the selected cabinet revision.');
-  const rear = await visualPlate('t04_r4_cslim_960x960_blender_rear.png','cslim-960x960-rear.png','R4',
-    'Rear casting with reinforcing ribs and central power box','Blender rendering · C-Slim 960×960 mm rear casting.');
+  const rear = await visualPlate(outdoorRearRenderSource,outdoorRearRenderAsset,'R4',
+    'Rear casting with reinforcing ribs and central power box',outdoorRearCaption);
   const html = (name:string, description:string, body:string) => draftDocument({...attachmentMetadata(name,description,canonical,title,dates),
     style, engineeringBasis:basis, scriptSrc:'brightness.js', body:header+'<main><h1>'+escape(name)+'</h1>'+body+'</main>'});
   const options = ([{variantId:normal.id,lamp:'std'},{variantId:high.id,lamp:'high-bright'}] as const).map(selection => {
@@ -149,8 +160,8 @@ export async function compileOutdoorCslimPack(db:postgres.Sql,input:InterlockDra
   const {page,verdict,topicBridge,downgradedClaims} = await dryRunInterlockPreflight(db,input);
   if (!page) return {ok:false,errorCode:verdict.failures[0],verdict,...local} as const;
   const review = page.studio.review, market = review.site;
-  if (market === 'GLOBAL' || (requestedMarket && market !== requestedMarket) || review.projectJurisdiction !== market
-    || review.contentScope !== market || topicBridge?.questionId !== 'CS-GEO-051-'+market)
+  if ((market !== 'US' && market !== 'EU') || (requestedMarket && market !== requestedMarket) || review.projectJurisdiction !== market
+    || review.contentScope !== market || topicBridge?.questionId !== outdoorQuestionPrefix+market)
     return {ok:false,errorCode:'OUTDOOR_TOPIC_MISMATCH',...local} as const;
   const verified = new Set(page.claims.map(c=>c.text));
   if (downgradedClaims.length || !review.proposedClaims.includes(outdoorCatalogClaim) || review.proposedClaims.some(c=>!verified.has(c))

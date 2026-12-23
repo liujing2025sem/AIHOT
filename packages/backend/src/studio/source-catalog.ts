@@ -1,8 +1,8 @@
 // Read-only 92-site source catalog & EU/NA tender intelligence deep module.
-// Strictly offline: reads industry/source-catalog.json only, makes zero outbound network calls,
+// Strictly offline: reads the active pack’s source-catalog.json only, makes zero outbound network calls,
 // never mutates active crawl sources, never inserts studio_questions, and never enqueues studioPrep jobs.
 import { chipshowInternalBrand } from '@aihot/site/editorial';
-import { readFileSync } from 'node:fs';
+import { hasCrawlRoster, industryData } from '../industry.ts';
 import {
   CATALOG_CATEGORIES,
   CATALOG_REGIONS,
@@ -40,8 +40,8 @@ let cachedCatalog: SourceCatalogFile | null = null;
 /** Loads and validates the versioned 92-site catalog JSON from disk (cached in-process). */
 export function loadSourceCatalog(): SourceCatalogFile {
   if (cachedCatalog) return cachedCatalog;
-  const raw = readFileSync(new URL('../../../../industry/source-catalog.json', import.meta.url), 'utf8');
-  cachedCatalog = sourceCatalogFileSchema.parse(JSON.parse(raw));
+  if (!hasCrawlRoster) throw Object.assign(new Error('当前行业未配置采集目录。请在买家问题中使用已核实的原文链接。'), { statusCode: 422 });
+  cachedCatalog = sourceCatalogFileSchema.parse(industryData('source-catalog.json'));
   return cachedCatalog;
 }
 

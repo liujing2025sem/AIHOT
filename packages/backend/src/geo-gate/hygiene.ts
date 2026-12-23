@@ -1,16 +1,19 @@
+import { ACTIVE_PACK, packRegExp } from '@aihot/site/pack';
 import type { Site } from '../kb-ingest/policy.ts';
 
-// Seam-1 v2.0 + Wave-12 Canonical v2.2 patterns. Only the rule name leaves the scanner, never the matched PII.
-const patterns = {
+// Seam-1 v2.0 + Wave-12 Canonical v2.2 patterns projected from active pack. Only the rule name leaves the scanner, never the matched PII.
+const redlines = ACTIVE_PACK.slot2Strategy.l2EvidenceAndRedlines;
+const euNonWww = ACTIVE_PACK.slot1Identity.euNonWwwBlock;
+const patterns: Record<string, RegExp> = {
   CJK:/[\u3400-\u9fff]/,
-  COMPETITOR:/\b(?:unishine|unishineled|absen|unilumin|daktronics|samsung|lg\b|roe\s*visual|ledx|leyard|liantronics|barco|sony|planar|aihot|hemao|mingpu)\b/i,
-  QUARANTINED_PATENT:/\bUS10009589B2\b|明普|禾茂/i,
+  COMPETITOR: packRegExp(redlines.competitorLeakPattern),
+  QUARANTINED_PATENT: packRegExp(redlines.quarantinedTermsPattern),
   EMAIL:/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/i,
   PHONE:/(?:\+\d{1,3}[\s.-]?)(?:\(?\d{2,4}\)?[\s.-]?){2,4}\d{3,4}/,
   CRM_ID:/\b[0-9a-f]{24}\b/, IBAN:/\b[A-Z]{2}\d{2}[A-Z0-9]{11,30}\b/,
   OBSOLETE_VOLTAGE:/\b110[\s\-–]*v(?:ac|olts?)?\b/i, ZERO_DB:/\b0\s*db\b/i,
   INTERNAL_TOKEN:/\b(?:SPEC_CATALOG_BOUND|EXTERNAL_AUTHORITY_REF|UPSTREAM_SUPPLIER_REF|FIRST_PARTY_MEASURED|CFG-[a-f0-9]+|NEEDS_PM_VERIFY|UNKNOWN)\b/,
-  WWW_EU:/www\.chipshow\.eu/i,
+  ...(euNonWww ? { WWW_EU: new RegExp(euNonWww.pattern, 'i') } : {}),
 };
 
 const EU_FORBIDDEN_US_REG = /\b(?:UL\s*48|UL\s*1433|NFPA\s*70|NEC(?:\s+Article)?\b|FCC\s*Part\s*15|120\s*V|208\s*V|240\s*V|277\s*V|60\s*Hz|AHJ|US\s+local\s+warehouse)\b/i;

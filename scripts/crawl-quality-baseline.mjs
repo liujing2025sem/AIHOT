@@ -5,8 +5,8 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 const root = fileURLToPath(new URL('../',import.meta.url));
 const read = name => JSON.parse(readFileSync(path.join(root,name),'utf8'));
-const sources = read('industry/sources.json').sources;
-const plan = read('industry/led-source-plan.json');
+const sources = read('packs/chipshow/industry/sources.json').sources;
+const plan = read('packs/chipshow/industry/led-source-plan.json');
 const preview = read('tests/fixtures/editorial-preview-20261103.json');
 const verification = readFileSync(path.join(root,'docs/led-source-verification.md'),'utf8');
 function uniqueIds(values,label){

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { ACTIVE_PACK } from '@aihot/site/pack';
 import type { SourceCatalogResponse } from '@aihot/contracts/source-catalog';
 import { energyCostBlock, interfaceMatrix, projectOpportunityCard, tariffs, type EnergyInputs } from '@aihot/contracts/studio-customer-assets';
 import { CopyActionButton } from './ui';
@@ -9,6 +10,11 @@ const fields: [keyof EnergyInputs,string][] = [
   ['capital','初始投入（可选）'],['annualService','每年维护费（可选）'],
 ];
 export function CustomerAssets() {
+  if (!ACTIVE_PACK.slot4Editorial.energyBudgetHeading || !ACTIVE_PACK.slot3Sources.editorialSourceIds.length) return null;
+  return <EnergyAndProcurement />;
+}
+
+function EnergyAndProcurement() {
   const [open,setOpen]=useState(false);
   const [samples,setSamples]=useState<SourceCatalogResponse['procurementExamples']>([]);
   const [error,setError]=useState(false);

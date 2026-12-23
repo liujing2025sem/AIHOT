@@ -1,0 +1,1 @@
+Use only provided calculations. If a calculation is absent, request the inputs or evidence. Never invent dimensions, performance, delivery times or prices.

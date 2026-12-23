@@ -1,3 +1,4 @@
+import { ACTIVE_PACK } from '@aihot/site/pack';
 import type { z } from 'zod';
 import {
   belongsToSite,
@@ -140,7 +141,7 @@ export function generateContent(
     const urls = new Map(approvedPages.filter((p) => belongsToSite(p.url, site)).map((p) => [p.url, p.title]));
     if (urls.size)
       content =
-        '# Chipshow\n\n## Pages\n\n' +
+        `${ACTIVE_PACK.slot4Editorial.llmsTitlePrefix}\n\n## Pages\n\n` +
         [...urls].map(([u, t]) => '- [' + t.replace(/[[\]\r\n]/g, ' ') + '](' + u + ')').join('\n');
     sources.push(...urls.keys());
   } else if (input.kind === 'FAQ') {

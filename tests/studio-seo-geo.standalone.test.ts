@@ -283,7 +283,7 @@ test('receipt status preserves the strongest outstanding qualification across cu
 test('filtered outcomes load with one board GET', async t => {
   const {createServer} = await import('vite');
   const vite = await createServer({root:path.resolve('apps/web'), configFile:false, appType:'custom',
-    server:{middlewareMode:true, hmr:false}, optimizeDeps:{noDiscovery:true}, resolve:{preserveSymlinks:true, tsconfigPaths:true}});
+    server:{middlewareMode:true, hmr:false}, optimizeDeps:{noDiscovery:true}, resolve:{tsconfigPaths:true}});
   t.after(() => vite.close());
   const {loader} = await vite.ssrLoadModule('/app/routes/admin/studio-seo-geo.tsx');
   const scope = {view:'outcomes', origin:'isolated_fixture', site:'eu', canonicalUrl:'https://chipshow.eu/guides/cabinet/',

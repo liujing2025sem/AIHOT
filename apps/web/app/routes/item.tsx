@@ -317,7 +317,6 @@ function ItemView({ item }: { item: SiteItemDetail }) {
   const isX = item.channel === "x" && !!item.x;
   // Without a reliable date from the original, the time shown is when it was collected, labelled as such.
   const shownAt = item.publishedAt ?? item.discoveredAt;
-  const timeLabel = item.publishedAt ? "发布时间" : "收录时间";
   const summaryOnly = item.readingMode === "summary-only";
   const showOutline = item.outline.length >= 3;
   // Imported local drafts can point back to themselves; their actual citations live in the body.
@@ -392,14 +391,26 @@ function ItemView({ item }: { item: SiteItemDetail }) {
   // Rails: the piece's facts on the left (wide screens), the editor's notes on the right, the outline
   // under the facts (or under the notes when only the right rail shows).
   const facts = (
-    <RailSection title="来源">
+    <RailSection title="来源与双时效">
       <div className="text-[14px] font-semibold leading-snug text-ink">{isX ? item.x!.authorName : item.source.name}</div>
       <div className="mt-1 text-[12.5px] leading-relaxed text-ink-3">
-        {isX ? `@${item.x!.handle} · X` : item.author ?? hostOf(item.links.original)}
+        {isX ? `@${item.x!.handle} · X` : (
+          <a href={originalHref} target={selfOriginal ? undefined : "_blank"} rel="noopener noreferrer" className="break-all text-accent hover:underline">
+            {item.author ? `${item.author} · ` : ""}{hostOf(item.links.original) || item.links.original} ↗
+          </a>
+        )}
       </div>
-      <div className="mt-3 text-[12px] text-ink-4">{timeLabel}</div>
-      <time dateTime={shownAt} className="mono mt-0.5 block text-[12.5px] text-ink-2">
-        {fullDateTime(shownAt)}
+      <div className="mt-3 text-[12px] text-ink-4">信源发布时间</div>
+      {item.publishedAt ? (
+        <time dateTime={item.publishedAt} className="mono mt-0.5 block text-[12.5px] text-ink-2">
+          {fullDateTime(item.publishedAt)}
+        </time>
+      ) : (
+        <div className="mt-0.5 text-[12.5px] text-ink-3">未知（原文未提供发布日）</div>
+      )}
+      <div className="mt-2.5 text-[12px] text-ink-4">采编收录/核验时间</div>
+      <time dateTime={item.discoveredAt} className="mono mt-0.5 block text-[12.5px] text-ink-2">
+        {fullDateTime(item.discoveredAt)}
       </time>
       <div className="mt-0.5 text-[12px] text-ink-4" suppressHydrationWarning>
         {relativeTime(shownAt)}
@@ -470,12 +481,19 @@ function ItemView({ item }: { item: SiteItemDetail }) {
         <div className="sticky top-0 z-20 -mx-2 hidden bg-bg/95 px-2 py-1.5 backdrop-blur lg:block 2xl:hidden">{backButton}</div>
         <article className="pb-6 pt-3 lg:pt-2 2xl:pt-1">
           <div className={`flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[13px] text-ink-3 2xl:hidden ${isX ? "" : "mb-3"}`}>
-            <span className="font-semibold text-ink-2">{isX ? item.x!.authorName : item.source.name}</span>
+            <a href={originalHref} target={selfOriginal ? undefined : "_blank"} rel="noopener noreferrer" className="font-semibold text-ink-2 hover:text-accent hover:underline">
+              {isX ? item.x!.authorName : item.source.name}{!isX && hostOf(item.links.original) ? ` · ${hostOf(item.links.original)} ↗` : ""}
+            </a>
             {isX && <span>· @{item.x!.handle} · X</span>}
             {item.author && !isX && <span>· {item.author}</span>}
             <span>·</span>
-            {!item.publishedAt && <span>收录于</span>}
-            <time dateTime={shownAt} className="mono">{fullDateTime(shownAt)}</time>
+            <span>信源发布：{item.publishedAt ? <time dateTime={item.publishedAt} className="mono">{fullDateTime(item.publishedAt)}</time> : "未知"}</span>
+            <span>·</span>
+            {item.verifiedAt ? (
+              <span>采编核验：<time dateTime={item.verifiedAt} className="mono">{fullDateTime(item.verifiedAt)}</time></span>
+            ) : (
+              <span>收录时间：<time dateTime={item.discoveredAt} className="mono">{fullDateTime(item.discoveredAt)}</time>（待核）</span>
+            )}
             <span suppressHydrationWarning>· {relativeTime(shownAt)}</span>
             {item.selected && (
               <span className="ml-1 lg:hidden">

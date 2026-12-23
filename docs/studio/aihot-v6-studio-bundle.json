@@ -1,0 +1,1165 @@
+{
+  "schemaVersion": "aihot-studio-demo-bundle/1",
+  "mode": "OFFLINE_SANDBOX",
+  "apiBindingPlaceholder": "/api/admin/studio/seo-geo/v4/",
+  "packOrder": [
+    "b2b-universal",
+    "chipshow",
+    "hemao",
+    "zhufu-logistics"
+  ],
+  "packHashes": {
+    "b2b-universal": "5595cfa6a995dd31fea526130d714f6107096b76b7b5fda43ea1bb5b0d480f12",
+    "chipshow": "6222a375adb6d2e2ca0c6f973e99a46fbf64612aa8f0ece0cf2df15ef17644ee",
+    "hemao": "21875e9405713e14ef05a8a2ca596d39b6035840f94ed7f129b045740f4e000a",
+    "zhufu-logistics": "1295502eb9d86e0b728a4a40b626db4ab366a1b6219261257650349bea92e5bf"
+  },
+  "bundleSha256": "e5c5d5b1f1efb2c291f65d98351c9a49fdc8e5e114475895c47e5a4a4fff3ba8",
+  "packs": {
+    "b2b-universal": {
+      "packId": "b2b-universal",
+      "sourceSha256": "5595cfa6a995dd31fea526130d714f6107096b76b7b5fda43ea1bb5b0d480f12",
+      "displayName": "通用 B2B 建站 GEO 基线包（Playbook L0–L3 × Innflows 四中心）",
+      "brandName": "B2B Universal",
+      "industryLabel": "通用 B2B 工业制造与跨境贸易",
+      "industryLabelEn": "Universal B2B Manufacturing & Cross-Border Trade",
+      "deliveryMode": "universal_sandbox",
+      "ownedSites": [],
+      "independentWritingSites": [],
+      "l0BrandSoul": {
+        "positioning": "面向所有 B2B 出海工厂、供应链服务商与技术制造企业的零内核代码行业基线包：复用同一防幻觉采编、双时效校验、建站 GEO 体检与 4 维归因引擎，仅需填入 5 槽业务配置即可上线新行业。",
+        "differentiators": [
+          "L0（单企实例）→ L1（通用商业机制）→ L2（跨行业元规则）→ L3（行业参数槽）四层清晰解耦",
+          "Innflows 四中心闭环：真实买家意图采集 → 官网 GEO 体检 → 防幻觉采编工坊 → 净毛利归因复测",
+          "0 行内核代码即可接入新垂直行业，默认开启 Zero-PII、双时效分离与一手来源强制锚定"
+        ],
+        "proofBoundary": "本基线包不预设任何具体品牌、产品参数或历史财报数据；所有公开数值、标准认证与交付承诺必须由具体行业包填写经核验的一手证据后方可放行。"
+      },
+      "l1BuyerPainMap": {
+        "primaryBuyers": [
+          "B2B 研发与技术选型工程师",
+          "跨境采购与供应链评估负责人",
+          "质量合规与法规审核岗",
+          "企业老板与项目终审决策人"
+        ],
+        "searchIaDimensions": [
+          "采购任务 (Job-to-be-Done)",
+          "技术规格与边界 (Spec & Boundary)",
+          "合规标准 (Compliance)",
+          "交付与验证 (Delivery & Trial)"
+        ],
+        "topBuyerQuestions": [
+          "What verifiable specification boundaries and operating limits determine supplier qualification?",
+          "Which primary standards or official test methods apply to this B2B buyer scenario?",
+          "How can buyers compare two supplier quotes on an identical scope and currency basis?",
+          "What evidence proves delivery reliability without relying on unverified superlatives?"
+        ]
+      },
+      "l3ParameterSlots": {
+        "productOrServiceLines": [
+          "Core B2B Offer A (Configure per tenant)",
+          "Core B2B Service B (Configure per tenant)"
+        ],
+        "commercialConstraints": [
+          "缺失关键询价条件时先输出最多 3 个澄清追问，严禁在条件不全时拍脑袋报总价",
+          "所有公开参数、交期、库存与认证必须绑定可复核来源与核验日期"
+        ],
+        "deliveryAndInventoryRules": [
+          "范围变更触发未覆盖成本暂停门禁（Meta-Rule R01），由对应成本责任人核准后再放行"
+        ],
+        "certificationMatrix": [
+          "Configure jurisdiction-specific primary standards per industry pack"
+        ],
+        "visualTemplates": [
+          "spec-comparison-matrix",
+          "process-boundary-diagram",
+          "rfq-gap-checklist"
+        ],
+        "conversionHooks": [
+          "Answer-First 首段直答",
+          "低摩擦带上下文询盘表单",
+          "同口径规格与报价自查清单"
+        ]
+      },
+      "strategicLanes": [
+        {
+          "key": "buyer_education",
+          "label": "买家选型教育与边界问答（捕获搜索需求）",
+          "shortLabel": "选型教育 · 边界问答",
+          "strategy": "围绕真实买家自然语言问题编写 Answer-First 直答页，把模糊搜索收敛到具体选型边界。"
+        },
+        {
+          "key": "compliance_and_evidence",
+          "label": "一手标准与合规证据中心",
+          "shortLabel": "合规标准 · 一手证据",
+          "strategy": "以可点击官方直链与双时效卡片建立跨国 B2B 信任，拒绝二手洗稿与裸域名。"
+        },
+        {
+          "key": "rfq_conversion",
+          "label": "高意向询价与同口径对照页",
+          "shortLabel": "询价对照 · 高意向转化",
+          "strategy": "用 3 项必填低摩擦表单继承页面上下文，把 AI 搜索流量导向可执行询盘。"
+        }
+      ],
+      "complianceRedlines": [
+        {
+          "id": "UNI-REDLINE-01",
+          "code": "UNVERIFIED_ABSOLUTE_CLAIM",
+          "severity": "BLOCK",
+          "pattern": "全球第一|100%\\s*零缺陷|绝对零事故|无条件保证|\\b(?:world['’]?s\\s+#1|100%\\s+zero\\s+defect|unconditional\\s+guarantee|best\\s+in\\s+the\\s+world)\\b",
+          "flags": "iu",
+          "reasonZh": "触发通用 B2B 合规红线：禁止无第三方独立证据支撑的绝对化或最高级断言。",
+          "rewriteSuggestionZh": "改写为带适用条件、测试边界与一手参考出处的客观表述。",
+          "appliesTo": [
+            "all"
+          ]
+        }
+      ],
+      "zeroPiiRequired": true,
+      "internalBrandLeakPattern": {
+        "source": "\\b(?:aihot|chipshow|chipshowledusa|c-?slim|c-?max|unishine|unishineled|novastar|nationstar|hemao|hemaotextiles|zhufu|zhufulogistics|zfgjwl)\\b|齐普|国星|诺瓦|禾茂|祝福物流",
+        "flags": "i"
+      },
+      "registeredCmsQueryKeys": {},
+      "structuredSyncEndpoints": [
+        {
+          "path": "/llms.txt",
+          "label": "通用站点 GEO 索引",
+          "format": "txt",
+          "requiredFields": [
+            "guides",
+            "boundaries"
+          ]
+        }
+      ],
+      "verifiedPrimarySources": [],
+      "aiStudioDemo": {
+        "headlineZh": "通用 B2B · 采购规格与证据清单",
+        "sublineZh": "尚未登记本行业的一手信源。可演练问法和结构，补齐资料后再核验。",
+        "stageLabelZh": "通用待配置模板",
+        "geoBeforeAfter": {
+          "pageTitle": "Buyer specification checklist",
+          "targetUrl": "/guides/buyer-specification-checklist/",
+          "beforeSnippet": "Our company offers quality solutions to buyers worldwide. Contact us to learn more.",
+          "inquiryPrompt": "Which application, operating limits and acceptance criteria should the supplier review?",
+          "beforeIssues": [
+            "没有让买家说明用途和验收条件",
+            "尚未提供可核对出处"
+          ],
+          "afterHighlights": [
+            "先说明规格对照办法",
+            "询价保留应用场景，原始证据仍待补齐"
+          ],
+          "answerFirstSnippet": "Compare offers using the same application, operating limits and acceptance criteria. Ask each supplier to identify the document that supports each proposed value. Keep any unverified claims open until the applicable source and scope have been checked.",
+          "structuredBlockJson": {
+            "@context": "https://schema.org",
+            "@type": "Article",
+            "headline": "Buyer specification checklist"
+          }
+        },
+        "poisonDemoIds": [
+          "P-09"
+        ],
+        "svgSpec": {
+          "id": "b2b-buyer-checks",
+          "title": "采购核对模板",
+          "subtitle": "填入行业事实后重新核对",
+          "metrics": [
+            {
+              "label": "买家问题",
+              "value": "应用场景",
+              "note": "准备解决什么问题"
+            },
+            {
+              "label": "规格",
+              "value": "边界条件",
+              "note": "哪些条件必须满足"
+            },
+            {
+              "label": "资料",
+              "value": "待补来源",
+              "note": "加入可核对的一手文件"
+            },
+            {
+              "label": "验收",
+              "value": "待确认",
+              "note": "说明采购方如何验收"
+            }
+          ]
+        }
+      }
+    },
+    "chipshow": {
+      "packId": "chipshow",
+      "sourceSha256": "6222a375adb6d2e2ca0c6f973e99a46fbf64612aa8f0ece0cf2df15ef17644ee",
+      "displayName": "Chipshow 齐普光电 · 商用 LED 商显 GEO 采编包",
+      "brandName": "Chipshow",
+      "industryLabel": "商用 LED 商显",
+      "industryLabelEn": "Commercial LED Display",
+      "deliveryMode": "wordpress_matrix",
+      "ownedSites": [
+        {
+          "releaseKey": "GLOBAL",
+          "geoKey": "global",
+          "ownedDomain": "chipshow.com",
+          "label": "Chipshow Global"
+        },
+        {
+          "releaseKey": "US",
+          "geoKey": "us",
+          "ownedDomain": "chipshowledusa.com",
+          "label": "Chipshow US"
+        },
+        {
+          "releaseKey": "EU",
+          "geoKey": "eu",
+          "ownedDomain": "chipshow.eu",
+          "label": "Chipshow EU"
+        }
+      ],
+      "independentWritingSites": [
+        "unishineled.com"
+      ],
+      "l0BrandSoul": {
+        "positioning": "面向北美、欧洲与全球商显集成商的高可靠商用 LED 显示制造商，聚焦 5–30㎡ 中小工程选型、CAD 排布协同与美/荷本地仓交付。",
+        "differentiators": [
+          "美/荷本地现货仓支撑常规现货系列快速调拨（须以实时库存核查为准）",
+          "工程化 CAD 排布与荷载分离协同",
+          "北美 UL 48 / FCC 与欧盟 CE / EN 55032 分站点合规隔离"
+        ],
+        "proofBoundary": "所有亮度、功耗、交期、库存与认证表述均须锚定已批准型号规格书、一手上游文档或工程签批记录，禁止将部件参数写成整屏实测。"
+      },
+      "l1BuyerPainMap": {
+        "primaryBuyers": [
+          "北美户外招牌与商显集成商",
+          "欧盟商显与道路交通分销商",
+          "中非/拉美户外 DOOH 工程总包商",
+          "市政交通与舞台租赁系统集成商"
+        ],
+        "searchIaDimensions": [
+          "应用场景",
+          "安装方式",
+          "点间距与箱体尺寸",
+          "法域电气标准"
+        ],
+        "topBuyerQuestions": [
+          "How many C-MAX-A cabinets cover a 4K UHD picture?",
+          "Which brightness fits a US or EU outdoor LED display?",
+          "Does NovaStar MX40 Pro support Low Latency and Genlock simultaneously?",
+          "How to estimate annual electricity cost and breaker sizing for commercial outdoor LED signs?"
+        ]
+      },
+      "l3ParameterSlots": {
+        "productOrServiceLines": [
+          "C-Slim",
+          "C-Smart",
+          "C-Lite Plus",
+          "C-Max",
+          "C-Easy",
+          "C-Shine Plus",
+          "C-Fit",
+          "C-Alloy"
+        ],
+        "commercialConstraints": [
+          "美/荷仓现货仅限适用系列并须以实时库存回执为准",
+          "户外高亮度（>=10,000 nit）正式报价前须经 PSU 工程复核",
+          "全球站不混写美标 120V/UL48 与欧标 230V/CE 地区承诺"
+        ],
+        "deliveryAndInventoryRules": [
+          "WordPress 三站（chipshow.com / chipshowledusa.com / chipshow.eu）独立隔离",
+          "独立站 unishineled.com 与齐普内容和归因彻底隔离"
+        ],
+        "certificationMatrix": [
+          "UL 48",
+          "FCC Part 15",
+          "NEC 600",
+          "CE / EMC 2014/30/EU",
+          "EN 55032",
+          "EN 12966 (VMS Only)"
+        ],
+        "visualTemplates": [
+          "grid-sizer",
+          "bar-compare",
+          "layer-stack",
+          "signal-flow"
+        ],
+        "conversionHooks": [
+          "CAD 排布图与荷载分离协同",
+          "英文投标前置清单",
+          "RFI 澄清函模板"
+        ]
+      },
+      "strategicLanes": [
+        {
+          "key": "defend_lead",
+          "label": "守住领先（户外 DOOH / 交通 VMS）",
+          "shortLabel": "守住领先 · DOOH/VMS",
+          "strategy": "齐普户外/DOOH 与交通 VMS 已有先发优势，持续巡检排名并升级旧页参数与合规指引。"
+        },
+        {
+          "key": "direct_tutorial",
+          "label": "正面攻坚（控制软件实机教程：NovaStar / Colorlight / Linsn / Huidu）",
+          "shortLabel": "正面攻坚 · 控制实机教程",
+          "strategy": "仅凭工程多品牌实机截图、软件版本、步骤与报错复现正面竞争；无实机材料一律 HOLD。"
+        },
+        {
+          "key": "blue_ocean",
+          "label": "抢占蓝海（电费试算 / 亮度法规 / 海运装柜 / 防雷水损）",
+          "shortLabel": "抢占蓝海 · 电费/法规/装柜",
+          "strategy": "竞品尚未占位的真实采购痛点：美欧商业电价试算、夜间调光法规、40HQ 装柜与防雷水损防护。"
+        },
+        {
+          "key": "component_selection",
+          "label": "通用选型与器件（COB / MiP / 电源驱动）",
+          "shortLabel": "通用选型 · COB/MiP/电源",
+          "strategy": "围绕灯珠封装（COB/MiP/SMD）、驱动 IC 与宽压电源原厂规格建立可引用选型矩阵。"
+        }
+      ],
+      "complianceRedlines": [
+        {
+          "id": "CS-REDLINE-01",
+          "code": "ENGINEERING_SIGNOFF_UNVERIFIED",
+          "severity": "BLOCK",
+          "pattern": "Reviewed\\s+by\\s+Chipshow\\s+Engineering\\s+Team|齐普工程(?:团队|师)(?:审核|审阅|确认)",
+          "flags": "iu",
+          "reasonZh": "未经工程确认记录不得署名为齐普工程团队已审。",
+          "rewriteSuggestionZh": "移除工程团队署名，或先绑定服务端已签核的工程回复记录。",
+          "appliesTo": [
+            "all"
+          ]
+        },
+        {
+          "id": "CS-REDLINE-02",
+          "code": "UNVERIFIED_ABSOLUTE_CLAIM",
+          "severity": "BLOCK",
+          "pattern": "\\b(?:best\\s+in\\s+the\\s+world|number\\s+one\\s+manufacturer|beats\\s+all\\s+competitors|100%\\s+guaranteed|#1\\s+led\\s+manufacturer)\\b",
+          "flags": "i",
+          "reasonZh": "禁止未经第三方独立评测支撑的绝对化最高级宣传断言。",
+          "rewriteSuggestionZh": "改写为带测试条件、型号范围和公开标准出处的客观规格陈述。",
+          "appliesTo": [
+            "all"
+          ]
+        },
+        {
+          "id": "CS-REDLINE-03",
+          "code": "PACK_REDLINE_VIOLATION",
+          "severity": "BLOCK",
+          "pattern": "\\b(?:COEX\\s+VMP\\s+2\\.6|MX40\\s+Pro\\s+(?:firmware\\s+)?V?2\\.6)\\b",
+          "flags": "i",
+          "reasonZh": "本批产品页和手册未证实稿件中的 2.6 版本号。",
+          "rewriteSuggestionZh": "请核对对应型号的固件发布记录。手册修订号和固件版本须分开标注，证据不足时撤下该版本号。",
+          "appliesTo": [
+            "all"
+          ]
+        },
+        {
+          "id": "CS-REDLINE-04",
+          "code": "PACK_REDLINE_VIOLATION",
+          "severity": "BLOCK",
+          "pattern": "\\b(?:absen|unilumin|leyard|roe\\s*visual|daktronics|gloshine|liantronics|ledman|samsung|lg|sony|barco|planar)\\b[^.\\n]{0,80}(?:inferior|cannot\\s+compete|poor\\s+quality|worst|garbage|trash|scam|defective|unreliable|obsolete|outdated)|(?:艾比森|洲明|利亚德|达科|联建|雷曼)[^。\\n]{0,30}(?:劣质|不如|落后|垃圾|质量差|不可靠|无法竞争)",
+          "flags": "iu",
+          "reasonZh": "触发齐普合规红线：禁止点名贬损同行竞争对手。",
+          "rewriteSuggestionZh": "移除同行贬损表述，改为客观陈述自身公开规格与工程边界。",
+          "appliesTo": [
+            "all"
+          ]
+        }
+      ],
+      "zeroPiiRequired": true,
+      "internalBrandLeakPattern": {
+        "source": "\\b(?:aihot|unishine|unishineled|hemao|hemaotextiles|zhufu|zhufulogistics|zfgjwl)\\b|禾茂|祝福物流",
+        "flags": "i"
+      },
+      "registeredCmsQueryKeys": {
+        "www.novastar.tech": {
+          "allowedPaths": [
+            "/product/detail.html",
+            "/download/data.html"
+          ],
+          "requiredKeys": [
+            "catid"
+          ],
+          "uniqueKeys": [
+            "catid",
+            "id",
+            "typeid"
+          ]
+        },
+        "novastar.tech": {
+          "allowedPaths": [
+            "/product/detail.html",
+            "/download/data.html"
+          ],
+          "requiredKeys": [
+            "catid"
+          ],
+          "uniqueKeys": [
+            "catid",
+            "id",
+            "typeid"
+          ]
+        }
+      },
+      "structuredSyncEndpoints": [
+        {
+          "path": "/llms.txt",
+          "label": "AI 站点导航索引",
+          "format": "txt",
+          "requiredFields": [
+            "siteUrl",
+            "guides"
+          ]
+        },
+        {
+          "path": "/openapi-v1.json",
+          "label": "公开只读 API 契约",
+          "format": "json",
+          "requiredFields": [
+            "openapi",
+            "paths"
+          ]
+        }
+      ],
+      "verifiedPrimarySources": [
+        {
+          "id": "novastar-mx40-pro-manual-v150",
+          "publisher": "NovaStar",
+          "title": "MX40 Pro LED Display Controller User Manual V1.5.0",
+          "url": "https://oss.novastar.tech/uploads/2025/09/MX40-Pro-LED-Display-Controller-User-Manual-V1.5.0.pdf#page=30",
+          "source_published_at": "2025-09-30",
+          "editorial_verified_at": "2026-12-23T10:38:25Z",
+          "http_status": 200,
+          "content_sha256": "592444fbce1d783eb1f15d9e1998df649fe8cbd6d5c9a7123b0cdab6b6ea0569",
+          "anchor_quote": "When low latency is enabled, the sync source cannot be set to Genlock.",
+          "evidence_scope": "This manual describes the low latency and Genlock settings. It does not identify the firmware installed on a particular controller.",
+          "topic_tags": [
+            "control-software",
+            "COEX",
+            "MX40 Pro"
+          ],
+          "freshness_class": "evergreen_spec"
+        },
+        {
+          "id": "novastar-mx40-pro-product-detail",
+          "publisher": "NovaStar",
+          "title": "NovaStar MX40 Pro product comparison and downloads",
+          "url": "https://www.novastar.tech/product/detail.html?catid=2&id=49",
+          "source_published_at": "UNKNOWN",
+          "editorial_verified_at": "2026-12-23T10:38:27Z",
+          "http_status": 200,
+          "content_sha256": "a1d1daf144e731e8fa9ae930a14653350585afb5f209f094e2f36522e0b1b7f4",
+          "anchor_quote": "MX40 Pro V1.5.1 Specification V1.5.0 User Manual V1.5.0 Firmware 1.5.0",
+          "evidence_scope": "The download list identifies the files available for this model. Confirm the installed firmware before choosing an update.",
+          "topic_tags": [
+            "control-software",
+            "COEX",
+            "MX40 Pro"
+          ],
+          "freshness_class": "evergreen_spec"
+        },
+        {
+          "id": "nationstar-mip0404-20240506",
+          "publisher": "Nationstar",
+          "title": "看！国星光电MIP产品长这样",
+          "url": "https://www.nationstar.com/home/content/3184",
+          "source_published_at": "2024-05-06",
+          "editorial_verified_at": "2026-12-23T10:38:29Z",
+          "http_status": 200,
+          "content_sha256": "08e5b45b690f56871c1664ec78211fb8246b08d6d428a63c348ded312fd5e8e7",
+          "anchor_quote": "图中显示的是国星光电可实现量产的最小器件MIP0404",
+          "evidence_scope": "This announcement describes component production at the time of publication. Check current availability and the module design separately.",
+          "topic_tags": [
+            "components-ics",
+            "MiP",
+            "MIP0404"
+          ],
+          "freshness_class": "historical_reference"
+        },
+        {
+          "id": "nationstar-mip0404-en-20240506",
+          "publisher": "Nationstar",
+          "title": "Look! This is what NATIONSTAR's MIP products look like",
+          "url": "https://www.nationstar.com/nationstar/content/2041328745236709378",
+          "source_published_at": "2024-05-06",
+          "editorial_verified_at": "2026-12-23T10:38:30Z",
+          "http_status": 200,
+          "content_sha256": "813b3be13a7e0e4fcd27c44411c06c5ced9cc7972cff1c6cc0234346d301895f",
+          "anchor_quote": "The picture shows NATIONSTAR's mass-producible smallest device, the MIP0404",
+          "evidence_scope": "This article documents the component shown at the event. It does not establish the specifications of a finished display.",
+          "topic_tags": [
+            "components-ics",
+            "MiP",
+            "MIP0404"
+          ],
+          "freshness_class": "historical_reference"
+        }
+      ],
+      "aiStudioDemo": {
+        "headlineZh": "齐普光电 · 控制器同步设置核对",
+        "sublineZh": "核对手册中的运行限制，分清产品页、手册修订版与设备固件。",
+        "stageLabelZh": "全球、美国、欧洲三站",
+        "geoBeforeAfter": {
+          "pageTitle": "MX40 Pro synchronization settings",
+          "targetUrl": "/guides/mx40-pro-low-latency-genlock-boundary/",
+          "beforeSnippet": "Our controller offers advanced synchronization and flexible latency settings. Contact us for more details.",
+          "inquiryPrompt": "Which controller, installed firmware and synchronization source will your project use?",
+          "beforeIssues": [
+            "没有回答两个选项能否同时使用",
+            "没有指向具体手册，也没有询问现有设置"
+          ],
+          "afterHighlights": [
+            "首段给出特定工作模式的限制",
+            "核对手册原文，询问现场固件和同步源"
+          ],
+          "answerFirstSnippet": "When low latency is enabled on the MX40 Pro, the sync source cannot be set to Genlock. Check the installed firmware and the required sync source before choosing a configuration. The revision printed on the user manual identifies the document, not the firmware running on a controller.",
+          "structuredBlockJson": {
+            "@context": "https://schema.org",
+            "@type": "TechArticle",
+            "headline": "MX40 Pro synchronization settings"
+          }
+        },
+        "poisonDemoIds": [
+          "P-01",
+          "P-02",
+          "P-03",
+          "P-04",
+          "P-05",
+          "P-06"
+        ],
+        "svgSpec": {
+          "id": "chipshow-controller-checks",
+          "title": "同步设置核对单",
+          "subtitle": "把原文限制与项目配置分开确认",
+          "metrics": [
+            {
+              "label": "设备",
+              "value": "MX40 Pro",
+              "note": "先核实项目控制器型号"
+            },
+            {
+              "label": "工作模式",
+              "value": "Low Latency",
+              "note": "确认低延迟模式是否开启"
+            },
+            {
+              "label": "同步源",
+              "value": "Genlock",
+              "note": "低延迟开启时不能选择该同步源"
+            },
+            {
+              "label": "版本",
+              "value": "设备固件待核",
+              "note": "手册版本不能充当设备版本"
+            }
+          ]
+        }
+      }
+    },
+    "hemao": {
+      "packId": "hemao",
+      "sourceSha256": "21875e9405713e14ef05a8a2ca596d39b6035840f94ed7f129b045740f4e000a",
+      "displayName": "禾茂塑胶 HEMAO · 涂层与复合技术纺织品建站 GEO 预部署包",
+      "brandName": "HEMAO",
+      "industryLabel": "涂层与复合技术纺织品（TPU/PVC）",
+      "industryLabelEn": "Coated & Laminated Technical Textiles",
+      "deliveryMode": "static_predeploy",
+      "ownedSites": [
+        {
+          "releaseKey": "GLOBAL",
+          "geoKey": "global",
+          "ownedDomain": "hemaotextiles.example",
+          "label": "HEMAO Pre-Deployment Website"
+        }
+      ],
+      "independentWritingSites": [],
+      "l0BrandSoul": {
+        "positioning": "面向欧美户外防水干袋、医疗气室、充气组件及客供基材复合厂家的 TPU/PVC 复合技术纺织品制造与贴合加工服务商。",
+        "differentiators": [
+          "严格区分整幅材料采购（MATERIAL_SALE）与客供基材贴合（CONTRACT_PROCESSING）两条业务路径",
+          "围绕防水干袋三部位（卷口/袋身/袋底转角）与高频焊（HF/RF Welding）接缝截面提供工程选材指引",
+          "常备现货样（核库存裁取）与付费开机定制样边界清晰，支持品牌给包厂的双语面料指定单与双联布卷标签"
+        ],
+        "proofBoundary": "仅承诺厂内四工序自检观察（来料/流延贴合/高频试焊条/出货核卷）且不挂外部标准号（Rule 0）；严禁承诺成品干袋整包 100% 不漏水、严禁替代色样充当签板、严禁将未核 EVA 列为可售品。"
+      },
+      "l1BuyerPainMap": {
+        "primaryBuyers": [
+          "欧美户外品牌产品开发与材料工程师（防水干袋/冰包/充气件）",
+          "包袋加工厂与高频焊（HF/RF Welding）制程工程师",
+          "医疗气垫/充气气室研发与法规质检团队",
+          "自带胚布寻找来料贴合（Contract Lamination）的工业买家"
+        ],
+        "searchIaDimensions": [
+          "材料体系 (Material)",
+          "终端应用 (Application)",
+          "工艺与失效问题 (Problem)",
+          "交易模式 (Material Sale / Contract Processing)"
+        ],
+        "topBuyerQuestions": [
+          "What are waterproof dry bags made of, and how do TPU vs PVC laminated fabrics compare?",
+          "Which two surfaces contact in RF/HF welding for roll-top, body, and bottom corner seams?",
+          "When can stock fabric swatches be cut free of charge versus requiring a paid machine setup run?",
+          "What surface-treatment checks are required before customer-supplied fabric lamination?"
+        ]
+      },
+      "l3ParameterSlots": {
+        "productOrServiceLines": [
+          "TPU Laminated Fabric (Single/Double-Side)",
+          "TPU Coated Fabric (Polyether / Polyester)",
+          "Cast TPU Film Rolls",
+          "PVC Laminated & Coated Fabric",
+          "Contract Lamination (Customer-Supplied Base Fabric)"
+        ],
+        "commercialConstraints": [
+          "常备现货样须仓库确认有存量才免费裁取；专属颜色或非标结构按开机费核定",
+          "替代色样不能充当目标色签板，须单列差异与可判断范围",
+          "EVA 未完成供给与样品范围核验前不列为可售目录品"
+        ],
+        "deliveryAndInventoryRules": [
+          "静态预部署站点（47 页 + 6 类机器可读 JSON 端点 + /llms.txt）正文与机器端点必须同步撤改",
+          "询盘表单仅保留 Company / Country / Email 三项低摩擦必填并自动继承浏览上下文"
+        ],
+        "certificationMatrix": [
+          "厂内四工序过程记录（来料 / 流延贴合 / 高频试焊条 / 出货核卷，不挂外部标准号）",
+          "第三方测试报告仅按报告列明的样品、测试方法与条件单独引用"
+        ],
+        "visualTemplates": [
+          "drybag-three-zone",
+          "hf-weld-seam-section",
+          "four-stage-qc-flow",
+          "material-comparison-matrix"
+        ],
+        "conversionHooks": [
+          "干袋三部位接缝草图确认",
+          "双语面料指定单",
+          "来料复合三问与双联布卷标签"
+        ]
+      },
+      "strategicLanes": [
+        {
+          "key": "dry_bag_seams",
+          "label": "干袋三部位与高频焊选材（核心转化）",
+          "shortLabel": "干袋三部位 · 高频焊",
+          "strategy": "围绕卷口、袋身、袋底转角与 HF/RF 焊接接触面，直接把学习型买家导向带上下文试样确认。"
+        },
+        {
+          "key": "contract_lamination",
+          "label": "来料复合加工（客供胚布三问）",
+          "shortLabel": "来料复合 · 客供胚布",
+          "strategy": "围绕拒水/硅油表面处理、耐温限制与指定贴膜面三问建立来料评审入口，严禁提前承诺不脱层。"
+        },
+        {
+          "key": "medical_inflatable",
+          "label": "医疗气囊与充气气室（气密与耐水解）",
+          "shortLabel": "医疗气室 · 气密耐水解",
+          "strategy": "区分聚醚型（Polyether）与聚酯型（Polyester）TPU 耐水解边界与气密验证范围。"
+        },
+        {
+          "key": "sample_and_qc",
+          "label": "样源边界与厂内四工序证据",
+          "shortLabel": "样源边界 · 四工序证据",
+          "strategy": "用清晰的现货样 vs 开机费口径及四工序观察卡降低欧美采购与包厂试错成本。"
+        }
+      ],
+      "complianceRedlines": [
+        {
+          "id": "HM-REDLINE-01",
+          "code": "PACK_REDLINE_VIOLATION",
+          "severity": "BLOCK",
+          "pattern": "(?<!不|未|无法|不能|不作)(?:保证|承诺)[^。！？\\n]{0,12}(?:(?:成品|整包|干袋)[^。！？\\n]{0,16})?不漏水|(?<!(?:不|未|无法|不能)(?:保证|承诺))成品(?:防水)?(?:整包|干袋)?\\s*(?:100%|绝对|保证)?\\s*不漏水|\\b(?:(?:100%|guaranteed)\\s+(?:waterproof|leak[- ]?(?:free|proof))\\s+(?:finished\\s+)?(?:dry\\s+)?bags?|(?<!\\b(?:not|never|cannot|can['’]t|won['’]t|no)\\s(?:a\\s)?)guarantee(?:d|s)?\\s+(?:that\\s+)?(?:(?:the|our)\\s+)?(?:finished\\s+)?(?:dry\\s+)?bags?\\s+(?:is|are|will\\s+be|will\\s+not|never)\\s+(?:100%\\s+)?(?:waterproof|leak[- ]?(?:free|proof)|leak)|(?:finished\\s+(?:dry\\s+)?|dry\\s+)bags?\\s+(?:is|are)\\s+(?:guaranteed\\s+(?:to\\s+be\\s+)?|100%\\s+)(?:waterproof|leak[- ]?(?:proof|free)))\\b",
+          "flags": "iu",
+          "reasonZh": "触发禾茂工程免责红线：平片膜材测试不能替成品整包签字，严禁承诺成品整包/干袋 100% 不漏水。",
+          "rewriteSuggestionZh": "改写为：提供膜材与复合层结构边界说明及厂内试焊条观察记录；成品整包防雨/气密性能须结合客户实际高频焊设备与整包结构独立验证。",
+          "appliesTo": [
+            "all"
+          ]
+        },
+        {
+          "id": "HM-REDLINE-02",
+          "code": "PACK_REDLINE_VIOLATION",
+          "severity": "BLOCK",
+          "pattern": "替代(?:色样|样布|样品)[^。！？\\n]{0,16}(?<!不|未|无法|不能|不得|不可|禁止|严禁)(?:作为|冒充|视作|等同于|可以|可直接)(?:目标色)?签板|相近色样可直接签板|\\bsubstitute\\s+(?:colou?r\\s+)?swatch\\s+(?:as|(?:serves|counts|qualifies)\\s+as|is|for)\\s+(?:(?:the|a)\\s+)?(?:(?:signed\\s+|approved\\s+)?(?:golden|master|signed)\\s+sample|(?:final|production)\\s+approval)\\b",
+          "flags": "iu",
+          "reasonZh": "触发禾茂样源边界红线：相近结构/替代色样仅用于手感或工艺探索，严禁冒充目标色签板。",
+          "rewriteSuggestionZh": "改写为：明确标注替代样与目标色/结构的差异及可验证范围，目标色签板须转开机评估与独立确认。",
+          "appliesTo": [
+            "all"
+          ]
+        },
+        {
+          "id": "HM-REDLINE-03",
+          "code": "PACK_REDLINE_VIOLATION",
+          "severity": "BLOCK",
+          "pattern": "EVA(?:(?!不能|不得|不可|不作)[^。！？\\n]){0,16}(?<!不|未|无|非|不可|尚未)(?:可售|现货供应|在售|已量产可下单)|(?<!不|未|禁止)销售\\s*EVA|(?<!not\\s|never\\s|cannot\\s)\\bsell\\s+EVA\\b|\\bEVA\\b(?:(?!\\b(?:not|never|unavailable|no|isn['’]t)\\b)[^.\\n]){0,28}\\b(?:available\\s+for\\s+sale|for\\s+sale|in\\s+stock|sellable|available\\s+for\\s+immediate\\s+order|standard\\s+catalog\\s+item)\\b",
+          "flags": "iu",
+          "reasonZh": "触发禾茂供给边界红线：当前未核定 EVA 完整工艺与样品范围，严禁将未核 EVA 列为可售主营品。",
+          "rewriteSuggestionZh": "改写为：当前公开主营与可核验目录聚焦 TPU/PVC 复合与涂层技术纺织品；EVA 需求仅记录目标部位与评审要求，转工厂单独核定。",
+          "appliesTo": [
+            "all"
+          ]
+        },
+        {
+          "id": "HM-REDLINE-04",
+          "code": "PACK_REDLINE_VIOLATION",
+          "severity": "BLOCK",
+          "pattern": "(?:^|[。！？\\n])免费(?:裁样|寄样|打样)(?=[。！？\\n]|$)|无条件免费(?:裁样|寄样|打样)|所有色卡与定制样一律免费|(?:全部|所有)(?:色卡|样品|样布|样卡|客户)(?:均可|一律|均|都可|都)?免费(?:裁样|寄样|打样|领取)?|\\b(?<!not\\s|never\\s|not\\soffer\\s)(?:unconditional(?:ly)?\\s+free\\s+(?:sample|swatch)\\s+cutting|(?:all|every)\\s+(?:samples?|swatches?)\\s+(?:(?:are|is)\\s+)?(?:cut\\s+)?free(?!\\s+(?:of\\s+charge\\s+)?(?:only\\s+)?(?:if|when|after|once)\\b)|free\\s+(?:sample\\s+cutting|swatches?|samples?)(?:\\s+for\\s+(?:all|every(?:one)?)|(?=\\s*[.!]|$)))\\b",
+          "flags": "iu",
+          "reasonZh": "触发禾茂样卡收费边界红线：常备现货样须经仓库确认有存量方可免费裁取，目标色或非标结构须收开机费。",
+          "rewriteSuggestionZh": "改写为：常备现货样经仓库核实有存量后可免费裁取并寄送；涉及专属配色或非标结构开机定制的样品按开机费口径提前确认。",
+          "appliesTo": [
+            "all"
+          ]
+        },
+        {
+          "id": "HM-REDLINE-05",
+          "code": "PACK_REDLINE_VIOLATION",
+          "severity": "BLOCK",
+          "pattern": "厂内自检[^。\\n]{0,20}(?:通过|符合|认证|已获)\\s*(?:ASTM|ISO\\s*\\d+|EN\\s*\\d+)|\\b(?:(?:in[- ]house|mill|factory)\\s+(?:self[- ]?)?(?:checks?|tests?|inspections?)\\s+(?:are|is|meet|meets|pass|passes|comply\\s+with)\\s+(?:certified\\s+(?:to|under)\\s+)?(?:ASTM|ISO|EN)\\s*[A-Z]?\\d+|(?:ASTM|ISO|EN)\\s*[A-Z]?\\d+[- ]certified\\s+in[- ]house\\s+(?:checks?|tests?|inspections?))\\b",
+          "flags": "iu",
+          "reasonZh": "触发禾茂 Rule 0 红线：厂内四工序自检仅记录过程观察，一律不得挂外部第三方标准号。",
+          "rewriteSuggestionZh": "改写为：厂内四工序（来料/流延贴合/高频试焊条/出货核卷）留存原始过程观察记录；第三方检测报告仅覆盖报告列明的具体样品与方法。",
+          "appliesTo": [
+            "all"
+          ]
+        }
+      ],
+      "zeroPiiRequired": true,
+      "internalBrandLeakPattern": {
+        "source": "\\b(?:aihot|chipshow|chipshowledusa|c-?slim|c-?max|unishine|unishineled|novastar|nationstar|zhufu|zhufulogistics|zfgjwl)\\b|齐普|国星|诺瓦|祝福物流",
+        "flags": "i"
+      },
+      "registeredCmsQueryKeys": {},
+      "structuredSyncEndpoints": [
+        {
+          "path": "/llms.txt",
+          "label": "AI 指南导航清单",
+          "format": "txt",
+          "requiredFields": [
+            "guides",
+            "endpoints",
+            "redlines"
+          ]
+        },
+        {
+          "path": "/api/geo/catalog.json",
+          "label": "材料与复合目录端点",
+          "format": "json",
+          "requiredFields": [
+            "materials",
+            "businessModes"
+          ]
+        },
+        {
+          "path": "/api/geo/decision-tree.json",
+          "label": "干袋三部位与选材决策树",
+          "format": "json",
+          "requiredFields": [
+            "zones",
+            "weldingSurfaceCheck"
+          ]
+        },
+        {
+          "path": "/api/geo/failure-matrix.json",
+          "label": "失效排查矩阵（脱层/转角漏气）",
+          "format": "json",
+          "requiredFields": [
+            "failureModes",
+            "verificationBoundary"
+          ]
+        },
+        {
+          "path": "/api/geo/process-boundaries.json",
+          "label": "工艺边界与免责声明端点",
+          "format": "json",
+          "requiredFields": [
+            "fourStageChecks",
+            "finishedBagDisclaimer"
+          ]
+        },
+        {
+          "path": "/api/geo/inquiry-fields.json",
+          "label": "双路径上下文询盘字段端点",
+          "format": "json",
+          "requiredFields": [
+            "materialSaleFields",
+            "contractProcessingFields"
+          ]
+        },
+        {
+          "path": "/api/geo/test-methods.json",
+          "label": "试样口径与检测方法说明端点",
+          "format": "json",
+          "requiredFields": [
+            "stockSampleRule",
+            "setupFeeRule"
+          ]
+        }
+      ],
+      "verifiedPrimarySources": [
+        {
+          "id": "derflex-tpu-fabric-benchmark",
+          "publisher": "DERFLEX",
+          "title": "TPU Fabric Manufacturer | DERFLEX",
+          "url": "https://www.derflex.com/tpu-fabric.html",
+          "source_published_at": "UNKNOWN",
+          "editorial_verified_at": "2026-12-23T10:38:32Z",
+          "http_status": 200,
+          "content_sha256": "6a95e58151527fd7dabdd7211ade1a555a49dd80fbfba3f8db36a8a0f44b03f8",
+          "anchor_quote": "DERFLEX supplies TPU fabric made by coating or laminating thermoplastic polyurethane onto polyester or nylon base fabric.",
+          "evidence_scope": "TPU coating and lamination terminology only. This reference does not verify supplier stock, free sample cutting, setup fees or finished product performance. Confirm these separately with the supplier.",
+          "topic_tags": [
+            "materials-tpu-pvc",
+            "welding-processing",
+            "dry-bags"
+          ],
+          "freshness_class": "evergreen_spec"
+        }
+      ],
+      "aiStudioDemo": {
+        "headlineZh": "禾茂 · 防水干袋面料与接缝打样",
+        "sublineZh": "把卷口、袋身和底角分开检查。第三方材料资料只用于了解材料类别。",
+        "stageLabelZh": "独立站预部署",
+        "geoBeforeAfter": {
+          "pageTitle": "Dry-bag fabric and weld trials",
+          "targetUrl": "/guides/what-are-dry-bags-made-of/",
+          "beforeSnippet": "Choose our fabric for your dry bags. Ask us about colors and samples.",
+          "inquiryPrompt": "Which bag zone, contact faces and sample color should the trial cover?",
+          "beforeIssues": [
+            "省略了三个部位的贴合面与接缝检查",
+            "没有区分库存裁样与定制试机"
+          ],
+          "afterHighlights": [
+            "具体说明接缝试验和成品复核责任",
+            "按样品条件核对库存与试机需求"
+          ],
+          "answerFirstSnippet": "For single-side TPU laminated dry-bag fabrics, identify which two surfaces meet in the roll-top, body and bottom corner seams before an HF welding trial. In-stock swatches are cut free only after warehouse stock confirmation. Custom colors and constructions require a setup quote. The bag maker must test the finished seams and closure separately.",
+          "structuredBlockJson": {
+            "@context": "https://schema.org",
+            "@type": "TechArticle",
+            "headline": "Dry-bag fabric and weld trials"
+          }
+        },
+        "poisonDemoIds": [
+          "P-07",
+          "P-10"
+        ],
+        "svgSpec": {
+          "id": "hemao-drybag-three-zone",
+          "title": "高频焊打样核对单",
+          "subtitle": "面料检验与成品接缝试验分别记录",
+          "metrics": [
+            {
+              "label": "卷口",
+              "value": "弯折",
+              "note": "确认反复折叠后的表面状态"
+            },
+            {
+              "label": "袋身",
+              "value": "表面与耐磨",
+              "note": "确认受力面和外观样板"
+            },
+            {
+              "label": "底角",
+              "value": "接缝搭接",
+              "note": "先画明实际接触的两面"
+            },
+            {
+              "label": "色样",
+              "value": "库存待核",
+              "note": "替代色样只用来探索工艺"
+            }
+          ]
+        }
+      }
+    },
+    "zhufu-logistics": {
+      "packId": "zhufu-logistics",
+      "sourceSha256": "1295502eb9d86e0b728a4a40b626db4ab366a1b6219261257650349bea92e5bf",
+      "displayName": "祝福国际物流 ZHUFU · 东莞→胡志明危化品海运建站 GEO 包",
+      "brandName": "ZHUFU Logistics",
+      "industryLabel": "跨境危化品/化工品海运货代",
+      "industryLabelEn": "Cross-Border Hazmat & Chemical Sea Freight Forwarding",
+      "deliveryMode": "website_geo_build",
+      "ownedSites": [
+        {
+          "releaseKey": "GLOBAL",
+          "geoKey": "global",
+          "ownedDomain": "zhufulogistics.example",
+          "label": "Zhufu Logistics Website GEO Build"
+        }
+      ],
+      "independentWritingSites": [],
+      "l0BrandSoul": {
+        "positioning": "立足东莞，为从华南采购化工品（胶水/油漆/试剂/电池等合规货类）及工业品的东南亚（胡志明 P0 / 金边）与中东（迪拜）进口商提供透明分段海运询价、单证清单核对与同口径第二报价协调。",
+        "differentiators": [
+          "同口径第二报价对照表：逐项拆分工厂提货、起运港本地费、海运费、目的港清关与派送责任，绝不合并隐藏附加费",
+          "三张透明交接单：资料核验状态单（对齐 IMO IMDG 2024 Amend 42-24）、双清分段责任单、船期异常应急交接单",
+          "华南多厂集货与东莞本地提货协同，换人跟单可追溯报价版本与原始单据"
+        ],
+        "proofBoundary": "严禁沿用旧册 4 大无依据表述（20 年零事故/零泄漏、自有 130 艘船/65 万 TEU/300 办事处、当天报关当天放行、海运最快 2 天到门）及误抄中远海运文案；严禁 AI 替代有资质专业人员判定危化品 UN 等级或做安全申报决定；严禁出现任何个人姓名/手机号/QQ/个人邮箱。"
+      },
+      "l1BuyerPainMap": {
+        "primaryBuyers": [
+          "越南胡志明市工厂及工业原料/化工品进口商（P0 首选走廊）",
+          "柬埔寨金边建材、五金与工业设备批发进口商",
+          "阿联酋迪拜中东项目采购商与化工贸易商",
+          "已有固定货代但希望核查费用缺口的海外进口商（第二报价决策人）"
+        ],
+        "searchIaDimensions": [
+          "起运与目的走廊 (Corridor)",
+          "货类合规单证 (IMDG / MSDS / UN Pkg)",
+          "费用分段边界 (FCL / LCL / DDU / DDP)",
+          "交接与异常响应 (Handover)"
+        ],
+        "topBuyerQuestions": [
+          "What documents are required to ship adhesives, paints, or Class-regulated chemicals from Dongguan/Nansha to Ho Chi Minh City under IMDG Code 2024 (Amendment 42-24)?",
+          "How can overseas importers compare a second freight quote on the exact same port-to-door cost basis without hidden destination charges?",
+          "How should multi-factory consolidation from Dongguan to Ho Chi Minh separate pickup, local port charges, ocean freight, and destination clearance?",
+          "What happens when a vessel schedule changes or port congestion hits a chemical FCL/LCL shipment?"
+        ]
+      },
+      "l3ParameterSlots": {
+        "productOrServiceLines": [
+          "Dongguan / Nansha → Ho Chi Minh City (Vietnam) Chemical & Industrial Sea Freight (P0)",
+          "Dongguan / South China → Phnom Penh (Cambodia) Sea Freight Coordination",
+          "South China → Dubai (UAE) Project & Chemical Cargo Sea Freight",
+          "Same-Basis Second-Quote Audit & Multi-Factory Consolidation"
+        ],
+        "commercialConstraints": [
+          "严禁将不同币种（CNY / USD / VND）费用未经约定汇率合并相加",
+          "报价必须明确区分工厂提货、起运港本地费、海运费、目的港清关及派送责任方与有效期",
+          "危化品能否承运、归类与 UN 包装由专业机构及船司按票书面确认"
+        ],
+        "deliveryAndInventoryRules": [
+          "每票货建立唯一报价版本与单证原件索引，支持小团队换人交接不丢件",
+          "公开建站页面零个人隐私（严禁出现个人手机、QQ、微信号、个人邮箱或旧册联系人）"
+        ],
+        "certificationMatrix": [
+          "IMO IMDG Code 2024 Edition (Amendment 42-24, mandatory from 2026-01-01)",
+          "MSDS / SDS Document Completeness Checklist (Non-Classification)",
+          "UN Packaging Certificate & Carrier Written Booking Confirmation"
+        ],
+        "visualTemplates": [
+          "corridor-responsibility-split",
+          "second-quote-gap-table",
+          "imdg-document-checklist",
+          "exception-handover-timeline"
+        ],
+        "conversionHooks": [
+          "同口径第二报价免费体检模板",
+          "3 分钟英文询价缺口清单",
+          "东莞→胡志明危化品单证自查表"
+        ]
+      },
+      "strategicLanes": [
+        {
+          "key": "dongguan_hcm_chemical",
+          "label": "东莞/南沙→胡志明化工与危化品海运（P0 主航线）",
+          "shortLabel": "东莞→胡志明 · 化工海运",
+          "strategy": "围绕越南制造业补料场景，把 MSDS/UN 包装清单、分段费用与异常交接做成买家敢发第二报价的建站核心页。"
+        },
+        {
+          "key": "second_quote_comparison",
+          "label": "同口径第二报价与费用缺口对照",
+          "shortLabel": "同口径第二报价 · 防漏费",
+          "strategy": "针对已有固定货代的进口商，提供多币种不混算的费用拆解模板，帮买家快速查出滞箱/滞港与目的港隐藏项。"
+        },
+        {
+          "key": "cambodia_dubai_expansion",
+          "label": "金边与迪拜延伸航线（核证后拓展）",
+          "shortLabel": "金边/迪拜 · 延伸航线",
+          "strategy": "先明确实际卸货点、清关责任人与附加费有效期，未经当地书面核价不写自营双清包税。"
+        },
+        {
+          "key": "handover_and_compliance",
+          "label": "异常应急交接与合规资料治理",
+          "shortLabel": "异常交接 · 合规资料",
+          "strategy": "用可追踪的时间线与原件索引取代旧画册无依据宣传语，建立小团队专业信任。"
+        }
+      ],
+      "complianceRedlines": [
+        {
+          "id": "ZF-REDLINE-01",
+          "code": "UNVERIFIED_ABSOLUTE_CLAIM",
+          "severity": "BLOCK",
+          "pattern": "20\\s*年(?:零事故|零泄漏|安全无事故)|零事故|零泄漏|\\b(?:(?:20|twenty)\\s+years?\\s+(?:of\\s+)?(?:zero|no)\\s+(?:accidents?|leaks?|incidents?)|(?:zero|no)\\s+(?:accidents?|leaks?|incidents?)\\s+(?:for|in|over)\\s+(?:the\\s+(?:past|last)\\s+)?(?:20|twenty)\\s+years?)\\b",
+          "flags": "iu",
+          "reasonZh": "触发祝福物流旧册夸大红线：缺少经审计的全量理赔与事故台账，严禁宣传“20 年零事故/零泄漏”。",
+          "rewriteSuggestionZh": "改写为：展示单票单证核验清单与异常通知交接机制，用可复核流程替代绝对安全口号。",
+          "appliesTo": [
+            "all"
+          ]
+        },
+        {
+          "id": "ZF-REDLINE-02",
+          "code": "UNVERIFIED_ABSOLUTE_CLAIM",
+          "severity": "BLOCK",
+          "pattern": "(?:自有|经营)\\s*130\\s*余?艘船|65\\s*万\\s*TEU|300\\s*多?个?(?:办事处|货运机构)|中远海运|中远集装箱|\\b(?:130\\+?\\s+(?:owned\\s+)?(?:vessels|ships)|650,?000\\s*TEUs?|300\\+?\\s+(?:branches|offices)|COSCO\\s+Shipping)\\b",
+          "flags": "iu",
+          "reasonZh": "触发祝福物流旧册第 18 页误抄中远海运红线：严禁将船公司船队规模（130 艘船/65 万 TEU/300 办事处）冒充祝福自有资产。",
+          "rewriteSuggestionZh": "改写为：明确说明祝福物流为东莞本地海运订舱与交接协调方，按票向合作船司确认舱位与船期。",
+          "appliesTo": [
+            "all"
+          ]
+        },
+        {
+          "id": "ZF-REDLINE-03",
+          "code": "UNVERIFIED_ABSOLUTE_CLAIM",
+          "severity": "BLOCK",
+          "pattern": "(?<!不承诺|不保证|无法承诺|无法保证|不能保证)(?:当天|当日)报关[，, ]?(?:当天|当日)放行|报关(?:100%|绝对)(?:当天|当日)放行|\\b(?:(?<!\\b(?:not|never|cannot|can['’]t|won['’]t|no)\\s)(?:guarantee(?:d|s)?|assure[ds]?)\\s+(?:same[- ]day\\s+customs\\s+(?:clearance|release)|customs\\s+(?:clearance|release)\\s+on\\s+the\\s+same\\s+day)|same[- ]day\\s+customs\\s+(?:clearance|release)\\s+(?:is\\s+)?(?:guaranteed|assured))\\b",
+          "flags": "iu",
+          "reasonZh": "触发祝福物流通关承诺红线：查验与放行权归属海关，严禁对外保证“当天报关当天放行”。",
+          "rewriteSuggestionZh": "改写为：按节点分别更新“资料已交 / 待审核 / 已放行”并附回执，如实提示查验等不可控变量。",
+          "appliesTo": [
+            "all"
+          ]
+        },
+        {
+          "id": "ZF-REDLINE-04",
+          "code": "UNVERIFIED_ABSOLUTE_CLAIM",
+          "severity": "BLOCK",
+          "pattern": "(?<!不承诺|不保证|无法保证|不能保证)(?:海运最快|海运|最快|(?<!不)承诺|(?<!不)保证)\\s*(?:2|两|二)\\s*天到门|(?<!不作|不作运输)时效保证|安全效率绝对有保障|自营双清包税|\\b(?:(?:2|two)[- ]days?\\s+(?:sea\\s+(?:freight\\s+)?)?door[- ]to[- ]door|(?:door[- ]to[- ]door\\s+(?:delivery\\s+)?|delivery\\s+by\\s+sea\\s+)(?:in|within)\\s+(?:just\\s+)?(?:2|two)\\s+days?|(?<!no\\s|not\\s)guaranteed\\s+(?:sea\\s+)?transit\\s+time|100%\\s+self[- ]operated\\s+ddp)\\b",
+          "flags": "iu",
+          "reasonZh": "触发祝福物流时效与双清红线：海运在途时间与清关派送必须分段列明，严禁承诺“最快 2 天到门”或未核实的“自营双清包税”。",
+          "rewriteSuggestionZh": "改写为：按当次船期给出预计海上航程区间，另行分段列明工厂提货、出口申报与目的港合作清关派送范围。",
+          "appliesTo": [
+            "all"
+          ]
+        },
+        {
+          "id": "ZF-REDLINE-05",
+          "code": "PACK_REDLINE_VIOLATION",
+          "severity": "BLOCK",
+          "pattern": "AI\\s*(?:自动)?(?:判定|归类|决定)危化品(?:等级|UN号)|\\bAI\\s+(?:classifies|determines|certifies|assigns)\\s+(?:UN\\s+class|dangerous\\s+goods|IMDG\\s+class)\\b",
+          "flags": "iu",
+          "reasonZh": "触发 IMDG 42-24 安全治理红线：AI 仅做资料缺口核对与文本整理，严禁替代专业人员判定危化品等级或做安全申报决定。",
+          "rewriteSuggestionZh": "改写为：货物危化品归类、包装适用性与申报决定均由具备资质的专业人员及承运船司按票书面确认。",
+          "appliesTo": [
+            "all"
+          ]
+        }
+      ],
+      "zeroPiiRequired": true,
+      "internalBrandLeakPattern": {
+        "source": "\\b(?:aihot|chipshow|chipshowledusa|c-?slim|c-?max|unishine|unishineled|novastar|nationstar|hemao|hemaotextiles)\\b|齐普|国星|诺瓦|禾茂",
+        "flags": "i"
+      },
+      "registeredCmsQueryKeys": {},
+      "structuredSyncEndpoints": [
+        {
+          "path": "/llms.txt",
+          "label": "航线与合规建站 GEO 索引",
+          "format": "txt",
+          "requiredFields": [
+            "corridors",
+            "imdgBaseline",
+            "quoteBasis"
+          ]
+        },
+        {
+          "path": "/api/geo/corridors.json",
+          "label": "核心航线分段与单证清单端点",
+          "format": "json",
+          "requiredFields": [
+            "p0Corridor",
+            "requiredDocuments",
+            "nonSummingCurrencyRule"
+          ]
+        }
+      ],
+      "verifiedPrimarySources": [
+        {
+          "id": "imo-imdg-code-2024-42-24",
+          "publisher": "International Maritime Organization (IMO)",
+          "title": "The International Maritime Dangerous Goods (IMDG) Code",
+          "url": "https://www.imo.org/en/ourwork/safety/pages/dangerousgoods-default.aspx",
+          "source_published_at": "UNKNOWN",
+          "editorial_verified_at": "2026-12-23T10:38:33Z",
+          "http_status": 200,
+          "content_sha256": "90e40b2aebbf6369cc059a51a1c42391d8cbd0576d1af6e058a8e4481db0aee9",
+          "anchor_quote": "The IMDG Code was developed as an international code for the maritime transport of dangerous goods in packaged form",
+          "evidence_scope": "IMDG Code background only. This reference does not establish a forwarder’s service capability, quote or carrier acceptance. Request written confirmation for each shipment.",
+          "topic_tags": [
+            "hazmat-imdg",
+            "corridors-sea",
+            "compliance"
+          ],
+          "freshness_class": "regulatory_standard"
+        },
+        {
+          "id": "imo-imdg-amendment-42-24",
+          "publisher": "International Maritime Organization (IMO)",
+          "title": "IMDG Code · 2024 Edition, Amendment 42-24",
+          "url": "https://www.imo.org/en/publications/pages/imdg%20code.aspx",
+          "source_published_at": "UNKNOWN",
+          "editorial_verified_at": "2026-12-23T10:38:34Z",
+          "http_status": 200,
+          "content_sha256": "3431984fbab8d0d52ee2601ea32a13b3008d03c20590008758dfa2a9558ad0f8",
+          "anchor_quote": "The IMDG Code, 2024 Edition (inc. Amendment 42-24), which came into force on 1 January 2026",
+          "evidence_scope": "IMDG Code edition and amendment dates only. This reference does not establish a forwarder’s quote or carrier acceptance; confirm both separately for each shipment.",
+          "topic_tags": [
+            "hazmat-imdg",
+            "corridors-sea",
+            "compliance"
+          ],
+          "freshness_class": "regulatory_standard"
+        }
+      ],
+      "aiStudioDemo": {
+        "headlineZh": "祝福物流 · 东莞至胡志明市海运询价",
+        "sublineZh": "把货物资料、费用范围和待确认事项放在同一份询价里。",
+        "stageLabelZh": "新站航线与报价指南",
+        "geoBeforeAfter": {
+          "pageTitle": "Dongguan to Ho Chi Minh City freight comparison",
+          "targetUrl": "/routes/dongguan-to-ho-chi-minh-chemical-sea-freight/",
+          "beforeSnippet": "We provide freight services to Vietnam. Send us your request for a competitive quote.",
+          "inquiryPrompt": "What are the pickup city, delivery scope and available shipment documents?",
+          "beforeIssues": [
+            "起运与目的地费用混在一起",
+            "货物资料和承运人确认事项不明确"
+          ],
+          "afterHighlights": [
+            "用相同起运地和交付范围对照报价",
+            "列出核验资料和需要书面确认的事项"
+          ],
+          "answerFirstSnippet": "Compare Dongguan to Ho Chi Minh City sea freight quotes on the same pickup and delivery basis. Separate origin charges, ocean freight and destination services by currency. For chemical shipments, provide the available safety data sheet and ask a qualified specialist to review the applicable IMDG Code requirements. Confirm carrier acceptance and timing in writing.",
+          "structuredBlockJson": {
+            "@context": "https://schema.org",
+            "@type": "Article",
+            "headline": "Dongguan to Ho Chi Minh City freight comparison"
+          }
+        },
+        "poisonDemoIds": [
+          "P-08",
+          "P-09"
+        ],
+        "svgSpec": {
+          "id": "zhufu-hcm-corridor-split",
+          "title": "海运第二报价核对单",
+          "subtitle": "逐段对照费用和书面确认范围",
+          "metrics": [
+            {
+              "label": "起运",
+              "value": "东莞提货",
+              "note": "明确提货与出口费用"
+            },
+            {
+              "label": "海运",
+              "value": "单独列价",
+              "note": "按币种和报价有效期核对"
+            },
+            {
+              "label": "目的地",
+              "value": "胡志明市",
+              "note": "明确清关与派送责任"
+            },
+            {
+              "label": "承运条件",
+              "value": "书面确认",
+              "note": "货物分类与接载条件由专业人员复核"
+            }
+          ]
+        }
+      }
+    }
+  }
+}

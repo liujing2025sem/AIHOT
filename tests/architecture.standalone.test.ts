@@ -6,7 +6,8 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { BACKEND, ROOT, dependencyGraph, inspectProject, inspectSource, modules, production, sources } from "../scripts/architecture.ts";
+import { BACKEND, ROOT, browserNodeViolations, coreHardcodingViolations, dependencyGraph, inspectProject, inspectSource, modules, production, proxyRedirectViolations, sources } from "../scripts/architecture.ts";
+import { verifySelectedPackSync } from "../scripts/aihot-pack.ts";
 
 const project = inspectProject();
 /** The modules' pages: each one's web.tsx and web/ folder. */
@@ -264,4 +265,21 @@ test("pages are prefetched only through IntentLink", () => {
       && /\bprefetch\s*=|\bprefetch\s*:\s*["'`]|PrefetchPageLinks|rel=["']prefetch/.test(line))
     .map(({ at }) => at);
   assert.deepEqual(found, [], "link with IntentLink (in PillTabs, prefetchOnPress), which prefetches when the reader presses");
+});
+
+test("core packages contain zero brand or industry literal hardcoding (Delete-First W1)", () => {
+  assert.deepEqual(coreHardcodingViolations(), [], "move brand and industry literals into packs/<packId>/pack.json and read via @aihot/site/pack");
+});
+
+test("production code and packs contain zero search or grounding proxy redirect URLs", () => {
+  assert.deepEqual(proxyRedirectViolations(), [], "use canonical primary content-page HTTPS URLs, never search/grounding redirect links");
+});
+
+test("browser entry points never transitively import node:* built-ins at runtime", () => {
+  assert.deepEqual(browserNodeViolations(project), [], "keep Node built-ins outside browser-reachable runtime modules");
+});
+
+test("selected pack projection matches its single-source packs/<id>/pack.json manifest", () => {
+  const sync = verifySelectedPackSync();
+  assert.equal(sync.ok, true, `site/selected-pack.ts is out of sync with packs/${sync.packId}/pack.json; run node scripts/aihot-pack.ts select ${sync.packId}`);
 });

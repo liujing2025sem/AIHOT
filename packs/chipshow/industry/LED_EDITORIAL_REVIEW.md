@@ -6,7 +6,7 @@
 
 - 预筛覆盖灯珠/封装/芯片、驱动 IC、电源、控制系统、材料、工艺设备和真实应用。通用照明等消息按实际显示相关性判断，不按厂商名整批放行。
 - 五个评分维度、七个类型 key、类型权重、信源阈值与调用结构保持原样；改的是读者、价值与噪声的例子。新闻价值不以能否询盘为前提。
-- 共用 `rules-led-evidence.md` 进入已有摘要、内容理解、全文翻译和综述提示词；结构抽取优先保留型号、供货阶段、测量条件与例外的原文句子。
+- 共用 `domain-evidence.md` 进入已有摘要、内容理解、全文翻译和综述提示词；结构抽取优先保留型号、供货阶段、测量条件与例外的原文句子。
 - 增加 Chipshow、NovaStar、Nationstar、Kinglight、Macroblock、MEAN WELL、Daktronics 身份词条。沿用已有 `enforceIdentity`：凭空加入已识别公司时回退标题或丢弃摘要。保留旧词条以免破坏历史记录与既有测试。
 - 官方域名只加入本轮核验的 `novastar.tech`、`nationstar.com`、`kinglight.com`、`mblock.com.tw`、`meanwell.com`、`daktronics.com`；未核验 Chipshow 域名，因此没有补它的发布方映射。
 

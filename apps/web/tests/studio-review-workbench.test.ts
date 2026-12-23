@@ -23,7 +23,7 @@ function fixtureReviewedHtml(source: string) {
   }).join('\n');
 }
 
-function reviewFixture() {
+function reviewFixture(readyToSync = false) {
   const writes: { path: string; body: Record<string, unknown> }[] = [];
   let reads = 0;
   const body = 'A whole-cabinet layout is 5760 mm wide.';
@@ -35,7 +35,12 @@ function reviewFixture() {
   });
   const draft = {
     body_html: fixtureReviewedHtml(body),
-    id: 'review-fixture', version: 7, status: 'in_review', updated_at: '2026-11-09T08:00:00Z',
+    id: 'review-fixture', version: 7, status: readyToSync ? 'approved' : 'in_review', updated_at: '2026-11-09T08:00:00Z',
+    evidence_summary: readyToSync ? {adopted_total:1,adopted_ready:0,candidates:[],adopted:[{
+      article_id:'reference',url:'https://example.test/cabinets',title:'Source manual',role:'adopted',
+      canonical_url_ok:true,source_published_at:'UNKNOWN',editorial_verified_at:null,
+      material_verified_at:'2026-11-09T08:00:00Z',state:'unverified',
+    }]} : undefined,
     manual_edit_recovery: undefined as { available: boolean } | null | undefined,
     revision_request: null as FixtureRevision | null,
     document: {
@@ -73,6 +78,11 @@ function reviewFixture() {
     if (url.pathname === '/api/admin/me') return { name: 'Synthetic operator', csrf: 'fixture', dev: false };
     if (url.pathname === '/api/admin/nav-counts') return {};
     if (url.pathname === '/api/admin/studio/capabilities') return { delivery: { mode: 'manual', wordpressWritesAllowed: false, draftPushAllowed: false, readOnlyRecoveryAllowed: true, message: '当前工作台采用手工交付。请下载已批准版本后，由运营上传。' } };
+    if (readyToSync && url.pathname === '/api/admin/studio/materials/reference') return {
+      id:'reference',title:'Source manual',url:'https://example.test/cabinets',body_text:'The panel is 5760 mm.',
+      revision:3,body_status:'ok',published_at:null,publication_time:null,editorial_verified_at:'2026-11-09T08:00:00Z',
+      source_name:'Supplier',last_extraction:null,collection_enabled:false,
+    };
     if (url.pathname === '/api/admin/studio/drafts/review-fixture/covers') return { revision: 0, selectedHash: null, candidates: [], confirmed: false, confirmedVersion: null };
     if (url.pathname === '/api/admin/studio/publishing/settings') return { mode: 'review', enabled: false, daily_limits: { brief: 1, article: 2, guide: 1, update: 0 } };
     if (url.pathname === '/api/admin/studio/drafts/review-fixture' && req.method === 'GET') { reads++; return draft; }
@@ -91,6 +101,12 @@ function reviewFixture() {
         draft.status = 'draft';
         draft.version++;
         draft.manual_edit_recovery = null;
+      }
+      if (readyToSync && input.action === 'sync_evidence') {
+        draft.version++;
+        draft.status='in_review';
+        draft.evidence_summary!.adopted_ready=1;
+        draft.evidence_summary!.adopted[0].state='valid';
       }
       if (url.pathname.endsWith('/review') && (input.action === 'approve' || input.action === 'submit')) {
         draft.status = input.action === 'approve' ? 'approved' : 'in_review';
@@ -119,6 +135,29 @@ function reviewFixture() {
   });
   return { api, draft, writes, setRevision, get reads() { return reads; } };
 }
+
+test('a held delivery opens the original, returns to the same draft and synchronizes without generating copy', async () => {
+  const fixture=reviewFixture(true);
+  const web = await startWebServer(fixture.api); let browser;
+  try {
+    browser = await chromium.launch();
+    const page = await browser.newPage({viewport:{width:390,height:844}});
+    const url=web.origin+'/admin/studio/drafts/review-fixture?stage=delivery';
+    await visit(page,url);
+    await expect(page.getByRole('link',{name:'内部中英审稿包'})).toBeVisible();
+    await expect(page.getByRole('link',{name:'英文 DOCX'})).toHaveCount(0);
+    await expect(page.getByRole('link',{name:'下载交付包'})).toHaveCount(0);
+    await page.getByRole('link',{name:'核验材料',exact:true}).click();
+    await expect(page.getByRole('button',{name:'核验原文',exact:true})).toBeDisabled();
+    await expect(page.getByText(/采集已暂停/)).toBeVisible();
+    await page.getByRole('link',{name:'返回原稿'}).click();
+    await expect(page).toHaveURL(url);
+    await page.getByRole('button',{name:'同步核验记录'}).click();
+    await expect(page.getByText('已采用 1/1 就绪')).toBeVisible();
+    assert.deepEqual(fixture.writes,[{path:'/api/admin/studio/drafts/review-fixture/review',body:{version:7,action:'sync_evidence'}}]);
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth-window.innerWidth),0);
+  } finally { await browser?.close(); await web.stop(); }
+});
 
 test('delivery renders draft bindings and separate accounting from the detail response', async () => {
   const fixture = reviewFixture();
@@ -189,9 +228,13 @@ test('both review actions preserve the legacy payload and send a selected timing
     for (const selected of ['', 'verify_source']) {
       await category.selectOption(selected);
       for (const major of [false, true]) {
-        const count = fixture.writes.length;
-        await page.getByRole('button', { name: major ? '记录重大事实错误并退档' : '保存审稿观察', exact: true }).click();
-        await expect.poll(() => fixture.writes.length).toBe(count + 1);
+        const count = fixture.writes.length, reads = fixture.reads;
+        const button = page.getByRole('button', { name: major ? '记录重大事实错误并退档' : '保存审稿观察', exact: true });
+        await button.click();
+        // The fixture records the request before the save response and the subsequent loader refresh.
+        await expect.poll(() => fixture.reads).toBeGreaterThan(reads);
+        await expect(button).toBeEnabled();
+        assert.equal(fixture.writes.length, count + 1);
         assert.deepEqual(fixture.writes[count], { path: '/api/admin/studio/drafts/review-fixture/intervention', body: {
           version: 7, substantive: major, categories: major ? ['fact'] : [], minutes: null, ...(selected ? { category: selected } : {}),
           full_review: false, missed_block: major, major_fact_error: major, note: '核对原文',

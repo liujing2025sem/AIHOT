@@ -1,4 +1,8 @@
-import { readFileSync } from 'node:fs';
+import { ACTIVE_PACK } from '@aihot/site/pack';
+import { editorialOwnedDomains } from '@aihot/site/editorial-ownership';
+import { endpointDomain } from './studio-delivery.ts';
+import { config } from '../config.ts';
+import { promptText as prompt } from '../editorial/prompts.ts';
 import { z } from 'zod';
 import { sql } from '../db.ts';
 import { audit, Conflict } from '../audit.ts';
@@ -6,26 +10,42 @@ import { enqueue, ensureQueue, QUEUES } from '../jobs/queue.ts';
 import { normalizeUrl } from '../lib/url.ts';
 import { sha256 } from '../lib/ids.ts';
 import { chatJson, type ChatJsonOptions, type ChatJsonResult } from '../providers/llm.ts';
-import { createStudioTask, generateStudioTask, studioMaterial, studioGenerationStatus } from './studio.ts';
+import { createStudioTask, generateStudioTask, studioMaterial, studioGenerationStatus, requireStudioGeneration } from './studio.ts';
 import { redactPitch, normalizePitch, searchPitchMaterials } from './studio-pitch-evidence.ts';
 import { companyFactRules } from './studio-company-facts.ts';
-import { pitchType, pitchPlanSchema, pitchKeywordsSchema, pitchSchema, editorialChoicesSchema, type Pitch } from '@aihot/contracts/studio-pitch';
+import { publicPitchUrl, pitchType, pitchPlanSchema, pitchKeywordsSchema, pitchSchema, editorialChoicesSchema, type Pitch } from '@aihot/contracts/studio-pitch';
 import { importLink, type Material, type Prep, type discoverPitchEvidence } from './studio-pitch-research.ts';
 import { confirmedFragmentPlan, generatePitchFragments, preparePitchV2 } from './studio-pitch-v2.ts';
 
 function invalid(message:string):never {throw Object.assign(new Error(message),{statusCode:400});}
-const urlSchema=z.string().trim().max(2000).refine(value=>!value||!!normalizeUrl(value)&&!new URL(value).username&&!new URL(value).password,'请填写公开网页链接');
-const inputSchema=z.object({question:z.string().trim().min(4).max(1000),privacy_confirmed:z.literal(true),output_type:pitchType.default('auto'),existing_url:urlSchema.default(''),links:z.array(urlSchema.refine(Boolean)).max(3).default([]),question_id:z.string().optional()}).strict();
-type Card={id:string;question_id:string;task_id:string|null;status:string;document:Record<string,any>&{prep?:Prep};updated_at:Date;task_state?:string|null};
-const prompt=(name:string)=>readFileSync(new URL(`../../../../industry/prompts/${name}.md`,import.meta.url),'utf8');
+const urlSchema=z.string().trim().max(2000).refine(value=>!value||!!publicPitchUrl(value),'请填写不含个人信息或密钥的公开网页链接');
+const inputSchema=z.object({question:z.string().trim().min(4).max(1000),privacy_confirmed:z.literal(true),save_only:z.boolean().optional(),site:z.string().min(1).optional(),output_type:pitchType.default('auto'),existing_url:urlSchema.default(''),links:z.array(urlSchema.refine(Boolean)).max(3).default([]),question_id:z.string().optional()}).strict();
+type Card={id:string;question_id:string;task_id:string|null;status:string;document:Record<string,unknown>&{title:string;site?:string|null;existing_url?:string;prep?:Prep};updated_at:Date;task_state?:string|null};
 const canonical=(value:string)=>value?normalizeUrl(value)??value:'';
 const ongoing=(state:string)=>!['rejected'].includes(state);
+const identity=ACTIVE_PACK.slot1Identity;
+function destination(existing:string, requested?:string|null){
+  if(requested && !editorialOwnedDomains.includes(requested))invalid('目标站点不属于当前行业。');
+  if(!existing)return requested ?? identity.primaryPublicationSite;
+  const url=URL.parse(existing);
+  const owner=url&&endpointDomain(url.host.replace(/^www\./,''));
+  if(!owner || !url || url.protocol!=='https:' || url.username || url.password || (requested && owner!==requested))
+    invalid('已有页面与目标站点不匹配，请核对站点和 HTTPS 地址。');
+  return owner;
+}
+
+function pitchWriting(site:string|null, pitch:Pitch){
+  if(!site)return undefined;
+  const owned=identity.ownedSites.find(s=>s.ownedDomain===site);
+  const fallback=site===identity.primaryPublicationSite?identity.defaultBlogBaseUrl:'https://'+(owned?.canonicalHost??site)+'/';
+  return {site,target_url:pitch.existing_url||fallback,page_type:pitch.output_type,reader_task:pitch.question};
+}
 
 export function previewPitch(input:unknown){return redactPitch(z.object({question:z.string().max(4000)}).parse(input).question);}
-function view(card:Card){const fragments=card.document.prep&&'fragments' in card.document.prep?card.document.prep.fragments as {status:string}[]:[];return {id:card.id,title:card.document.title,status:card.document.prep?.status??(card.task_id?'confirmed':'unprepared'),version:card.document.prep?.version??0,task_id:card.task_id,task_state:fragments?.some(f=>f.status==='running')?'writing':fragments?.some(f=>f.status==='unknown')?'unknown':card.task_state??null,prep:card.document.prep??null};}
+function view(card:Card){const fragments=card.document.prep&&'fragments' in card.document.prep?card.document.prep.fragments as {status:string}[]:[];return {id:card.id,title:card.document.title,site:card.document.site,status:card.document.prep?.status??(card.task_id?'confirmed':'unprepared'),version:card.document.prep?.version??0,task_id:card.task_id,task_state:fragments?.some(f=>f.status==='running')?'writing':fragments?.some(f=>f.status==='unknown')?'unknown':card.task_state??null,prep:card.document.prep??null};}
 export async function listPitches(){
   const rows=await sql<Card[]>`SELECT * FROM studio_recommendations WHERE document ? 'prep' ORDER BY updated_at DESC LIMIT 50`;
-  return {rows:rows.map(view)};
+  return {rows:rows.map(view),generation:await studioGenerationStatus(),collection_enabled:config.collectEnabled};
 }
 export async function getPitch(id:string){const [card]=await sql<Card[]>`SELECT r.*,(SELECT CASE WHEN t.state='waiting' AND EXISTS(SELECT 1 FROM receipts p WHERE p.subject='studio-task:'||t.id AND p.status='unknown') THEN 'unknown' WHEN t.state='waiting' AND EXISTS(SELECT 1 FROM receipts p WHERE p.subject='studio-task:'||t.id AND p.status='pending') THEN 'writing' ELSE t.state END FROM studio_tasks t WHERE t.id=r.task_id) AS task_state FROM studio_recommendations r WHERE r.id=${id}`;return card?view(card):null;}
 
@@ -34,33 +54,49 @@ export async function createPitch(input:unknown,actor:string){
   if(redacted.text!==b.question)invalid('还有可识别的个人信息，请先预览脱敏结果并确认。');
   if(b.output_type==='update'&&!b.existing_url)invalid('升级已有页需要填写真实页面链接。');
   const key=normalizePitch(b.question),page=canonical(b.existing_url);
+  const site=destination(b.existing_url,b.site);
   const questions=await sql`SELECT id,document,version FROM studio_questions`;
   const same=questions.find(q=>b.question_id?q.id===b.question_id:normalizePitch(q.document.question)===key||normalizePitch(q.document.question_en??'')===key);
   if(b.question_id&&!same)invalid('原问题已不存在，请刷新问题地图。');
   const questionId=same?.id??`question-pitch-${sha256(key).slice(0,24)}`;
   // Existing question/card identities and the card row lock arbitrate repeated clicks.
-  const id=`recommendation-${sha256(page?`pitch-page:${page}`:`pitch-question:${questionId}`).slice(0,32)}`;
-  await ensureQueue(QUEUES.studioPrep);
+  // Keep the original primary-site key. Other markets own independent cards for the same question.
+  const scope=site===identity.primaryPublicationSite?questionId:site+':'+questionId;
+  const id=`recommendation-${sha256(page?`pitch-page:${page}`:`pitch-question:${scope}`).slice(0,32)}`;
+  const matches=(card:Card)=>{
+    if(!ongoing(card.status)||(!card.task_id&&!card.document.prep))return false;
+    const prior=card.document.existing_url??card.document.prep?.existing_url??'';
+    if(page || prior)return !!page && canonical(prior)===page && (!card.document.site||card.document.site===site);
+    return card.question_id===questionId && (card.document.site??identity.primaryPublicationSite)===site;
+  };
+  const prepare=!b.save_only&&(await studioGenerationStatus()).ready;
+  if(prepare)await ensureQueue(QUEUES.studioPrep);
   return sql.begin(async tx=>{
     const existing=await tx<Card[]>`SELECT * FROM studio_recommendations WHERE question_id=${questionId} OR id=${id} OR (${!!page} AND document->>'existing_url'<>'') ORDER BY created_at DESC`;
-    const match=existing.find(c=>(c.question_id===questionId||c.id===id||!!page&&canonical(c.document.existing_url??'')===page)&&ongoing(c.status)&&(c.task_id||c.document.prep));
+    const match=existing.find(matches);
     if(match)return {...view(match),reused:true};
     if(!same){
-      const doc={question:b.question,question_en:'',origin:'pitch',roles:['未知'],scenario:'运营命题',dimension:'场景',existing_url:b.existing_url,existing_url_provenance:'operator_entered',condition_refs:[],source_ids:[],demand_evidence:[],keywords:[],keywords_zh:[],keywords_en:['LED display'],content_type:'explainer',requires_first_party:false,active:true};
+      const doc={question:b.question,question_en:'',origin:'pitch',roles:['未知'],scenario:'运营命题',dimension:'场景',existing_url:b.existing_url,existing_url_provenance:'operator_entered',condition_refs:[],source_ids:[],demand_evidence:[],keywords:[],keywords_zh:[],keywords_en:[ACTIVE_PACK.slot4Editorial.draftPromptContextEn],content_type:'explainer',requires_first_party:false,active:true};
       await tx`INSERT INTO studio_questions(id,document,created_by,updated_by) VALUES(${questionId},${tx.json(doc)},${actor},${actor}) ON CONFLICT DO NOTHING`;
     }
-    const prep:Prep={workflow_version:2,version:1,status:'preparing',question:b.question,output_type:b.output_type,existing_url:b.existing_url,links:b.links,started_at:new Date().toISOString()};
-    const document={key:`pitch:${id}`,trigger:'M',question_id:questionId,article_id:null,article_revision:null,title:b.question,evidence:[],change:'运营命题，正在备料。',reason:'人工选题，先核对资料再成稿。',action:page?'update_page':b.output_type==='short'?'new_brief':'new_explainer',channels:['blog','social'],existing_url:b.existing_url,requires_first_party:false,needs_material:true,demand_mentions:0,priority:2,prep};
+    const prep:Prep={workflow_version:2,version:1,question:b.question,output_type:b.output_type,existing_url:b.existing_url,links:b.links,
+      ...(prepare?{status:'preparing',started_at:new Date().toISOString()}:{status:'unprepared'})};
+    const document={key:`pitch:${id}`,trigger:'M',site,question_id:questionId,article_id:null,article_revision:null,title:b.question,evidence:[],change:prepare?'运营命题，正在备料。':'运营命题已保存，待启动备料。',reason:'人工选题，先核对资料再成稿。',action:page?'update_page':b.output_type==='short'?'new_brief':'new_explainer',channels:['blog','social'],existing_url:b.existing_url,requires_first_party:false,needs_material:true,demand_mentions:0,priority:2,prep};
     const [row]=await tx<Card[]>`INSERT INTO studio_recommendations(id,input_key,question_id,document,updated_by) VALUES(${id},${`pitch:${id}`},${questionId},${tx.json(document as never)},${actor}) ON CONFLICT DO NOTHING RETURNING *`;
-    if(!row){const [current]=await tx<Card[]>`SELECT * FROM studio_recommendations WHERE id=${id}`;return {...view(current),reused:true};}
-    await enqueue(QUEUES.studioPrep,{cardId:id,version:1,actor,phase:'prepare'},{singletonKey:`${id}:1`,retryLimit:0},tx);
-    await audit(actor,'studio.pitch.create',`studio-recommendation:${id}`,null,null,{question_id:questionId},{db:tx});
+    if(!row){
+      const [current]=await tx<Card[]>`SELECT * FROM studio_recommendations WHERE id=${id}`;
+      if(!current||!matches(current))throw new Conflict('原选题已改变目标页，不能复用。请从原任务继续。');
+      return {...view(current),reused:true};
+    }
+    if(prepare)await enqueue(QUEUES.studioPrep,{cardId:id,version:1,actor,phase:'prepare'},{singletonKey:`${id}:1`,retryLimit:0},tx);
+    await audit(actor,'studio.pitch.create',`studio-recommendation:${id}`,null,null,{question_id:questionId,status:prep.status},{db:tx});
     return {...view(row),reused:false};
   });
 }
 export async function revisePitch(id:string,input:unknown,actor:string){
   const b=z.object({version:z.number().int(),links:z.array(urlSchema.refine(Boolean)).max(3),output_type:pitchType,existing_url:urlSchema}).strict().parse(input);
   if(b.output_type==='update'&&!b.existing_url)invalid('升级已有页需要真实链接。');
+  await requireStudioGeneration();
   await ensureQueue(QUEUES.studioPrep);
   return sql.begin(async tx=>{
     const [card]=await tx<Card[]>`SELECT * FROM studio_recommendations WHERE id=${id} FOR UPDATE`;
@@ -70,8 +106,9 @@ export async function revisePitch(id:string,input:unknown,actor:string){
     if(card.task_id)invalid('已经建立成稿任务，请在原任务继续。');
     if(old.status==='preparing')invalid('备料正在进行，请等待结果。');
     if(old.model_outcome==='unknown')invalid('已有备料调用结果待核对，不会用重新备料重复发送。');
+    const site=destination(b.existing_url,card.document.site??destination(old.existing_url));
     const prep:Prep={workflow_version:2,version:old.version+1,status:'preparing',question:old.question,output_type:b.output_type,existing_url:b.existing_url,links:b.links,started_at:new Date().toISOString(),...(old.scope?{scope:old.scope}:{}),...(old.operator_facts?{operator_facts:old.operator_facts,materials:old.materials}:{})};
-    await tx`UPDATE studio_recommendations SET document=${tx.json({...card.document,existing_url:b.existing_url,prep} as never)},updated_by=${actor},updated_at=now() WHERE id=${id}`;
+    await tx`UPDATE studio_recommendations SET document=${tx.json({...card.document,site,existing_url:b.existing_url,change:'运营命题，正在备料。',prep} as never)},updated_by=${actor},updated_at=now() WHERE id=${id}`;
     await enqueue(QUEUES.studioPrep,{cardId:id,version:prep.version,actor,phase:'prepare'},{singletonKey:`${id}:${prep.version}`,retryLimit:0},tx);
     return {id,status:prep.status,version:prep.version};
   });
@@ -115,7 +152,7 @@ export async function preparePitch(id:string,version:number,actor:string,replay=
   const start=performance.now();
   const save=async(next:Prep)=>sql`UPDATE studio_recommendations SET document=jsonb_set(document,'{prep}',${sql.json(next as never)}),updated_at=now() WHERE id=${id} AND (document->'prep'->>'version')::int=${version}`;
   try{
-    if(!replay){const enabled=await studioGenerationStatus();if(!enabled.ready)invalid(enabled.reason);}
+    if(!replay)await requireStudioGeneration();
     const system=prompt('studio-pitch-keywords');
     const query=await pitchModel({model:'default',purpose:'studio_prep_keywords',subject:`studio-pitch:${id}:${version}`,promptVersion:sha256(system),system,user:JSON.stringify({question:prep.question,schema:{question_en:'English buyer question',keywords:['5-10 Chinese/English terms'],entities:['exact entities']}}),schema:pitchKeywordsSchema,maxTokens:1500,temperature:0.2,timeoutMs:120000,sessionId:id},replay);
     receipts.push({id:query.receiptId,usage:query.usage,model:query.model});
@@ -235,7 +272,8 @@ export async function confirmPitch(id:string,input:unknown,actor:string){
       const [current]=await tx`SELECT revision FROM articles WHERE id=${material.id} FOR SHARE`;
       if(!current||current.revision!==material.revision)throw new Conflict('素材版本已变化，请重新备料。');
     }
-    const task=await createStudioTask({article_ids:b.article_ids,pitch,writing:{site:'chipshow.com',target_url:pitch.existing_url||'https://www.chipshow.com/blog/',page_type:pitch.output_type,reader_task:pitch.question},planning_context:{card_id:id,question_id:card.question_id,selection_origin:'operator',action:pitch.output_type==='update'?'update_page':pitch.output_type==='short'?'new_brief':'new_explainer',question:pitch.question,existing_url:pitch.existing_url,requires_first_party:false}},actor,tx);
+    const site=destination(pitch.existing_url,card.document.site);
+    const task=await createStudioTask({article_ids:b.article_ids,pitch,writing:pitchWriting(site,pitch),planning_context:{card_id:id,question_id:card.question_id,selection_origin:'operator',action:pitch.output_type==='update'?'update_page':pitch.output_type==='short'?'new_brief':'new_explainer',question:pitch.question,existing_url:pitch.existing_url,requires_first_party:false}},actor,tx);
     const prep={...card.document.prep,status:'confirmed',...(pitch.fragments_plan?{edit_plan:pitch.fragments_plan.edit_plan,outline:pitch.outline}:{}),metrics:{...card.document.prep.metrics,confirmation_elapsed_ms:Date.now()-Date.parse(card.document.prep.finished_at!)}};
     await tx`UPDATE studio_recommendations SET task_id=${task.id},status='adopted',document=${tx.json({...card.document,bound_article_ids:b.article_ids,prep} as never)},updated_at=now(),updated_by=${actor} WHERE id=${id}`;
     await audit(actor,'studio.pitch.confirm',`studio-recommendation:${id}`,null,null,{task_id:task.id,engineer_mode:pitch.engineer.mode,engineer_name:pitch.engineer.name},{db:tx});
@@ -243,6 +281,7 @@ export async function confirmPitch(id:string,input:unknown,actor:string){
   });
 }
 export async function queuePitchDraft(id:string,actor:string){
+  await requireStudioGeneration();
   const [card]=await sql<Card[]>`SELECT * FROM studio_recommendations WHERE id=${id}`;
   if(!card)return null;
   if(!card.task_id||card.document.prep?.status!=='confirmed')invalid('请先确认备料。');

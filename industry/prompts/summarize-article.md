@@ -15,7 +15,7 @@
 
 {{> rules-self-contained-title}}
 
-{{> rules-domain}}
+{{> domain-terminology}}
 
 {{> rules-anti-hallucination}}
 

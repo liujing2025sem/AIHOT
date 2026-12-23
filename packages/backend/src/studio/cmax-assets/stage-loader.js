@@ -90,7 +90,7 @@
     const draft = {...replay, requirement:byId('requirement').value};
     const url = URL.createObjectURL(new Blob([JSON.stringify(draft,null,2)],{type:'application/json'}));
     const link = document.createElement('a');
-    link.href = url; link.download = 'cmax-project-inquiry.json'; link.click();
+    link.href = url; link.download = facts.inquiryFilename || 'project-inquiry.json'; link.click();
     setTimeout(() => URL.revokeObjectURL(url),1000);
   };
   if (token !== null) (async () => {

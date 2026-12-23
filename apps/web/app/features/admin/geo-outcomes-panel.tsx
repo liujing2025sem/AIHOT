@@ -1,17 +1,15 @@
 import { useState, type FormEvent } from 'react';
+import { ACTIVE_PACK, packSiteByGeoKey } from '@aihot/site/pack';
+import { inferPackSiteFromUrl, PACK_SITE_CODES, type PackSiteCode } from '@aihot/contracts/chipshow-sites';
 import { Link, useSearchParams } from 'react-router';
 import { AlertTriangle, ExternalLink, PlusCircle } from 'lucide-react';
 import { beijingDate } from '@aihot/contracts/time';
 import {
   formatQualifiedInquiries,
-  inferChipshowSiteFromUrl,
-  CHIPSHOW_SITES,
   AI_CITATION_PLATFORMS,
-  CHIPSHOW_SITE_CODES,
   CHIPSHOW_WAREHOUSE_STOCK_SERIES,
   type AiCitationPlatform,
   type AiCitationStatus,
-  type ChipshowSiteCode,
   type DraftOption,
   type GeoOutcomesPanel as GeoOutcomesPanelData,
   type ReconciledGeoOutcome,
@@ -22,6 +20,7 @@ import { Badge, Button, Card, Field, Input, Select, Stat, Textarea } from './ui'
 
 type Command = Pick<ReturnType<typeof useAdminAction>, 'busy' | 'run'>;
 type Props = {
+  initialSite: PackSiteCode;
   panel: GeoOutcomesPanelData;
   draftOptions: DraftOption[];
   command: Command;
@@ -40,11 +39,16 @@ const CITATION_STATUS_META: Record<AiCitationStatus, { label: string; tone: 'ok'
   absent: { label: '未出现', tone: 'bad' },
   unmeasured: { label: '未测', tone: 'muted' },
 };
-const SITE_LABELS: Record<ChipshowSiteCode, string> = {
-  global: CHIPSHOW_SITES.GLOBAL.ownedDomain + '（主站）',
-  us: CHIPSHOW_SITES.US.ownedDomain + '（美站）',
-  eu: CHIPSHOW_SITES.EU.ownedDomain + '（欧站）',
-};
+const matrixDelivery = ACTIVE_PACK.slot5Delivery.deliveryMode === 'wordpress_matrix';
+const trackingLabel = matrixDelivery ? 'WhatsApp / CAD 追踪短码' : 'WhatsApp 追踪短码';
+const topicExample = ACTIVE_PACK.slot1Identity.topicIdPrefix + '-041';
+const hasSeries = CHIPSHOW_WAREHOUSE_STOCK_SERIES.length > 0;
+const siteSuffix = { global: '主站', us: '美站', eu: '欧站' };
+function siteLabel(code: PackSiteCode) {
+  const site = packSiteByGeoKey(code);
+  if (!site) throw new Error(`发布记录包含未配置的站点 ${code}`);
+  return matrixDelivery ? `${site.ownedDomain}（${siteSuffix[code]}）` : site.label;
+}
 
 function CitationRecordForm({ outcome, command }: { outcome: ReconciledGeoOutcome; command: Command }) {
   const expert = useOperatorMode() === 'expert';
@@ -111,7 +115,7 @@ function CitationRecordForm({ outcome, command }: { outcome: ReconciledGeoOutcom
               maxLength={240}
               value={query}
               onChange={e => setQuery(e.target.value)}
-              placeholder="例如：6x3m outdoor LED billboard cabinet weight vs steel load"
+              placeholder={ACTIVE_PACK.slot2Strategy.l1BuyerPainMap.topBuyerQuestions[0]}
             />
           </Field>
         </div>
@@ -138,7 +142,7 @@ function CitationRecordForm({ outcome, command }: { outcome: ReconciledGeoOutcom
               maxLength={400}
               value={notes}
               onChange={e => setNotes(e.target.value)}
-              placeholder="例如：Perplexity 引用了 6×3m 荷载表"
+              placeholder="填写引用位置或需要核对的问题"
             />
           </Field>
         </div>
@@ -156,7 +160,8 @@ const publicationLabel = {published_verified:'已核验发布', draft_unreleased
 type OutcomeProps = {item:ReconciledGeoOutcome; command:Command; window:GeoOutcomesPanelData['window']};
 
 function PageClicksForm({item, command, window}: OutcomeProps) {
-  const owner = Object.values(CHIPSHOW_SITES).find(s => s.geoKey === item.site)!;
+  const owner = packSiteByGeoKey(item.site);
+  if (!owner) throw new Error(`点击记录包含未配置的站点 ${item.site}`);
   async function submit(event:FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
@@ -222,7 +227,7 @@ function OutcomeCard({item,command,window}: OutcomeProps) {
               <AlertTriangle className="size-3.5" aria-hidden="true" />稿件已升版待同步
             </Badge>
           )}
-          {item.cadHookEnabled && <Badge tone="ok">已含 CAD 转化入口</Badge>}
+          {matrixDelivery && item.cadHookEnabled && <Badge tone="ok">已含 CAD 转化入口</Badge>}
         </div>
         <a
           href={item.publishedUrl}
@@ -233,7 +238,7 @@ function OutcomeCard({item,command,window}: OutcomeProps) {
           {item.publishedUrl}<ExternalLink className="size-3 shrink-0" aria-hidden="true" />
         </a>
         <p className="num mt-1 text-xs text-ink-3">
-          {item.publicationState === 'published_verified' && <>上线回执 {item.publishReceiptId} · </>}{SITE_LABELS[item.site]} · 登记日期 {item.publishedAt}
+          {item.publicationState === 'published_verified' && <>上线回执 {item.publishReceiptId} · </>}{siteLabel(item.site)} · 登记日期 {item.publishedAt}
           {item.whatsappShortcode ? ` · 短码 ${item.whatsappShortcode}` : ''}
           {item.targetGeoTopicId ? ` · ${item.targetGeoTopicId}` : ''}
         </p>
@@ -327,7 +332,7 @@ function OutcomeCard({item,command,window}: OutcomeProps) {
 function SeriesPicker({linkedSeries,toggleSeries}: {linkedSeries:string[]; toggleSeries:(series:string) => void}) {
   return (
   <fieldset>
-    <legend className="mb-1.5 font-medium text-ink-2">美/荷仓现货系列</legend>
+    <legend className="mb-1.5 font-medium text-ink-2">{matrixDelivery ? '美/荷仓现货系列' : '现货系列'}</legend>
     <div className="flex flex-wrap gap-2">
       {CHIPSHOW_WAREHOUSE_STOCK_SERIES.map(series => (
         <label key={series} className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 py-1 text-xs">
@@ -344,7 +349,7 @@ function SeriesPicker({linkedSeries,toggleSeries}: {linkedSeries:string[]; toggl
   );
 }
 
-export function GeoOutcomesPanel({ panel, draftOptions, command }: Props) {
+export function GeoOutcomesPanel({ initialSite, panel, draftOptions, command }: Props) {
   const expert = useOperatorMode() === 'expert';
   const [search] = useSearchParams();
   function resultsUrl(values:Record<string,string>) {
@@ -357,11 +362,11 @@ export function GeoOutcomesPanel({ panel, draftOptions, command }: Props) {
   const [draftId, setDraftId] = useState(defaultDraft?.draftId ?? '');
   const [draftVersion, setDraftVersion] = useState(String(defaultDraft?.version ?? 1));
   const [publishedUrl, setPublishedUrl] = useState('');
-  const [site, setSite] = useState<ChipshowSiteCode>('global');
+  const [site, setSite] = useState(initialSite);
   const [publishedAt, setPublishedAt] = useState(() => panel.origin === 'isolated_fixture' && panel.window ? panel.window.windowEnd : beijingDate(new Date()));
   const [receiptId, setReceiptId] = useState('');
   const [whatsappShortcode, setWhatsappShortcode] = useState('');
-  const [cadHookEnabled, setCadHookEnabled] = useState(true);
+  const [cadHookEnabled, setCadHookEnabled] = useState(matrixDelivery);
   const [linkedSeries, setLinkedSeries] = useState<string[]>([]);
   const [targetGeoTopicId, setTargetGeoTopicId] = useState('');
 
@@ -375,7 +380,7 @@ export function GeoOutcomesPanel({ panel, draftOptions, command }: Props) {
 
   function onUrlChange(nextUrl: string) {
     setPublishedUrl(nextUrl);
-    const inferred = inferChipshowSiteFromUrl(nextUrl);
+    const inferred = inferPackSiteFromUrl(nextUrl);
     if (inferred) setSite(inferred);
   }
 
@@ -454,12 +459,12 @@ export function GeoOutcomesPanel({ panel, draftOptions, command }: Props) {
         />
       </div>
 
-      <section aria-label="CRM 赢单对照参考" className="num rounded-panel border border-line bg-surface-2 px-4 py-3 text-xs leading-6 text-ink-2">
+      {crmBaseline && <section aria-label="CRM 赢单对照参考" className="num rounded-panel border border-line bg-surface-2 px-4 py-3 text-xs leading-6 text-ink-2">
         <strong className="text-ink">历史赢单对照参考（{crmBaseline.evidenceIdentity} · 截至 {crmBaseline.asOf}）：</strong>
         {crmBaseline.denominators.map(row => <span key={row.id} className="mr-3 inline-block">
           {row.labelZh} · {row.summaryZh}
         </span>)}
-      </section>
+      </section>}
 
       <details className="operator-disclosure rounded-panel border border-line bg-surface p-3">
         <summary className="cursor-pointer font-medium">登记页面与稿件版本</summary>
@@ -498,14 +503,14 @@ export function GeoOutcomesPanel({ panel, draftOptions, command }: Props) {
             </Field>
           </div>
           <div className="sm:col-span-2">
-            <Field label="官网实际发布 URL（chipshow.com / chipshow.eu / chipshowledusa.com）">
+            <Field label={`官网实际发布 URL（${ACTIVE_PACK.slot1Identity.ownedSites.map(s => siteLabel(s.geoKey)).join(' / ')}）`}>
               <Input
                 aria-label="官网实际发布 URL"
                 type="url"
                 required
                 value={publishedUrl}
                 onChange={e => onUrlChange(e.target.value)}
-                placeholder="https://www.chipshow.com/guides/outdoor-led-billboard-size-guide/"
+                placeholder={matrixDelivery ? ACTIVE_PACK.slot1Identity.defaultPlaceholderGuideUrl : '已验证的正式页面地址'}
               />
             </Field>
           </div>
@@ -513,22 +518,21 @@ export function GeoOutcomesPanel({ panel, draftOptions, command }: Props) {
             <Input value={receiptId} onChange={e => setReceiptId(e.target.value)} maxLength={120} />
           </Field>
           <Field label="所属站点">
-            <Select aria-label="所属站点" value={site} onChange={e => setSite(e.target.value as ChipshowSiteCode)}>
-              {CHIPSHOW_SITE_CODES.map(code => (
-                <option key={code} value={code}>{SITE_LABELS[code]}</option>
+            <Select aria-label="所属站点" value={site} onChange={e => setSite(PACK_SITE_CODES[e.target.selectedIndex])}>
+              {PACK_SITE_CODES.map(code => (
+                <option key={code} value={code}>{siteLabel(code)}</option>
               ))}
             </Select>
           </Field>
-          <Field label="WhatsApp / CAD 追踪短码（选填）">
+          <Field label={trackingLabel + '（选填）'}>
             <Input
-              aria-label="WhatsApp / CAD 追踪短码"
+              aria-label={trackingLabel}
               maxLength={64}
               value={whatsappShortcode}
               onChange={e => setWhatsappShortcode(e.target.value)}
-              placeholder="例如：CS-WA-BB6098-CAD01"
             />
           </Field>
-          <label className="flex items-center gap-2 text-sm text-ink-2 sm:col-span-2">
+          {matrixDelivery && <label className="flex items-center gap-2 text-sm text-ink-2 sm:col-span-2">
             <input
               type="checkbox"
               className="size-4 accent-accent"
@@ -536,17 +540,17 @@ export function GeoOutcomesPanel({ panel, draftOptions, command }: Props) {
               onChange={e => setCadHookEnabled(e.target.checked)}
             />
             页面已放好英文 CAD 排布与荷载咨询入口
-          </label>
+          </label>}
           <details open={expert} className="operator-disclosure rounded-control bg-bg-sunk px-3 py-2 text-xs sm:col-span-2">
-            <summary className="cursor-pointer font-medium">关联现货系列与 GEO 主题编号（选填）</summary>
+            <summary className="cursor-pointer font-medium">{hasSeries ? '关联现货系列与 GEO 主题编号' : '关联 GEO 主题编号'}（选填）</summary>
             <div className="mt-3 grid gap-3 sm:grid-cols-2">
-              <SeriesPicker linkedSeries={linkedSeries} toggleSeries={toggleSeries} />
-              <Field label="D5 GEO 主题编号（如 CS-GEO-041）">
+              {hasSeries && <SeriesPicker linkedSeries={linkedSeries} toggleSeries={toggleSeries} />}
+              <Field label={`D5 GEO 主题编号（如 ${topicExample}）`}>
                 <Input
                   aria-label="D5 GEO 主题编号"
                   value={targetGeoTopicId}
                   onChange={e => setTargetGeoTopicId(e.target.value)}
-                  placeholder="CS-GEO-041"
+                  placeholder={topicExample}
                 />
               </Field>
             </div>

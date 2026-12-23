@@ -1,6 +1,6 @@
 {{> content-understanding}}
 
-{{> rules-domain}}
+{{> domain-terminology}}
 
 {{> rules-anti-hallucination}}
 

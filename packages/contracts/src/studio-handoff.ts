@@ -1,4 +1,5 @@
 // Versioned JSON passed between Studio and the handoff CLI.
+import { ACTIVE_PACK } from '@aihot/site/pack';
 import { editorialOwnedDomains } from '@aihot/site/editorial-ownership';
 import { z } from 'zod';
 import { CATEGORIES } from '@aihot/industry/taxonomy';
@@ -12,8 +13,16 @@ export const safeId = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$/);
 const sourceBinding = z.object({
   article_id: safeId, revision: z.number().int().positive(), content_sha256: z.string().regex(/^[a-f0-9]{64}$/),
   url: z.url(), published_at: z.string().nullable(),
+  editorial_verified_at: z.iso.datetime({ offset: true }).nullable().optional(),
 }).strict();
 export type SourceBinding = z.infer<typeof sourceBinding>;
+
+/** Older snapshots omit the verification field. Both absent and null mean unverified. */
+export function sameSourceBinding(a: SourceBinding, b: SourceBinding) {
+  return a.article_id === b.article_id && a.revision === b.revision &&
+    a.content_sha256 === b.content_sha256 && a.url === b.url && a.published_at === b.published_at &&
+    (a.editorial_verified_at ?? null) === (b.editorial_verified_at ?? null);
+}
 
 const section = z.enum(CATEGORIES.map(c => c.key));
 const evidence = z.object({ article_id: safeId, claim: z.string().min(1).max(1500), quote: z.string().min(1).max(350) }).strict();
@@ -84,11 +93,11 @@ export const packetShapeSchema = z.object({
   project_context: projectContextInputSchema.optional(),
   project_materials: z.array(boundProjectMaterialSchema).max(32).optional(),
   reader_profile: z.object({countingBasis:z.string(),lastImportedAt:z.string().nullable(),totals:z.object({recordCount:z.number().int().nonnegative(),groupCount:z.number().int().nonnegative()}).strict(),descriptions:z.array(z.string()).max(20)}).strict().optional(),
-  editorial_policy: z.object({ version: z.string(), publication_site: z.literal('chipshow.com'), placement: z.literal('blog'), public_language: z.literal('en'), review_language: z.literal('zh'), directions: z.array(z.string()), daily_digest: z.literal(true), allow_unconfirmed: z.literal(true), canonical_path: z.null() }).strict().optional(),
+  editorial_policy: z.object({ version: z.string(), publication_site: z.literal(ACTIVE_PACK.slot4Editorial.editorialDirection.publication_site), placement: z.literal(ACTIVE_PACK.slot4Editorial.editorialDirection.placement), public_language: z.literal(ACTIVE_PACK.slot4Editorial.editorialDirection.public_language), review_language: z.literal(ACTIVE_PACK.slot4Editorial.editorialDirection.review_language), directions: z.array(z.string()), daily_digest: z.literal(ACTIVE_PACK.slot4Editorial.editorialDirection.daily_digest), allow_unconfirmed: z.literal(ACTIVE_PACK.slot4Editorial.editorialDirection.allow_unconfirmed), canonical_path: z.null() }).strict().optional(),
   methods: z.object({ status: z.enum(['connected','not_configured','unavailable']), ruleIds: z.array(z.string()), text: z.string(), provenance: z.record(z.string(),z.unknown()), reason: z.string().optional() }).optional(),
   // Older packets and neutral manufacturer news omit this; cwd never selects a brand.
   writing: z.object({
-    site: z.enum(editorialOwnedDomains),
+    site: z.string().refine(v => editorialOwnedDomains.includes(v), 'Unknown writing site'),
     target_url: z.url(), page_type: z.string().min(1), reader_task: z.string().min(1).optional(),
   }).strict().optional(),
 }).strict();
@@ -138,4 +147,22 @@ export type EditorialIssues = {
     blockIssueCount: number; warningIssueCount: number; mandatoryReviewCount: number;
     requiredCount: number; recommendedCount: number; requiredConfirmationCount: number;
   };
+};
+export type DraftEvidenceState = 'valid' | 'unverified' | 'pending' | 'revoked' | 'changed_revision';
+export type DraftEvidenceItem = {
+  article_id: string;
+  title: string;
+  url: string;
+  canonical_url_ok: boolean;
+  role: 'adopted' | 'candidate';
+  source_published_at: string;
+  editorial_verified_at: string | null;
+  material_verified_at: string | null;
+  state: DraftEvidenceState;
+};
+export type DraftEvidenceSummary = {
+  adopted: DraftEvidenceItem[];
+  candidates: DraftEvidenceItem[];
+  adopted_ready: number;
+  adopted_total: number;
 };

@@ -27,15 +27,15 @@ import type { SourceRow } from "@aihot/backend/sources/types";
 const source = (config: Record<string, unknown>) => ({ id: "test-list", config }) as never;
 
 const ledSourceIds = new Set(["web-macroblock-news", "web-kinglight-news", "web-nationstar-product-news"]);
-const ledSources = (JSON.parse(readFileSync(new URL("../industry/sources.json", import.meta.url), "utf8")).sources as Array<SourceRow & { site_fulltext: boolean; syndicate_fulltext: boolean }>).filter(s => ledSourceIds.has(s.id));
+const ledSources = (JSON.parse(readFileSync(new URL("../packs/chipshow/industry/sources.json", import.meta.url), "utf8")).sources as Array<SourceRow & { site_fulltext: boolean; syndicate_fulltext: boolean }>).filter(s => ledSourceIds.has(s.id));
 
 test("crawl preflight refuses incomplete or duplicate evidence before writing a report", () => {
   const read = (name: string) => JSON.parse(readFileSync(new URL(`../${name}`, import.meta.url), "utf8"));
-  const sourceSnapshot = read("industry/sources.json");
+  const sourceSnapshot = read("packs/chipshow/industry/sources.json");
   const ledIds = new Set(read("docs/crawl-quality/2026-11-06-preflight.json").scope.led_runtime_ids);
   sourceSnapshot.sources = sourceSnapshot.sources.filter((s: {id: string}) => ledIds.has(s.id));
   const original = {
-    sources: sourceSnapshot, plan: read("industry/led-source-plan.json"),
+    sources: sourceSnapshot, plan: read("packs/chipshow/industry/led-source-plan.json"),
     preview: read("tests/fixtures/editorial-preview-20261103.json"),
     verification: readFileSync(new URL("../docs/led-source-verification.md", import.meta.url), "utf8"),
   };
@@ -55,9 +55,9 @@ test("crawl preflight refuses incomplete or duplicate evidence before writing a 
     const dir = mkdtempSync(path.join(tmpdir(), "aihot-preflight-"));
     try {
       const input = structuredClone(original); mutate(input);
-      for (const name of ["scripts", "industry", "tests/fixtures", "docs"]) mkdirSync(path.join(dir, name), {recursive: true});
+      for (const name of ["scripts", "packs/chipshow/industry", "tests/fixtures", "docs"]) mkdirSync(path.join(dir, name), {recursive: true});
       copyFileSync(new URL("../scripts/crawl-quality-baseline.mjs", import.meta.url), path.join(dir, "scripts/crawl-quality-baseline.mjs"));
-      for (const [name, value] of [["industry/sources.json", input.sources], ["industry/led-source-plan.json", input.plan], ["tests/fixtures/editorial-preview-20261103.json", input.preview]] as const) writeFileSync(path.join(dir, name), JSON.stringify(value));
+      for (const [name, value] of [["packs/chipshow/industry/sources.json", input.sources], ["packs/chipshow/industry/led-source-plan.json", input.plan], ["tests/fixtures/editorial-preview-20261103.json", input.preview]] as const) writeFileSync(path.join(dir, name), JSON.stringify(value));
       writeFileSync(path.join(dir, "docs/led-source-verification.md"), input.verification);
       const result = spawnSync(process.execPath, [path.join(dir, "scripts/crawl-quality-baseline.mjs")], {encoding: "utf8", timeout: 10_000});
       assert.equal(result.error, undefined);
@@ -339,7 +339,7 @@ test("a source's language is an Accept-Language value, refused by kinds that rea
 });
 
 test("LED seed enables verified news, version baselines and search discovery while pausing date repair", () => {
-  const { sources } = JSON.parse(readFileSync(new URL("../industry/sources.json", import.meta.url), "utf8"));
+  const { sources } = JSON.parse(readFileSync(new URL("../packs/chipshow/industry/sources.json", import.meta.url), "utf8"));
   const dated = new Set([
     "web-kinglight-news", "web-nationstar-product-news", "web-meanwell-new-products",
     "web-colorlight-news", "web-huidu-news", "rss-ledinside-news",

@@ -1,23 +1,39 @@
 // A brief is one reviewable document. Its evidence remains scoped to each independent event.
+import { ACTIVE_PACK } from '@aihot/site/pack';
 import { shortHash } from '../lib/ids.ts';
 import { load } from 'cheerio';
 import { CATEGORIES } from '@aihot/industry/taxonomy';
-import { briefMetadataSchema, type BriefSelection, type BriefMetadata, type GeneratedBrief, type Packet, type Response, type SourceBinding, type EditorialDraft as Draft, type Finding, type GateReport } from '@aihot/contracts/studio-handoff';
+import { briefMetadataSchema, sameSourceBinding, type BriefSelection, type BriefMetadata, type GeneratedBrief, type Packet, type Response, type SourceBinding, type EditorialDraft as Draft, type Finding, type GateReport } from '@aihot/contracts/studio-handoff';
 import { gateReport } from './editorial-issues.ts';
+import { sourceReference } from './studio-publication.ts';
 
 export { briefSelectionSchema, briefMetadataSchema, briefGenerationSchema, type BriefSelection, type BriefMetadata } from '@aihot/contracts/studio-handoff';
 
 const esc = (value: string) => value.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 const fail = (message: string): never => { throw Object.assign(new Error(message), { statusCode: 400 }); };
-const sameBinding = (a: SourceBinding, b: SourceBinding) => a.article_id === b.article_id && a.revision === b.revision && a.content_sha256 === b.content_sha256 && a.url === b.url && a.published_at === b.published_at;
 const dom = (html: string) => load(html, { xml: { xmlMode: false, withStartIndices: true, withEndIndices: true } }, false);
 function range(node: { startIndex?: number | null; endIndex?: number | null } | undefined) {
   if (node?.startIndex == null || node.endIndex == null) return null;
   return { start: node.startIndex, end: node.endIndex + 1 };
 }
-function sourceDateLabel(source: Packet['articles'][number]['binding'], selected: BriefSelection['events'][number]) {
-  const date = selected.publication_time || source.published_at;
-  return date ? `Original source date: ${date}` : `Original source date: not provided; new version observed: ${selected.observed_version_at ?? 'unknown'}`;
+function isFutureSourceDate(raw: string | null | undefined, referenceIso?: string): boolean {
+  if (!raw || !referenceIso) return false;
+  const pubMs = Date.parse(raw), refMs = Date.parse(referenceIso);
+  return Number.isFinite(pubMs) && Number.isFinite(refMs) && pubMs > refMs + 3_600_000;
+}
+function briefSource(source: SourceBinding, selected: BriefSelection['events'][number], createdAt: string, index: number) {
+  const { url, date, verification } = sourceReference(source, {
+    publicationTime: selected.publication_time, utcOffset: selected.source_utc_offset,
+  });
+  // Selection metadata can restore precision, never supply a missing publication date.
+  const original = date.date && !isFutureSourceDate(source.published_at, createdAt)
+    ? selected.publication_time ?? date.label : 'not provided';
+  const observed = selected.date_basis === 'observed_version'
+    ? `; new version observed: ${selected.observed_version_at ?? 'unknown'}` : '';
+  const caption = index ? 'Additional source' : 'Original source';
+  const label = `Original source date: ${original}${observed} · ${verification}`;
+  const html = `<p class="cs-brief-source"><a href="${esc(url)}" rel="noopener">${caption}</a> · ${esc(label)}</p>`;
+  return { url, caption, label, html };
 }
 
 /** Renderer takes plain copy, not model-supplied HTML/CSS or image URLs. */
@@ -53,12 +69,7 @@ export function buildBriefResponse(packet: Packet, generated: GeneratedBrief, pr
     if (item.go_deeper && !packet.brief.pages.some(p => p.url === item.go_deeper!.url)) return fail('Go deeper 只能选择已登记的已有页面。');
     const eventId = `event-${shortHash(item.event_key + ':' + ids.slice().sort().join(','), 24)}`;
     items.push({ event_id: eventId, sources: ids.map(articleId => articles.get(articleId)!.binding), section: item.section, evidence: item.evidence });
-    const sourceHtml = ids.map((articleId, i) => {
-      const source = articles.get(articleId)!, selected = expected.get(articleId)!;
-      // Date-only source precision stays date-only; an observed version never becomes a publication date.
-      const label = sourceDateLabel(source.binding, selected);
-      return `<p class="cs-brief-source"><a href="${esc(source.binding.url)}" rel="noopener">${i ? 'Additional source' : 'Original source'}</a> · ${esc(label)}</p>`;
-    }).join('\n');
+    const sourceHtml = ids.map((id, i) => briefSource(articles.get(id)!.binding, expected.get(id)!, packet.created_at, i).html).join('\n');
     const status = item.news_status === 'unconfirmed' ? 'Unconfirmed report: ' : '';
     itemHtml.push(`<article id="brief-${eventId}" class="cs-brief-item">\n<p class="cs-brief-label">${esc(CATEGORIES.find(c => c.key === item.section)?.section ?? item.section)}</p>\n<h2>${esc(status + item.title_en)}</h2>\n<p>${esc(status + item.body_en)}</p>\n${item.why_it_matters_en ? `<p><strong>Why it matters:</strong> ${esc(item.why_it_matters_en)}</p>\n` : ''}${item.go_deeper ? `<p><a href="${esc(item.go_deeper.url)}">Go deeper: ${esc(item.go_deeper.label_en)}</a></p>\n` : ''}${sourceHtml}\n</article>`);
     chinese.push(`## [${eventId}] ${item.title_zh}\n${item.news_status === 'unconfirmed' ? '尚未证实：' : ''}${item.review_zh}\n出处：${ids.map(articleId => articles.get(articleId)!.binding.url).join('、')}`);
@@ -90,7 +101,7 @@ export function briefHandoffFormat(packet: Packet): Response {
     title_zh: '模板占位，请按事件改写', review_zh: '模板占位，须与英文逐项对应。', news_status: 'reported', hook_anchor_quote: a.title.slice(0, 350),
     evidence: [{ article_id: a.binding.article_id, claim: 'TEMPLATE: replace with the specific claim supported by this quote.', quote: (a.body_text || a.title).slice(0, 250) }],
   }));
-  return buildBriefResponse(packet, { decision: 'draft', title_en: 'TEMPLATE ONLY: one reviewed LED Display Brief', title_zh: '模板占位：一期短讯',
+  return buildBriefResponse(packet, { decision: 'draft', title_en: ACTIVE_PACK.slot4Editorial.briefTemplateTitleEn, title_zh: '模板占位：一期短讯',
     in_5_seconds: items.slice(0, 3).map(item => ({ event_key: item.event_key, text_en: 'TEMPLATE: replace with the corresponding event highlight.' })),
     items, questions_zh: ['模板不是成稿；按原文完善所有事实、钩子和中英正文。'], keyword_hypothesis: 'TEMPLATE: a keyword hypothesis, not demonstrated traffic.',
     meta_description_en: 'TEMPLATE: replace with an accurate English issue description.',
@@ -109,38 +120,74 @@ export function validateBriefResponse(packet: Packet, response: Response) {
     return;
   }
   if (response.drafts.length !== 1 || !response.drafts[0].brief) return fail('短讯任务只能生成 1 篇合集待审稿。');
-  const draft = response.drafts[0], metadata = briefMetadataSchema.parse(draft.brief), articles = new Map(packet.articles.map(a => [a.binding.article_id, a]));
+  checkBriefDraft(response.drafts[0], packet, 'validate');
+  if (response.decisions.some(d => d.decision !== 'KEEP')) return fail('合集必须逐条留下 KEEP 归并记录。');
+}
+
+function checkBriefDraft(draft: Draft, packet: Packet, mode: 'validate' | 'sync') {
+  if (!packet.brief || !draft.brief) return fail('同步或核对短讯需要本期合集和选材快照。');
+  const metadata = briefMetadataSchema.parse(draft.brief), articles = new Map(packet.articles.map(a => [a.binding.article_id, a]));
+  const patches: { start: number; end: number; html: string }[] = [];
   const used = new Set<string>(), events = new Set<string>(), grouped = new Map<string, string>();
   const $ = dom(draft.body_en);
-  if ($('.cs-brief').length !== 1 || $('.cs-brief-summary li').length !== 3 || $('.cs-brief-item').length !== metadata.items.length) return fail('短讯正文缺少完整 .cs-brief 结构或三条 In 5 seconds。');
+  if ($('.cs-brief').length !== 1 || $('.cs-brief .cs-brief-summary li').length !== 3 || $('.cs-brief-item').length !== metadata.items.length) return fail('短讯正文缺少完整 .cs-brief 结构或三条 In 5 seconds。');
   if (new Set(metadata.highlight_event_ids).size !== 3 || metadata.highlight_event_ids.some(id => !metadata.items.some(item => item.event_id === id) || $(`.cs-brief-summary li#brief-highlight-${id}`).length !== 1)) return fail('三条速览必须分别绑定本期三个不同事件。');
   for (const item of metadata.items) {
     if (events.has(item.event_id)) return fail('短讯事件重复。');
     events.add(item.event_id);
     const node = $(`#brief-${item.event_id}`);
-    if (node.length !== 1 || !node.is('article.cs-brief-item')) return fail('短讯事件与正文位置不一致。');
+    if (node.length !== 1 || !node.is('.cs-brief article.cs-brief-item')) return fail('短讯事件与正文位置不一致。');
+    const footers = node.find('p.cs-brief-source');
+    if (footers.length !== item.sources.length) return fail('短讯信源数量与绑定原文不一致。');
     for (const [index, bound] of item.sources.entries()) {
       const source = articles.get(bound.article_id);
-      if (!source || !sameBinding(bound, source.binding) || used.has(bound.article_id)) return fail('短讯来源版本不匹配或重复计数。');
+      if (!source || used.has(bound.article_id)) return fail('短讯来源缺失或重复计数。');
+      const expected = mode === 'sync' ? { ...bound, editorial_verified_at: source.binding.editorial_verified_at } : bound;
+      if (!sameSourceBinding(expected, source.binding)) return fail('短讯来源版本不匹配。');
       used.add(bound.article_id);
       const selection = packet.brief.events.find(e => e.article_id === bound.article_id);
       if (!selection) return fail('短讯来源未在本期选择快照中。');
       const event = selection.event_id;
       if (event && grouped.has(event) && grouped.get(event) !== item.event_id) return fail('同一已归组事件被拆成多条短讯。');
       if (event) grouped.set(event, item.event_id);
-      if (!node.find('a').toArray().some(a => $(a).attr('href') === bound.url)) return fail('每条短讯必须保留对应原文链接。');
-      const footer = node.find('p.cs-brief-source').filter((_i, el) => $(el).find('a').toArray().some(a => $(a).attr('href') === bound.url));
-      if (footer.length !== 1 || footer.text().trim() !== `${index ? 'Additional source' : 'Original source'} · ${sourceDateLabel(bound, selection)}`) return fail('短讯原文日期/发现日期必须与冻结出处一致，不能手改为新日期。');
+      if (selection.date_basis === 'published' && !bound.published_at && selection.publication_time) return fail('原信源未提供发布日期，禁止使用 selection.publication_time 伪造 Original source date。');
+      if ([selection.publication_time, bound.published_at, selection.observed_version_at].some(value => isFutureSourceDate(value, packet.created_at))) return fail('短讯来源或版本观察日期晚于本期任务，严禁渲染未来日期。');
+      const { url, label, caption } = briefSource(bound, selection, packet.created_at, index);
+      const footer = footers.eq(index), link = footer.find('a');
+      const text = footer.text().trim(), href = link.attr('href');
+      // Before verification stamps, the renderer linked the raw URL and printed just the date or observation.
+      const date = selection.date_basis === 'published' ? selection.publication_time ?? bound.published_at : null;
+      const oldDate = date ?? `not provided; new version observed: ${selection.observed_version_at ?? 'unknown'}`;
+      const legacy = mode === 'sync' && !bound.editorial_verified_at && text === `${caption} · Original source date: ${oldDate}`;
+      if (link.length !== 1 || link.text().trim() !== caption || (href !== url && !(legacy && href === bound.url))) return fail('每条短讯必须保留对应原文链接。');
+      if (!legacy && text !== `${caption} · ${label}`) return fail('短讯原文日期、版本发现日期与采编核验时间必须与冻结出处一致。');
+      if (mode === 'sync') {
+        const location = range(footer[0]);
+        if (!location || !/<\/p\s*>$/i.test(draft.body_en.slice(location.start, location.end))) return fail('短讯出处段落边界已改变，请恢复原文链接和日期。');
+        patches.push({ ...location, html: briefSource(source.binding, selection, packet.created_at, index).html });
+      }
     }
     for (const fact of item.evidence) {
       const source = articles.get(fact.article_id);
       if (!item.sources.some(s => s.article_id === fact.article_id) || !source || !(source.body_text?.includes(fact.quote) || source.title.includes(fact.quote))) return fail('证据未在本事件对应来源中找到。');
     }
   }
-  if (used.size !== articles.size || response.decisions.some(d => d.decision !== 'KEEP')) return fail('合集必须覆盖本期所有选中材料，逐条留下 KEEP 归并记录。');
-  if (!sameBinding(draft.source, metadata.items[0].sources[0])) return fail('合集主身份必须绑定首条事件的主来源。');
+  if (used.size !== articles.size || $('.cs-brief-source').length !== used.size) return fail('合集必须覆盖本期所有选中材料，出处须逐条对应。');
+  if (!sameSourceBinding(draft.source, metadata.items[0].sources[0])) return fail('合集主身份必须绑定首条事件的主来源。');
   const flattened = metadata.items.flatMap(item => item.evidence.map(({ claim, quote }) => ({ claim, quote })));
   if (JSON.stringify(flattened) !== JSON.stringify(draft.evidence)) return fail('合集证据索引与逐事件记录不一致。');
+  return { metadata, articles, patches };
+}
+
+/** Replace only the checked source paragraphs, preserving the editor's HTML byte for byte elsewhere. */
+export function syncBriefSources(draft: Draft, packet: Packet): Draft {
+  const { metadata, articles, patches } = checkBriefDraft(draft, packet, 'sync');
+  const items = metadata.items.map(item => ({ ...item, sources: item.sources.map(s => ({ ...articles.get(s.article_id)!.binding })) }));
+  let body_en = draft.body_en;
+  for (const { start, end, html } of patches.sort((a, b) => b.start - a.start)) {
+    body_en = body_en.slice(0, start) + html + body_en.slice(end);
+  }
+  return { ...draft, source: items[0].sources[0], brief: { ...metadata, items }, body_en };
 }
 
 export function briefDraftSegments(draft: Draft) {
@@ -162,7 +209,7 @@ export function briefDraftSegments(draft: Draft) {
 }
 
 /** The callback is the existing gate, so brief support cannot introduce a weaker parallel gate. */
-export function evaluateBriefDraft(packet: Packet, draft: Draft, evaluate: (packet: Packet, draft: Draft) => GateReport): GateReport {
+export function evaluateBriefDraft(packet: Packet, draft: Draft, evaluate: (packet: Packet, draft: Draft, reviewText: string) => GateReport): GateReport {
   const findings: Finding[] = [], mandatory = new Set<string>();
   const block = (reason: string) => findings.push({ ruleId: 'D1', severity: 'BLOCK', field: 'body_en', start: 0, end: Math.min(300, draft.body_en.length), quote: draft.body_en.slice(0, 300), reason });
   let segments: ReturnType<typeof briefDraftSegments>;
@@ -177,14 +224,15 @@ export function evaluateBriefDraft(packet: Packet, draft: Draft, evaluate: (pack
     const textParts: { id: string; start: number; end: number }[] = [];
     let text = '';
     for (const source of selected) { const start = text.length; text += source.body_text ?? ''; textParts.push({ id: source.binding.article_id, start, end: text.length }); text += '\n\n'; }
-    return { packet: { ...packet, brief: undefined, articles: selected.map((a, i) => i === 0 ? { ...a, body_text: text } : a) }, textParts };
+    // Lexical review uses a concatenated view for offsets. Never overwrite the signed source bodies.
+    return { packet: { ...packet, brief: undefined, articles: selected }, textParts, text };
   };
   for (const segment of segments) {
     const scope = scopedPacket(segment.item.sources.map(s => s.article_id));
     const pieces = [{ draft: segment.draft, offset: segment.bodyOffset, zh: segment.zh },
       ...(segment.highlight ? [{ draft: { ...segment.draft, body_en: draft.body_en.slice(segment.highlight.start, segment.highlight.end), review_zh: '' }, offset: segment.highlight.start, zh: null }] : [])];
     for (const piece of pieces) {
-      const result = evaluate(scope.packet, piece.draft);
+      const result = evaluate(scope.packet, piece.draft, scope.text);
       result.mandatoryReview.forEach(reason => mandatory.add(reason));
       for (const f of result.findings) {
       if (f.field === 'body_en') findings.push({ ...f, start: f.start + piece.offset, end: f.end + piece.offset, quote: draft.body_en.slice(f.start + piece.offset, f.end + piece.offset) });
@@ -200,7 +248,7 @@ export function evaluateBriefDraft(packet: Packet, draft: Draft, evaluate: (pack
   // Keep offsets stable while auditing issue title, three highlights, meta and any text outside events.
   const masked = (text: string, ranges: { start: number; end: number }[]) => ranges.reduce((value, r) => value.slice(0, r.start) + value.slice(r.start, r.end).replace(/[^\n]/g, ' ') + value.slice(r.end), text);
   const scope = scopedPacket(packet.articles.map(a => a.binding.article_id));
-  const global = evaluate(scope.packet, { ...draft, brief: undefined, body_en: masked(draft.body_en, segments.flatMap(s => [{ start: s.bodyOffset, end: s.bodyEnd }, ...(s.highlight ? [s.highlight] : [])])), review_zh: masked(draft.review_zh, segments.flatMap(s => s.zh ? [s.zh] : [])) });
+  const global = evaluate(scope.packet, { ...draft, brief: undefined, body_en: masked(draft.body_en, segments.flatMap(s => [{ start: s.bodyOffset, end: s.bodyEnd }, ...(s.highlight ? [s.highlight] : [])])), review_zh: masked(draft.review_zh, segments.flatMap(s => s.zh ? [s.zh] : [])) }, scope.text);
   global.mandatoryReview.forEach(reason => mandatory.add(reason));
   findings.push(...global.findings.filter(f => f.field !== 'source.body_text').map(f => f.field === 'body_en' ? { ...f, quote: draft.body_en.slice(f.start, f.end) } : f));
   const unique = [...new Map(findings.map(f => [JSON.stringify([f.ruleId, f.severity, f.field, f.start, f.end, f.reason]), f])).values()];

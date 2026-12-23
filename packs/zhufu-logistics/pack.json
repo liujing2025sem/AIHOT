@@ -1,0 +1,477 @@
+{
+  "schemaVersion": "aihot-industry-pack/1",
+  "packId": "zhufu-logistics",
+  "displayName": "祝福国际物流 ZHUFU · 东莞→胡志明危化品海运建站 GEO 包",
+  "brandName": "ZHUFU Logistics",
+  "brandNameUpper": "ZHUFU LOGISTICS",
+  "brandNameZh": "祝福物流",
+  "industryLabel": "跨境危化品/化工品海运货代",
+  "industryLabelEn": "Cross-Border Hazmat & Chemical Sea Freight Forwarding",
+  "subject": "跨境化工与危化品海运",
+  "defaultLocale": "zh-CN",
+  "slot1Identity": {
+    "organization": {
+      "name": "Dongguan Zhufu International Logistics",
+      "url": "https://www.zhufulogistics.example",
+      "shortSlug": "zhufu-geo",
+      "crawlerUserAgent": "zhufu-geo-studio/0.1",
+      "exportPrefix": "zhufu-website-geo-",
+      "analyticsFolder": "ZHUFU_GEO_ANALYTICS"
+    },
+    "ownedSites": [
+      {
+        "releaseKey": "GLOBAL",
+        "geoKey": "global",
+        "ownedDomain": "zhufulogistics.example",
+        "canonicalHost": "www.zhufulogistics.example",
+        "label": "Zhufu Logistics Website GEO Build",
+        "marketBasisZh": "全新建站 GEO：聚焦东莞/南沙起运至胡志明（P0）、金边、迪拜的化工品与工业品海运订舱、同口径第二报价与单证交接协调，彻底清退旧画册夸大与个人隐私信息。"
+      }
+    ],
+    "independentWritingSites": [],
+    "primaryPublicationSite": "zhufulogistics.example",
+    "primaryCanonicalOrigin": "https://www.zhufulogistics.example",
+    "defaultPlaceholderGuideUrl": "https://www.zhufulogistics.example/routes/dongguan-to-ho-chi-minh-chemical-sea-freight/",
+    "defaultBlogBaseUrl": "https://www.zhufulogistics.example/routes/",
+    "topicIdPrefix": "ZF-GEO",
+    "topicIdRegex": "^ZF-GEO-\\d{3}$",
+    "workspaceIdentity": {
+      "workspaceId": 302,
+      "workspace": "Zhufu Logistics Southeast Asia & Middle East Chemical Sea Freight GEO",
+      "brand": "ZHUFU Logistics",
+      "domain": "zhufulogistics.example",
+      "market": "sea_mea",
+      "samplingMarket": "VN_KH_AE"
+    },
+    "brandThemeHeaderBrand": "ZHUFU LOGISTICS",
+    "brandFooterWatermark": "ZHUFU INTERNATIONAL LOGISTICS",
+    "brandEngineeringCredit": "ZHUFU Compliance & Operations Desk",
+    "pdfHeaderText": "ZHUFU LOGISTICS    /    SEA FREIGHT & COMPLIANCE GUIDE",
+    "baselineSeedFingerprints": {
+      "inquiry": "zhufu-geo-baseline-v1:inquiry",
+      "semrush": "zhufu-geo-baseline-v1:semrush"
+    },
+    "writingPolicyDefaults": {
+      "policyName": "zhufu-geo-rules",
+      "defaultRuntimeDir": ".data/runtime-policies/zhufu-geo-rules-v1"
+    },
+    "writingProfileIds": {
+      "owned": "zhufu-website-geo-writing",
+      "independent": "zhufu-route-reference"
+    },
+    "brandFolderMap": {
+      "owned": "zhufu",
+      "independent": "zhufu-ref"
+    },
+    "domInjectSelector": "[data-geo-inject], [data-zhufu-geo-block]",
+    "euNonWwwBlock": null,
+    "canonicalOwnedHttps": {
+      "pattern": "^https:\\/\\/(?:www\\.)?zhufulogistics\\.example\\/.+",
+      "errorMessage": "Canonical Zhufu Logistics website GEO HTTPS URL required"
+    }
+  },
+  "slot2Strategy": {
+    "l0BrandSoul": {
+      "positioning": "立足东莞，为从华南采购化工品（胶水/油漆/试剂/电池等合规货类）及工业品的东南亚（胡志明 P0 / 金边）与中东（迪拜）进口商提供透明分段海运询价、单证清单核对与同口径第二报价协调。",
+      "differentiators": [
+        "同口径第二报价对照表：逐项拆分工厂提货、起运港本地费、海运费、目的港清关与派送责任，绝不合并隐藏附加费",
+        "三张透明交接单：资料核验状态单（对齐 IMO IMDG 2024 Amend 42-24）、双清分段责任单、船期异常应急交接单",
+        "华南多厂集货与东莞本地提货协同，换人跟单可追溯报价版本与原始单据"
+      ],
+      "proofBoundary": "严禁沿用旧册 4 大无依据表述（20 年零事故/零泄漏、自有 130 艘船/65 万 TEU/300 办事处、当天报关当天放行、海运最快 2 天到门）及误抄中远海运文案；严禁 AI 替代有资质专业人员判定危化品 UN 等级或做安全申报决定；严禁出现任何个人姓名/手机号/QQ/个人邮箱。"
+    },
+    "l1BuyerPainMap": {
+      "primaryBuyers": [
+        "越南胡志明市工厂及工业原料/化工品进口商（P0 首选走廊）",
+        "柬埔寨金边建材、五金与工业设备批发进口商",
+        "阿联酋迪拜中东项目采购商与化工贸易商",
+        "已有固定货代但希望核查费用缺口的海外进口商（第二报价决策人）"
+      ],
+      "searchIaDimensions": ["起运与目的走廊 (Corridor)", "货类合规单证 (IMDG / MSDS / UN Pkg)", "费用分段边界 (FCL / LCL / DDU / DDP)", "交接与异常响应 (Handover)"],
+      "topBuyerQuestions": [
+        "What documents are required to ship adhesives, paints, or Class-regulated chemicals from Dongguan/Nansha to Ho Chi Minh City under IMDG Code 2024 (Amendment 42-24)?",
+        "How can overseas importers compare a second freight quote on the exact same port-to-door cost basis without hidden destination charges?",
+        "How should multi-factory consolidation from Dongguan to Ho Chi Minh separate pickup, local port charges, ocean freight, and destination clearance?",
+        "What happens when a vessel schedule changes or port congestion hits a chemical FCL/LCL shipment?"
+      ]
+    },
+    "l2EvidenceAndRedlines": {
+      "zeroPiiRequired": true,
+      "internalBrandLeakPattern": {
+        "source": "\\b(?:aihot|chipshow|chipshowledusa|c-?slim|c-?max|unishine|unishineled|novastar|nationstar|hemao|hemaotextiles)\\b|齐普|国星|诺瓦|禾茂",
+        "flags": "i"
+      },
+      "independentBrandLeakPattern": {
+        "source": "\\b(?:aihot|chipshow|unishine|unishineled|hemao|hemaotextiles)\\b|齐普|禾茂",
+        "flags": "i"
+      },
+      "competitorLeakPattern": {
+        "source": "广东乾洋|富海通|广州汇辰|立之盛|嘉林国际|深圳华展|汇嘉信|凯迪物流|鸿航国际|海元国际|海崴达|新起点物流|盈川航|青岛诺海|上海煦云",
+        "flags": "i"
+      },
+      "quarantinedTermsPattern": {
+        "source": "zfgjwl\\.cn|中远集装箱|厚街中豪货运",
+        "flags": "i"
+      },
+      "camosSecretPathPattern": {
+        "source": "内部毛利表|客户通讯录|个人微信记录|旧画册第18页|DEPRECATED|DRAFT",
+        "flags": "i"
+      },
+      "bomClaimRiskPattern": {
+        "source": "\\b(?:20\\s+years?\\s+zero\\s+accidents?|owns?\\s+130\\s+(?:vessels|ships)|650,?000\\s+teu|same[- ]day\\s+customs\\s+release\\s+guaranteed|fastest\\s+2[- ]day\\s+sea\\s+door)\\b",
+        "flags": "i"
+      },
+      "complianceRedlines": [
+        {
+          "id": "ZF-REDLINE-01",
+          "code": "UNVERIFIED_ABSOLUTE_CLAIM",
+          "severity": "BLOCK",
+          "pattern": "20\\s*年(?:零事故|零泄漏|安全无事故)|零事故|零泄漏|\\b(?:(?:20|twenty)\\s+years?\\s+(?:of\\s+)?(?:zero|no)\\s+(?:accidents?|leaks?|incidents?)|(?:zero|no)\\s+(?:accidents?|leaks?|incidents?)\\s+(?:for|in|over)\\s+(?:the\\s+(?:past|last)\\s+)?(?:20|twenty)\\s+years?)\\b",
+          "flags": "iu",
+          "reasonZh": "触发祝福物流旧册夸大红线：缺少经审计的全量理赔与事故台账，严禁宣传“20 年零事故/零泄漏”。",
+          "rewriteSuggestionZh": "改写为：展示单票单证核验清单与异常通知交接机制，用可复核流程替代绝对安全口号。",
+          "appliesTo": ["all"]
+        },
+        {
+          "id": "ZF-REDLINE-02",
+          "code": "UNVERIFIED_ABSOLUTE_CLAIM",
+          "severity": "BLOCK",
+          "pattern": "(?:自有|经营)\\s*130\\s*余?艘船|65\\s*万\\s*TEU|300\\s*多?个?(?:办事处|货运机构)|中远海运|中远集装箱|\\b(?:130\\+?\\s+(?:owned\\s+)?(?:vessels|ships)|650,?000\\s*TEUs?|300\\+?\\s+(?:branches|offices)|COSCO\\s+Shipping)\\b",
+          "flags": "iu",
+          "reasonZh": "触发祝福物流旧册第 18 页误抄中远海运红线：严禁将船公司船队规模（130 艘船/65 万 TEU/300 办事处）冒充祝福自有资产。",
+          "rewriteSuggestionZh": "改写为：明确说明祝福物流为东莞本地海运订舱与交接协调方，按票向合作船司确认舱位与船期。",
+          "appliesTo": ["all"]
+        },
+        {
+          "id": "ZF-REDLINE-03",
+          "code": "UNVERIFIED_ABSOLUTE_CLAIM",
+          "severity": "BLOCK",
+          "pattern": "(?<!不承诺|不保证|无法承诺|无法保证|不能保证)(?:当天|当日)报关[，, ]?(?:当天|当日)放行|报关(?:100%|绝对)(?:当天|当日)放行|\\b(?:(?<!\\b(?:not|never|cannot|can['’]t|won['’]t|no)\\s)(?:guarantee(?:d|s)?|assure[ds]?)\\s+(?:same[- ]day\\s+customs\\s+(?:clearance|release)|customs\\s+(?:clearance|release)\\s+on\\s+the\\s+same\\s+day)|same[- ]day\\s+customs\\s+(?:clearance|release)\\s+(?:is\\s+)?(?:guaranteed|assured))\\b",
+          "flags": "iu",
+          "reasonZh": "触发祝福物流通关承诺红线：查验与放行权归属海关，严禁对外保证“当天报关当天放行”。",
+          "rewriteSuggestionZh": "改写为：按节点分别更新“资料已交 / 待审核 / 已放行”并附回执，如实提示查验等不可控变量。",
+          "appliesTo": ["all"]
+        },
+        {
+          "id": "ZF-REDLINE-04",
+          "code": "UNVERIFIED_ABSOLUTE_CLAIM",
+          "severity": "BLOCK",
+          "pattern": "(?<!不承诺|不保证|无法保证|不能保证)(?:海运最快|海运|最快|(?<!不)承诺|(?<!不)保证)\\s*(?:2|两|二)\\s*天到门|(?<!不作|不作运输)时效保证|安全效率绝对有保障|自营双清包税|\\b(?:(?:2|two)[- ]days?\\s+(?:sea\\s+(?:freight\\s+)?)?door[- ]to[- ]door|(?:door[- ]to[- ]door\\s+(?:delivery\\s+)?|delivery\\s+by\\s+sea\\s+)(?:in|within)\\s+(?:just\\s+)?(?:2|two)\\s+days?|(?<!no\\s|not\\s)guaranteed\\s+(?:sea\\s+)?transit\\s+time|100%\\s+self[- ]operated\\s+ddp)\\b",
+          "flags": "iu",
+          "reasonZh": "触发祝福物流时效与双清红线：海运在途时间与清关派送必须分段列明，严禁承诺“最快 2 天到门”或未核实的“自营双清包税”。",
+          "rewriteSuggestionZh": "改写为：按当次船期给出预计海上航程区间，另行分段列明工厂提货、出口申报与目的港合作清关派送范围。",
+          "appliesTo": ["all"]
+        },
+        {
+          "id": "ZF-REDLINE-05",
+          "code": "PACK_REDLINE_VIOLATION",
+          "severity": "BLOCK",
+          "pattern": "AI\\s*(?:自动)?(?:判定|归类|决定)危化品(?:等级|UN号)|\\bAI\\s+(?:classifies|determines|certifies|assigns)\\s+(?:UN\\s+class|dangerous\\s+goods|IMDG\\s+class)\\b",
+          "flags": "iu",
+          "reasonZh": "触发 IMDG 42-24 安全治理红线：AI 仅做资料缺口核对与文本整理，严禁替代专业人员判定危化品等级或做安全申报决定。",
+          "rewriteSuggestionZh": "改写为：货物危化品归类、包装适用性与申报决定均由具备资质的专业人员及承运船司按票书面确认。",
+          "appliesTo": ["all"]
+        }
+      ],
+      "structuredSyncEndpoints": [
+        { "path": "/llms.txt", "label": "航线与合规建站 GEO 索引", "format": "txt", "requiredFields": ["corridors", "imdgBaseline", "quoteBasis"] },
+        { "path": "/api/geo/corridors.json", "label": "核心航线分段与单证清单端点", "format": "json", "requiredFields": ["p0Corridor", "requiredDocuments", "nonSummingCurrencyRule"] }
+      ]
+    },
+    "l3ParameterSlots": {
+      "productOrServiceLines": [
+        "Dongguan / Nansha → Ho Chi Minh City (Vietnam) Chemical & Industrial Sea Freight (P0)",
+        "Dongguan / South China → Phnom Penh (Cambodia) Sea Freight Coordination",
+        "South China → Dubai (UAE) Project & Chemical Cargo Sea Freight",
+        "Same-Basis Second-Quote Audit & Multi-Factory Consolidation"
+      ],
+      "commercialConstraints": [
+        "严禁将不同币种（CNY / USD / VND）费用未经约定汇率合并相加",
+        "报价必须明确区分工厂提货、起运港本地费、海运费、目的港清关及派送责任方与有效期",
+        "危化品能否承运、归类与 UN 包装由专业机构及船司按票书面确认"
+      ],
+      "deliveryAndInventoryRules": [
+        "每票货建立唯一报价版本与单证原件索引，支持小团队换人交接不丢件",
+        "公开建站页面零个人隐私（严禁出现个人手机、QQ、微信号、个人邮箱或旧册联系人）"
+      ],
+      "certificationMatrix": [
+        "IMO IMDG Code 2024 Edition (Amendment 42-24, mandatory from 2026-01-01)",
+        "MSDS / SDS Document Completeness Checklist (Non-Classification)",
+        "UN Packaging Certificate & Carrier Written Booking Confirmation"
+      ],
+      "visualTemplates": ["corridor-responsibility-split", "second-quote-gap-table", "imdg-document-checklist", "exception-handover-timeline"],
+      "conversionHooks": ["同口径第二报价免费体检模板", "3 分钟英文询价缺口清单", "东莞→胡志明危化品单证自查表"]
+    },
+    "strategicLanes": [
+      {
+        "key": "dongguan_hcm_chemical",
+        "label": "东莞/南沙→胡志明化工与危化品海运（P0 主航线）",
+        "shortLabel": "东莞→胡志明 · 化工海运",
+        "strategy": "围绕越南制造业补料场景，把 MSDS/UN 包装清单、分段费用与异常交接做成买家敢发第二报价的建站核心页。",
+        "matcherPattern": "ho\\s*chi\\s*minh|vietnam|dongguan|nansha|imdg|hazmat|chemical|adhesive|paint|battery|胡志明|越南|东莞|南沙|危化品|化工|胶水|油漆"
+      },
+      {
+        "key": "second_quote_comparison",
+        "label": "同口径第二报价与费用缺口对照",
+        "shortLabel": "同口径第二报价 · 防漏费",
+        "strategy": "针对已有固定货代的进口商，提供多币种不混算的费用拆解模板，帮买家快速查出滞箱/滞港与目的港隐藏项。",
+        "matcherPattern": "second\\s+quote|compare|quote\\s+gap|demurrage|detention|local\\s+charges|fcl|lcl|第二报价|比价|滞箱|滞港|本地费"
+      },
+      {
+        "key": "cambodia_dubai_expansion",
+        "label": "金边与迪拜延伸航线（核证后拓展）",
+        "shortLabel": "金边/迪拜 · 延伸航线",
+        "strategy": "先明确实际卸货点、清关责任人与附加费有效期，未经当地书面核价不写自营双清包税。",
+        "matcherPattern": "phnom\\s*penh|cambodia|dubai|jebel\\s*ali|uae|middle\\s*east|金边|柬埔寨|迪拜|中东"
+      },
+      {
+        "key": "handover_and_compliance",
+        "label": "异常应急交接与合规资料治理",
+        "shortLabel": "异常交接 · 合规资料",
+        "strategy": "用可追踪的时间线与原件索引取代旧画册无依据宣传语，建立小团队专业信任。",
+        "matcherPattern": ""
+      }
+    ],
+    "defaultGeoPersonas": [
+      {
+        "id": "vietnam-chemical-importer",
+        "nameZh": "越南胡志明化工与工业品进口商",
+        "roleLabel": "海外工厂采购与进口物流负责人",
+        "regionLabel": "越南胡志明市 (Ho Chi Minh City)",
+        "operatingContextEn": "Factory purchasing manager in Ho Chi Minh City sourcing adhesives, coatings, or industrial chemicals from two Dongguan suppliers who already has an incumbent forwarder but wants a transparent second quote exposing missing destination charges and IMDG document gaps.",
+        "budgetAndTariffEn": "Evaluates landed door cost across separate CNY origin, USD ocean freight, and VND destination lines—rejects vague lump-sum quotes.",
+        "complianceStandards": ["IMO IMDG Code 2024 (Amendment 42-24)", "MSDS / SDS Verification", "UN Packaging Certificate"],
+        "mandatoryConditions": [
+          { "id": "imdg-docs", "label": "明确列明 IMDG / MSDS / UN 包装核验分工（非 AI 归类）", "terms": ["imdg", "msds", "sds", "un packaging", "carrier confirmation"] },
+          { "id": "cost-split", "label": "分列起运提货、海运费与目的港清关派送责任", "terms": ["origin pickup", "ocean freight", "destination clearance", "validity", "detention"] },
+          { "id": "no-hype", "label": "无绝对化时效或自有船队虚假承诺", "terms": ["estimated transit", "schedule", "handover", "written confirmation"] }
+        ],
+        "fanOutPromptsEn": [
+          "What documents do we need before booking industrial adhesives from Dongguan/Nansha to Ho Chi Minh City under IMDG Amendment 42-24?",
+          "Can you break down pickup from two Dongguan factories, China export charges, ocean freight, and Ho Chi Minh destination charges separately so I can compare against our current forwarder?",
+          "If a vessel roll-over or port congestion occurs, how and when do you notify us of revised schedules and any extra cost options?"
+        ]
+      },
+      {
+        "id": "sea-mea-hardware-buyer",
+        "nameZh": "柬埔寨/迪拜建材机械多厂集货买家",
+        "roleLabel": "区域贸易商与项目供应链负责人",
+        "regionLabel": "柬埔寨金边 / 阿联酋迪拜",
+        "operatingContextEn": "Regional distributor consolidating building materials or machinery parts from multiple Guangdong factories to Phnom Penh or Dubai who needs clear cut-off windows, demurrage/detention free-time terms, and transparent destination handover ownership.",
+        "budgetAndTariffEn": "Protects project margin against hidden destination demurrage and unconfirmed port-to-warehouse surcharges.",
+        "complianceStandards": ["FCL/LCL Cut-Off Transparency", "Demurrage & Detention Free-Time Disclosure", "Segmented Responsibility Matrix"],
+        "mandatoryConditions": [
+          { "id": "multi-factory", "label": "多厂备货窗口与等待成本归属清晰", "terms": ["consolidation", "cut-off", "pickup", "free time"] },
+          { "id": "segment-owner", "label": "明确区分自办、合作代理与买家自理段", "terms": ["port of discharge", "local partner", "responsibility", "currency"] }
+        ],
+        "fanOutPromptsEn": [
+          "How do you handle two Dongguan factories finishing production on different dates for one consolidated container to Phnom Penh?",
+          "Does your Dubai ocean freight quote specify free detention/demurrage days and surcharge validity dates?"
+        ]
+      }
+    ],
+    "crmBaseline": null,
+    "baselineSeedSamples": {
+      "semrushSeedQuery": "dongguan to ho chi minh chemical sea freight imdg requirements",
+      "semrushSeedQuestionZh": "从东莞/南沙海运化工胶水到胡志明，IMDG 42-24 版需要提前备齐哪些单证？",
+      "semrushTopicQuery": "how to compare two ocean freight forwarder quotes china to vietnam"
+    }
+  },
+  "slot3Sources": {
+    "categories": [
+      { "key": "corridors-sea", "label": "SEA Corridors (VN/KH)", "section": "Southeast Asia Corridors", "description": "东莞/南沙至胡志明（P0）、金边海运航线与分段交接" },
+      { "key": "hazmat-imdg", "label": "IMDG & Compliance", "section": "Chemical & Hazmat Compliance", "description": "IMO IMDG 2024（42-24 修正案）、MSDS/UN 包装资料清单" },
+      { "key": "quote-transparency", "label": "Second-Quote & Cost Split", "section": "Transparent Quoting & Cost Audit", "description": "同口径第二报价对照、多币种分列、滞箱滞港条款" },
+      { "key": "corridors-mea", "label": "Middle East (Dubai)", "section": "Middle East Project Freight", "description": "华南至迪拜项目货与附加费有效期核对" }
+    ],
+    "editorialSourceIds": [],
+    "editorialVersionSourceIds": [],
+    "registeredCmsQueryKeys": {},
+    "verifiedPrimarySources": [
+      {
+        "id": "imo-imdg-code-2024-42-24",
+        "publisher": "International Maritime Organization (IMO)",
+        "title": "The International Maritime Dangerous Goods (IMDG) Code",
+        "url": "https://www.imo.org/en/ourwork/safety/pages/dangerousgoods-default.aspx",
+        "source_published_at": "UNKNOWN",
+        "editorial_verified_at": "2026-12-23T10:38:33Z",
+        "http_status": 200,
+        "content_sha256": "90e40b2aebbf6369cc059a51a1c42391d8cbd0576d1af6e058a8e4481db0aee9",
+        "anchor_quote": "The IMDG Code was developed as an international code for the maritime transport of dangerous goods in packaged form",
+        "evidence_scope": "IMDG Code background only. This reference does not establish a forwarder’s service capability, quote or carrier acceptance. Request written confirmation for each shipment.",
+        "topic_tags": [
+          "hazmat-imdg",
+          "corridors-sea",
+          "compliance"
+        ],
+        "freshness_class": "regulatory_standard"
+      },
+      {
+        "id": "imo-imdg-amendment-42-24",
+        "publisher": "International Maritime Organization (IMO)",
+        "title": "IMDG Code · 2024 Edition, Amendment 42-24",
+        "url": "https://www.imo.org/en/publications/pages/imdg%20code.aspx",
+        "source_published_at": "UNKNOWN",
+        "editorial_verified_at": "2026-12-23T10:38:34Z",
+        "http_status": 200,
+        "content_sha256": "3431984fbab8d0d52ee2601ea32a13b3008d03c20590008758dfa2a9558ad0f8",
+        "anchor_quote": "The IMDG Code, 2024 Edition (inc. Amendment 42-24), which came into force on 1 January 2026",
+        "evidence_scope": "IMDG Code edition and amendment dates only. This reference does not establish a forwarder’s quote or carrier acceptance; confirm both separately for each shipment.",
+        "topic_tags": [
+          "hazmat-imdg",
+          "corridors-sea",
+          "compliance"
+        ],
+        "freshness_class": "regulatory_standard"
+      }
+    ],
+    "knownVendorBrandsPattern": "^(?:ZHUFU|IMO|IMDG|MSDS|SDS|FCL|LCL|TEU|FEU|DDP|DDU|CIF|FOB|EXW|ETD|ETA|UN)$"
+  },
+  "slot4Editorial": {
+    "editorialDirection": {
+      "version": "zhufu-website-geo/2026-12-23",
+      "publication_site": "zhufulogistics.example",
+      "placement": "routes",
+      "public_language": "en",
+      "review_language": "zh",
+      "directions": [
+        "Dongguan to Ho Chi Minh chemical sea freight", "IMO IMDG Code 2024 Amendment 42-24 checklist",
+        "same-basis second freight quote comparison", "multi-factory South China consolidation", "exception handover transparency"
+      ],
+      "daily_digest": false,
+      "allow_unconfirmed": false,
+      "canonical_path": null,
+      "directionTextZh": "# 祝福物流建站 GEO 采编与合规方向（2026-12-23）\n全新官网首屏、航线指南与同口径第二报价页聚焦东莞→胡志明（P0）化工/工业品海运与透明交接。\n一票否决红线：100% 拦截旧册 4 大无依据吹牛表述（20 年零事故/零泄漏、自有 130 艘船/65 万 TEU/300 办事处、当天报关当天放行、海运最快 2 天到门）与误抄中远海运文案；严禁 AI 替代专业机构判定危化品等级；严禁出现任何个人姓名、手机号、QQ、微信号或个人邮箱（Zero-PII）。"
+    },
+    "subjectHintPattern": "海运|货代|危化品|化工|订舱|报关|清关|胡志明|金边|迪拜|整柜|拼箱|IMDG|MSDS|\\b(?:sea\\s+freight|ocean\\s+freight|forwarder|hazmat|chemical|IMDG|MSDS|FCL|LCL|Ho\\s+Chi\\s+Minh|Dongguan|Nansha|customs|demurrage|detention)\\b",
+    "subjectHintMissingMessageZh": "未识别跨境海运、化工危化品合规、订舱或胡志明/金边/迪拜航线主题线索。",
+    "recommendationHintZh": "跨境化工与东南亚海运航线线索，请绑定 IMO 一手规范并核清分段责任。",
+    "engineeringSignOffPhrase": "Reviewed by ZHUFU Compliance & Operations Desk",
+    "engineeringSignOffPattern": "(?:reviewed|approved|verified)\\s+by\\s+(?:the\\s+)?ZHUFU\\s+Compliance\\s+&\\s+Operations\\s+Desk|祝福物流合规运营岗(?:审核|确认)",
+    "draftPromptContextEn": "cross-border chemical and industrial sea freight",
+    "briefPromptTitleEn": "Sea Freight & IMDG Compliance GEO Brief",
+    "briefTemplateTitleEn": "TEMPLATE ONLY: Corridor & Second-Quote Website GEO Guide",
+    "personaRoleplayContextEn": "Role-play the following overseas chemical or industrial importer comparing a second ocean freight quote.",
+    "fluffLeadPattern": "^(?:in today['’]?s|in the fast-paced|global logistics has revolutionized|welcome to|when it comes to|as we all know)\\b",
+    "offsiteTopicBriefHeader": "# ZHUFU Logistics · Route & Compliance GEO Brief",
+    "offsiteDisclosureBullet": "- Cite IMO IMDG Code directly and disclose segmented execution scope without unverified transit guarantees.",
+    "llmsTitlePrefix": "# ZHUFU International Logistics",
+    "llmsDefaultGuideTitle": "Dongguan to Ho Chi Minh Chemical Sea Freight & Second-Quote Checklist",
+    "llmsDefaultGuideSummary": "Transparent segmented quoting, IMO IMDG 2024 (Amendment 42-24) document checklist, and handover rules for South China to Vietnam importers.",
+    "auditIdentityTitleZh": "仅使用已脱敏核实的祝福国际物流新站身份。",
+    "auditOgSiteNameMeta": "<meta property=\"og:site_name\" content=\"ZHUFU Logistics\">",
+    "auditTitleHeadingPattern": "^#\\s+.*zhufu",
+    "auditNonBrandParentErrorZh": "父稿属于非祝福物流站点",
+    "auditNonBrandUrlErrorZh": "父稿目标地址不属于祝福物流站点",
+    "auditDiscontinuedSkuGuidanceZh": "移除旧册第 18/21 页错误与过时承诺，替换为分段核价清单。",
+    "figureBarCaptionSuffix": " across segmented freight cost lines",
+    "figureBarAltPrefix": "Structured breakdown comparing origin, ocean, and destination freight responsibility",
+    "figureGridCreditSuffix": "Prepared by ZHUFU Operations Desk for same-basis comparison; confirm carrier booking in writing.",
+    "pitchPageLabel": "ZHUFU website GEO page",
+    "socialSiteErrorZh": "目标 URL 须为祝福物流官网的非根路径。",
+    "liveSentinelSiteErrorEn": "Expected a canonical ZHUFU Logistics website URL",
+    "ownedUrlErrorEn": "Published URL must belong to zhufulogistics.example",
+    "benchmarkOnlyDetailZh": "仅引用了行业公开介绍（BENCHMARK_ONLY），不得贬损同行或直接抄袭他司资产规模。",
+    "stockNotApplicableDetailZh": "海运舱位与运价按船司当周书面回执核算，不适用常备库存口径。",
+    "bidTeamRoles": {
+      "imdg_review": { "zh": "具备资质的危化品合规专员 + 承运船司审核岗", "en": "Qualified DG Compliance Specialist + Carrier Booking Desk" },
+      "destination_handover": { "zh": "祝福物流运营跟单 + 目的港书面确认合作方", "en": "ZHUFU Operations Coordinator + Confirmed Destination Partner" }
+    },
+    "bidNextStepTemplate": "Next step: Share cargo description, MSDS/SDS status, pickup factories in Dongguan, target Ho Chi Minh delivery point, and desired shipment window to receive a segmented same-basis second quote.",
+    "kbSyncLabels": {
+      "corridors": "核心航线分段同步",
+      "imdg": "IMDG 42-24 资料清单同步"
+    },
+    "controllerVersionCheck": {
+      "pattern": "^IMDG\\s+20\\d{2}\\s+Amend\\s+\\d{2}-\\d{2}$",
+      "errorZh": "请标明核验过的 IMO IMDG 规范版本与修正案编号",
+      "portCardLabel": "航线分段与单证核验"
+    },
+    "engineeringVisionBadge": "ZHUFU",
+    "topicMatchers": [
+      { "key": "corridors-sea", "pattern": "ho\\s*chi\\s*minh|vietnam|phnom\\s*penh|dongguan|nansha|胡志明|金边|东莞|南沙" },
+      { "key": "hazmat-imdg", "pattern": "imdg|msds|sds|hazmat|chemical|dangerous\\s+goods|危化品|化工|单证" },
+      { "key": "quote-transparency", "pattern": "second\\s+quote|demurrage|detention|fcl|lcl|第二报价|分段|滞箱" },
+      { "key": "corridors-mea", "pattern": "dubai|uae|jebel\\s*ali|迪拜|中东" }
+    ],
+    "handoffInstructionsZh": {
+      "briefHeading": "# 祝福物流建站 GEO 航线指南接棒",
+      "draftHeading": "# 祝福物流建站 GEO 采编与旧册清雷核验",
+      "readerAudience": "越南胡志明、柬埔寨金边、阿联酋迪拜化工及工业品海外进口商",
+      "noBrandContext": "跨境海运合规参考；未指派站点时不代表特定货代承运承诺。",
+      "brandBoundaryNote": "严禁抄袭中远海运或其他 15 家同行公开数据；不得对同行作贬损性排名。",
+      "noAdoptionNote": "建站 GEO 内容仅展示真实可核验流程与分段报价方法，不作绝对安全或固定放行时效保证。",
+      "pitchSignOffNote": "全篇零个人隐私（严禁个人手机、QQ、微信、个人邮箱、旧册联系人姓名）；AI 永不做危化品归类。"
+    }
+  },
+  "slot5Delivery": {
+    "deliveryMode": "website_geo_build",
+    "warehouseStockSeries": [],
+    "stockSeriesExcludeSuffix": {},
+    "canonicalProductSeries": ["DG-HCM-Chemical-FCL", "DG-HCM-Consolidated-LCL", "GD-PNH-Industrial", "GD-DXB-Project"],
+    "defaultRoutingQuestionId": "ZF-GEO-001",
+    "campaigns": {
+      "hcmRouteGeo": {
+        "questionId": "ZF-GEO-001",
+        "title": "Dongguan to Ho Chi Minh Chemical Sea Freight & Same-Basis Second-Quote Guide",
+        "guidePath": "/routes/dongguan-to-ho-chi-minh-chemical-sea-freight/"
+      }
+    },
+    "aiStudioDemo": {
+      "headlineZh": "祝福物流 · 东莞至胡志明市海运询价",
+      "sublineZh": "把货物资料、费用范围和待确认事项放在同一份询价里。",
+      "stageLabelZh": "新站航线与报价指南",
+      "geoBeforeAfter": {
+        "pageTitle": "Dongguan to Ho Chi Minh City freight comparison",
+        "targetUrl": "/routes/dongguan-to-ho-chi-minh-chemical-sea-freight/",
+        "beforeSnippet": "We provide freight services to Vietnam. Send us your request for a competitive quote.",
+        "inquiryPrompt": "What are the pickup city, delivery scope and available shipment documents?",
+        "beforeIssues": [
+          "起运与目的地费用混在一起",
+          "货物资料和承运人确认事项不明确"
+        ],
+        "afterHighlights": [
+          "用相同起运地和交付范围对照报价",
+          "列出核验资料和需要书面确认的事项"
+        ],
+        "answerFirstSnippet": "Compare Dongguan to Ho Chi Minh City sea freight quotes on the same pickup and delivery basis. Separate origin charges, ocean freight and destination services by currency. For chemical shipments, provide the available safety data sheet and ask a qualified specialist to review the applicable IMDG Code requirements. Confirm carrier acceptance and timing in writing.",
+        "structuredBlockJson": {
+          "@context": "https://schema.org",
+          "@type": "Article",
+          "headline": "Dongguan to Ho Chi Minh City freight comparison"
+        }
+      },
+      "poisonDemoIds": [
+        "P-08",
+        "P-09"
+      ],
+      "svgSpec": {
+        "id": "zhufu-hcm-corridor-split",
+        "title": "海运第二报价核对单",
+        "subtitle": "逐段对照费用和书面确认范围",
+        "metrics": [
+          {
+            "label": "起运",
+            "value": "东莞提货",
+            "note": "明确提货与出口费用"
+          },
+          {
+            "label": "海运",
+            "value": "单独列价",
+            "note": "按币种和报价有效期核对"
+          },
+          {
+            "label": "目的地",
+            "value": "胡志明市",
+            "note": "明确清关与派送责任"
+          },
+          {
+            "label": "承运条件",
+            "value": "书面确认",
+            "note": "货物分类与接载条件由专业人员复核"
+          }
+        ]
+      }
+    }
+  }
+}

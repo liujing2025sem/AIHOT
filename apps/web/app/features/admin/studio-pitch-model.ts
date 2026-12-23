@@ -1,3 +1,4 @@
+import type { ResearchReport } from '@aihot/contracts/studio-pitch';
 import type { useAdminAction } from './action';
 
 export const base = '/api/admin/studio';
@@ -55,7 +56,7 @@ export type V2 = {
 export type Prep = Brief & {
   operator_facts?: OperatorFact[];
   editorial_choices?: EditorialChoices;
-  research?: { state: 'complete' | 'partial' | 'unavailable'; queries: string[]; imported: number; failures: { url: string; reason: string }[] };
+  research?: ResearchReport;
   scope_options?: ScopeOption[];
   scope?: { original_question: string; question: string; omitted_questions: string[] };
   model_outcome?: 'unknown'; pending_receipt_id?: number | null;
@@ -65,8 +66,8 @@ export type Prep = Brief & {
   link_errors?: { url: string; reason: string }[]; started_at?: string | null;
   v2: V2 | null;
 };
-export type PitchRow = { id: string; title: string; status: Status; version: number; task_id: string | null; task_state?: string | null };
-export type Pitch = PitchRow & { prep: Prep | null };
+export type PitchRow = { site?: string | null; id: string; title: string; status: Status; version: number; task_id: string | null; task_state?: string | null };
+export type Pitch = PitchRow & { prep: Prep | null; collectionEnabled: boolean };
 type PrepResults = 'question_en' | 'keywords' | 'materials' | 'related_pages' | 'outline' | 'titles' | 'hooks' | 'engineer_questions';
 export type PitchResponse = PitchRow & { prep: (Omit<Prep, PrepResults | 'v2'> & Partial<Omit<Pick<Prep, PrepResults>, 'materials'>> &
   Partial<V2> & { workflow_version?: number; materials?: (Material & { body_text?: string | null })[] }) | null };

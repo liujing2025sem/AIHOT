@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
-import type { Config, Diff, Generated, Overview, Site } from '@aihot/contracts/geo-v4';
+import { belongsToSite, type Config, type Diff, type Generated, type Overview } from '@aihot/contracts/geo-v4';
 import { PlanEditor } from './geo-plan-editor';
 import { ReportImporter } from './geo-report-importer';
 import { copyText } from '../../lib/clipboard';
 import { useAdminAction } from './action';
-import { geoApi, readGeo, urlFor } from '../../lib/geo';
+import { geoApi, readGeo, urlFor, type GeoSelection } from '../../lib/geo';
 
 const names: Record<string, string> = {
   audit: '体检一页',
@@ -47,17 +47,18 @@ function Field({
 }
 export function GeoDrawer({
   drawer,
-  site,
+  selection,
   data,
   reload,
   fromLink,
 }: {
   drawer: string;
-  site: Site;
+  selection: GeoSelection;
   data?: Overview;
   reload: () => void;
   fromLink: boolean;
 }) {
+  const { site, audit: previousAudit } = selection;
   const navigate = useNavigate(),
     [params] = useSearchParams(),
     dialog = useRef<HTMLDialogElement>(null),
@@ -74,7 +75,7 @@ export function GeoDrawer({
       diff: Diff | null;
       run: { input: { answers: { conceptId: string; engineId: string; text: string }[] } };
     }>();
-  const [selected, setSelected] = useState(params.get('runId') ?? ''),
+  const [selected, setSelected] = useState(selection.runId ?? ''),
     [compare, setCompare] = useState('prev');
   const stableRequest = useRef({ payload: '', id: '' }),
     base = geoApi(site);
@@ -85,6 +86,8 @@ export function GeoDrawer({
     }
     const p = new URLSearchParams(params);
     p.delete('drawer');
+    p.delete('targetUrl');
+    p.delete('source');
     void navigate('?' + p, { replace: true, preventScrollReset: true });
   }
   useEffect(() => {
@@ -115,7 +118,8 @@ export function GeoDrawer({
     );
     return () => c.abort();
   }, [site, drawer, retry]);
-  const previousAudit = data?.audits.find(a => a.id === params.get('audit'));
+  const target = params.get('targetUrl');
+  const gapUrl = target && belongsToSite(target, site) && data?.opportunities.some(g => g.target === target) ? target : undefined;
   const runId = selected || data?.runs[0]?.id || '';
   useEffect(() => {
     if (drawer !== 'compare' || !runId) return;
@@ -239,13 +243,13 @@ export function GeoDrawer({
           {error || '正在读取站点配置…'} <button onClick={() => setRetry((v) => v + 1)}>重新读取</button>
         </div>
       ) : drawer === 'config' && cfg ? (
-        <PlanEditor key={cfg.revision} site={site} config={cfg} saved={next => {
+        <PlanEditor key={cfg.revision} selection={selection} config={cfg} saved={next => {
           setCfg(next);
           setStatus('已保存第 ' + next.revision + ' 次修改，历史监测保留原计划。');
           reload();
         }} />
       ) : drawer === 'import' && cfg ? (
-        <ReportImporter site={site} config={cfg} data={data} done={id => {
+        <ReportImporter selection={selection} config={cfg} data={data} done={id => {
           reload();
           void navigate(urlFor(site, 'visibility') + '&runId=' + id, { replace: true });
         }} />
@@ -323,7 +327,7 @@ export function GeoDrawer({
                 访问本站页面体检
               </button>
               {!data?.valves.collectEnabled && <small id="geo-live-note">在线体检当前关闭，可使用离线源代码。</small>}
-              <Field label="页面网址" name="url" value={previousAudit?.targetUrl} required />
+              <Field label="页面网址" name="url" value={previousAudit?.targetUrl ?? gapUrl} required />
               <label>
                 页面类型
                 <select name="pageKind" defaultValue={previousAudit?.pageKind}>

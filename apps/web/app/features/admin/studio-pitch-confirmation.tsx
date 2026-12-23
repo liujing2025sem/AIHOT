@@ -7,7 +7,8 @@ import {
   type Title, type EngineerQuestion, additionLabels, type Addition, type Prep, type PitchRow, type Answer,
   type Engineer, muted, warning
 } from './studio-pitch-model';
-import { SourceLink, Reprepare } from './studio-pitch-intake';
+import { Reprepare } from './studio-pitch-intake';
+import { SourceLink } from './material-source';
 import { readable, disclosure, changeEntries, changeHeading, Coverage, EditPlan, CandidateMaterials } from './studio-pitch-evidence';
 
 type Choices = Omit<NonNullable<Prep['editorial_choices']>, 'revision'>;
@@ -29,7 +30,7 @@ function initialChoices(prep: Prep): Choices {
   return { selected_title, article_ids, outline, additions: [], note: '' };
 }
 
-export function Confirmation({ pitch, prep, onConfirmed }: { pitch: PitchRow; prep: Prep; onConfirmed: (taskId: string | null, queued: boolean) => void }) {
+export function Confirmation({ pitch, prep, onConfirmed }: { pitch: PitchRow & { collectionEnabled: boolean }; prep: Prep; onConfirmed: (taskId: string | null, queued: boolean) => void }) {
   const v2 = prep.v2;
   const tabs = [{ id: 2, label: '方向与大纲' }, { id: 0, label: '核对依据' }, { id: 3, label: '工程确认' }];
   const [panel, setPanel] = useState(2);
@@ -127,7 +128,7 @@ export function Confirmation({ pitch, prep, onConfirmed }: { pitch: PitchRow; pr
       <div className="flex flex-col gap-4">
 
       {panel === 0 && <div className="space-y-3">
-        {v2 && <Coverage pitch={pitch} v2={v2} run={run} busy={busy} editable />}
+        {v2 && <Coverage pitch={pitch} v2={v2} run={run} busy={busy} editable={pitch.collectionEnabled} />}
         <p className={muted}>{v2 ? '下方是候选素材。编辑计划会列出每处改动所用的依据。' : '检查命中句和出处，只保留成稿会用到的素材。'}</p>
         <CandidateMaterials prep={prep} selected={selected} busy={busy}
           toggle={id => edit({ article_ids: selected.includes(id) ? selected.filter(item => item !== id) : [...selected, id] })} />

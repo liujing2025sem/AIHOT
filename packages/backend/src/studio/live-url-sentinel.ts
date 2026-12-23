@@ -1,15 +1,19 @@
+import { ACTIVE_PACK } from '@aihot/site/pack';
 import { load } from 'cheerio';
 import { z } from 'zod';
 import { guardedFetch } from '../lib/http-fetch.ts';
 import { belongsToSite, type Site } from '@aihot/contracts/geo-v4';
 
-const markets = new Map([['www.chipshow.com','MAIN'],['www.chipshowledusa.com','US'],['chipshow.eu','EU']]);
+const markets = new Map<string, string>(ACTIVE_PACK.slot1Identity.ownedSites.map(s => [
+  s.canonicalHost,
+  s.releaseKey === 'GLOBAL' ? 'MAIN' : s.releaseKey,
+]));
 export const targetSchema = z.object({
   url:z.url().refine(raw => {
     const u=new URL(raw);
     return u.protocol==='https:' && markets.has(u.hostname) && !u.username && !u.password && !u.port &&
       !/^\/(?:[a-z]{2}(?:[-_][a-z]{2,4})?|csm-sitemap\.xml|4edaa026)(?:\/|$)/i.test(decodeURIComponent(u.pathname));
-  },'Expected one of the three English Chipshow sites'),
+  }, ACTIVE_PACK.slot4Editorial.liveSentinelSiteErrorEn),
   state:z.enum(['live','planned','discovery']), expectIndex:z.boolean().optional(), expectSchema:z.boolean().optional(),
 }).strict();
 export type Target=z.infer<typeof targetSchema>;

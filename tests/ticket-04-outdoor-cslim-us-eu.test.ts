@@ -1,3 +1,5 @@
+import { deriveStudioSocial, saveStudioSocial, exportStudioSocial } from '@aihot/backend/admin/studio-social';
+import { verifyPage } from './studio-material-fixture.ts';
 import './setup.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -169,6 +171,7 @@ test('PG17 compiles two independently reviewed work items without release or net
     assert.deepEqual([pack.receipt.questionId,pack.receipt.contentHash,pack.receipt.ownerSite,externalWrites,releaseWritten],
       [f.review.questionId,f.pack.contentHash,market,0,false]);
     await sql`UPDATE articles SET body_text=${outdoorCatalogClaim + ' Cabinet depth is 90 mm with 6,000–7,000 nit and 10,000–11,000 nit options for an 18 sqm site.'} WHERE id=${f.input.draftId}`;
+    await verifyPage(f.input.draftId);
     const task = await createStudioTask({article_ids:[f.input.draftId]}, 'Local outdoor review');
     const packet = (await exportStudioTask(task.id))!.request;
     const bodyEn = f.draft.body_en.replace('\n\n## ', `\n\nAll specifications are stated in the source. Bring an approved ${market} site photograph for mounting review.\n\n## `);
@@ -188,6 +191,18 @@ test('PG17 compiles two independently reviewed work items without release or net
     const approved = (await reviewStudioDraft(f.input.draftId, {version:reviewed.version, action:'approve', english_reviewed:true,
       confirmations:reviewed.issues.items.filter(i=>i.confirmable).map(i=>({issueId:i.id,fingerprint:i.fingerprint}))}, 'Local outdoor review'))!;
     assert.equal(approved.version, approvedVersion);
+    const regionalPost = {draft_id:f.input.draftId,platform:'linkedin',language:'en',blog_url:approvedReview.canonicalUrl};
+    await assert.rejects(deriveStudioSocial({...regionalPost, blog_url:'https://www.chipshow.com/other/'}, 'Local outdoor review'));
+    const localPost = await deriveStudioSocial(regionalPost, 'Local outdoor review');
+    assert.equal(localPost.document.blog_url,approvedReview.canonicalUrl);
+    const cn=await deriveStudioSocial({...regionalPost, language:'zh'},'Local outdoor review');
+    for (const invalid of ['https://www.chipshow.com/other/', approvedReview.canonicalUrl+'?email=buyer%40example.test']) {
+      await assert.rejects(saveStudioSocial(cn.id,{version:cn.version,title:'选型备忘',body:'阅读全文：'+invalid,
+        blog_url:approvedReview.canonicalUrl},'Local outdoor review'),/站点|链接|个人信息/);
+    }
+    // A legacy approval cannot be used to bypass the current outbound gate.
+    await sql`UPDATE studio_social_drafts SET status='approved', document=jsonb_set(document,'{body}',to_jsonb(${'阅读全文：https://www.chipshow.com/other/?email=buyer%40example.test'}::text)) WHERE id=${cn.id}`;
+    await assert.rejects(exportStudioSocial(cn.id,'json'),/站点|链接|个人信息/);
     const confirmed = (await confirmStudioDelivery(f.input.draftId, {version:approved.version, revision:0}, 'Local outdoor review'))!;
     const manualZip = await exportStudioManualPackage(f.input.draftId, {version:approved.version, coverRevision:confirmed.revision});
     assert.ok(manualZip && 'body' in manualZip);

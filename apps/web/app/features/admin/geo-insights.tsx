@@ -1,17 +1,21 @@
+import { packSiteByGeoKey } from '@aihot/site/pack';
+import { publicPitchUrl } from '@aihot/contracts/studio-pitch';
+import { geo } from '@aihot/industry/taxonomy';
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { beijingStamp } from '@aihot/contracts/time';
-import type { GeoPane, ObservationGroup, Overview, Run } from '@aihot/contracts/geo-v4';
+import { belongsToSite, type GeoPane, type ObservationGroup, type Overview, type Run } from '@aihot/contracts/geo-v4';
+import { geoPageKey } from '@aihot/contracts/geo-url';
 import type { PMItem, GeoCopilotQuery, GeoCopilotResult } from '@aihot/contracts/geo-v5';
 import { useAdminAction } from './action';
-import { geoApi, readGeo, sources, stages, urlFor } from '../../lib/geo';
+import { geoApi, readGeo, reportSite, sources, stages, urlFor, type GeoSelection } from '../../lib/geo';
 import { reportModels } from '@aihot/contracts/geo-v5';
 
 const statusNames = { unplanned: '尚未配置', ready: '等待首期', paused: '已暂停', active: '复测中', completed: '已结束' };
 const labels = { ...stages, ...sources, ...reportModels };
 const tasks = { why: '解释五维', citations: '查引文', risks: '查冲突', next: '建议下一步' };
 
-export function RunPicker({ data, selected }: { data: Overview; selected?: string }) {
+export function RunPicker({ data, selected, selection }: { data: Overview; selected?: string; selection: GeoSelection }) {
   const [params, set] = useSearchParams();
   const command = useAdminAction();
   const [message, setMessage] = useState('');
@@ -27,8 +31,9 @@ export function RunPicker({ data, selected }: { data: Overview; selected?: strin
     <header className="geo-heading"><h2>{schedule.version ? '监测计划 · 第 ' + schedule.version + ' 版' : '从一个买家问题开始'}</h2>
       <span>{statusNames[schedule.status]}</span></header>
     {selected && <label className="geo-period">查看监测期
-      <select value={params.get('runId') ?? ''} onChange={e => {
+      <select value={selection.runId ?? ''} onChange={e => {
         const p = new URLSearchParams(params);
+        for (const key of ['audit', 'rule', 'conceptId', 'engineId']) p.delete(key);
         if (e.target.value) p.set('runId', e.target.value); else p.delete('runId');
         set(p);
       }}>
@@ -39,10 +44,10 @@ export function RunPicker({ data, selected }: { data: Overview; selected?: strin
       <p>{schedule.dueAt ? '下次核对 ' + schedule.dueAt.slice(0,4) + ' 年 ' + beijingStamp(schedule.dueAt)
         : schedule.status === 'paused' ? '恢复复测后可继续导入。' : '历史记录保留，按计划手工复测。'}</p>}
     <div className="geo-actions">
-      {schedule.status !== 'paused' && <Link className="geo-primary" to={urlFor(site, 'visibility', schedule.status === 'unplanned' || schedule.status === 'completed' ? 'config' : 'import')}>
+      {schedule.status !== 'paused' && <Link className="geo-primary" to={urlFor(selection, 'visibility', schedule.status === 'unplanned' || schedule.status === 'completed' ? 'config' : 'import')}>
         {schedule.status === 'unplanned' ? '建立问题计划' : schedule.status === 'completed' ? '新建计划版本' : '导入监测'}</Link>}
-      {schedule.status === 'unplanned' && site === 'global' && <Link to={urlFor(site,'visibility','import')}>打开历史汇总</Link>}
-      {selected && <Link to={urlFor(site, 'visibility', 'compare') + '&runId=' + selected}>任选两期比较</Link>}
+      {schedule.status === 'unplanned' && site === reportSite && <Link to={urlFor(selection,'visibility','import')}>打开历史汇总</Link>}
+      {selected && <Link to={urlFor(selection, 'visibility', 'compare')}>任选两期比较</Link>}
       {['active','ready','paused'].includes(schedule.status) && <>
         <button disabled={command.busy} onClick={() => change(schedule.status === 'paused' ? 'active' : 'paused')}>
           {schedule.status === 'paused' ? '恢复复测' : '暂停复测'}</button>
@@ -74,7 +79,7 @@ function GroupRow({ row }: { row: ObservationGroup }) {
   </div>;
 }
 
-export function ObservationPanel({ data, id }: { data: Overview; id?: string }) {
+export function ObservationPanel({ data, id, selection }: { data: Overview; id?: string; selection: GeoSelection }) {
   const [group, setGroup] = useState('引擎');
   const [run, setRun] = useState<Run>();
   const [error, setError] = useState('');
@@ -97,7 +102,7 @@ export function ObservationPanel({ data, id }: { data: Overview; id?: string }) 
   const answers = run?.input.answers.filter(a => (!engine || engine === a.engineId) && (!concept || concept === a.conceptId)) ?? [];
   const questions = new Map(run?.plan.concepts.map(c => [c.conceptId, c]));
   const query = new URLSearchParams();
-  if (params.get('runId')) query.set('runId', id);
+  if (selection.runId) query.set('runId', selection.runId);
   if (engine) query.set('engineId', engine);
   if (concept) query.set('conceptId', concept);
   const exportUrl = geoApi(data.site) + '/export?' + query + '&datasets=' + (engine || concept ? 'topics,answers' : 'topics,answers,scores,priorities');
@@ -112,36 +117,45 @@ export function ObservationPanel({ data, id }: { data: Overview; id?: string }) 
     {data.flow.risks.length > 0 && <p role="alert">已确认冲突 · {data.flow.risks.join('、')}</p>}
     {data.flow.pending.length > 0 && <p>待批签 · {data.flow.pending.join('、')}</p>}
     {error && <p role="alert">{error}</p>}
+    {run?.report && <details>
+      <summary>厂商原始记录 · {run.report.sourceBatchId} · {run.report.failures.length} 个检查位无实答</summary>
+      <p>工作间 {run.report.workspaceId} · {run.input.sampling ? `${run.input.sampling.market} 采样 · ${run.input.sampling.language}` : '采样范围待核对'}</p>
+      {run.report.scores ? Object.entries(run.report.scores).map(([d, score]) =>
+        <p key={d}>{d} · {score ?? '未回传'}</p>) : <p>尚无厂商分数</p>}
+      {run.report.audit?.map(a => <p key={a.ruleId}>原厂 {a.ruleId} · {a.title} · {a.result}</p>)}
+      {run.report.failures.map(a => <p key={a.engineId + a.conceptId}>{a.engineId} · {a.conceptId} · {a.status === 'FAILED' ? '失败' : '缺失'}</p>)}
+    </details>}
+    {data.opportunities.length > 0 && <section className="geo-gaps">
+      <h3>优先核对的买家问题与目标页</h3>
+      <p className="geo-note">按未提及品牌的实答数排序，缺答单列。目标页需先核实。</p>
+      {(expanded ? data.opportunities : data.opportunities.slice(0, 3)).map(gap => {
+        const visibleUrl = gap.target && publicPitchUrl(gap.target);
+        const target = visibleUrl && belongsToSite(visibleUrl, data.site) ? visibleUrl : undefined;
+        const page = target && geoPageKey(target);
+        const audit = selection.audit && geoPageKey(selection.audit.targetUrl) === page
+          ? selection.audit : page ? data.audits.find(a => geoPageKey(a.targetUrl) === page) : undefined;
+        return <article className="geo-answer" key={JSON.stringify([gap.conceptId, gap.target])}>
+          <strong lang="en">{gap.prompt}</strong>
+          <p>自然提及 {gap.mentions}/{gap.observed}{gap.target ? '，目标页出现 ' + gap.quoted + '/' + gap.observed : '，尚无目标页'}
+            {gap.missing ? '，缺 ' + gap.missing + ' 份原答' : ''}</p>
+          {visibleUrl && <p className="geo-note">{visibleUrl}</p>}
+          <div className="geo-actions">
+            <button disabled={!run} onClick={() => { setConcept(gap.conceptId); setEngine('');
+              const panel = document.getElementById('geo-answers');
+              if (panel instanceof HTMLDetailsElement) { panel.open = true; panel.scrollIntoView({ block: 'start' }); }
+            }}>核对原答</button>
+            <Link to="/admin/studio/pitch" state={{ geoSite: packSiteByGeoKey(data.site)?.ownedDomain, geoTopic: gap.prompt, geoSourceUrl: target }}>
+              {target ? '准备升级原页' : '用这个问题备料'}</Link>
+            {target && <Link state={{ geoDrawer: true }}
+              to={urlFor({ ...selection, audit }, 'audit', 'audit') + (audit ? '' : '&targetUrl=' + encodeURIComponent(target))}>
+              {audit ? '复检目标页' : '体检目标页'}</Link>}
+          </div>
+        </article>;
+      })}
+      {data.opportunities.length > 3 && <button className="geo-more" onClick={() => setExpanded(!expanded)}>
+        {expanded ? '收起其余项' : '查看全部 ' + data.opportunities.length + ' 项'}</button>}
+    </section>}
     {run && <>
-      {run.report && <details>
-        <summary>厂商原始记录 · {run.report.sourceBatchId} · {run.report.failures.length} 个检查位无实答</summary>
-        <p>工作间 {run.report.workspaceId} · 美国采样 · {run.input.sampling?.language}</p>
-        {run.report.scores ? Object.entries(run.report.scores).map(([d, score]) =>
-          <p key={d}>{d} · {score ?? '未回传'}</p>) : <p>尚无厂商分数</p>}
-        {run.report.audit?.map(a => <p key={a.ruleId}>原厂 {a.ruleId} · {a.title} · {a.result}</p>)}
-        {run.report.failures.map(a => <p key={a.engineId + a.conceptId}>{a.engineId} · {a.conceptId} · {a.status === 'FAILED' ? '失败' : '缺失'}</p>)}
-      </details>}
-      {data.opportunities.length > 0 && <section className="geo-gaps">
-        <h3>优先核对的买家问题与目标页</h3>
-        <p className="geo-note">按未提及品牌的实答数排序，缺答单列。目标页需先核实。</p>
-        {(expanded ? data.opportunities : data.opportunities.slice(0, 3)).map(gap =>
-          <article className="geo-answer" key={JSON.stringify([gap.conceptId, gap.target])}>
-            <strong lang="en">{gap.prompt}</strong>
-            <p>自然提及 {gap.mentions}/{gap.observed}{gap.target ? '，目标页出现 ' + gap.quoted + '/' + gap.observed : '，尚无目标页'}
-              {gap.missing ? '，缺 ' + gap.missing + ' 份原答' : ''}</p>
-            {gap.target && <p className="geo-note">{gap.target}</p>}
-            <div className="geo-actions">
-              <button onClick={() => { setConcept(gap.conceptId); setEngine('');
-                const panel = document.getElementById('geo-answers');
-                if (panel instanceof HTMLDetailsElement) { panel.open = true; panel.scrollIntoView({ block: 'start' }); }
-              }}>核对原答</button>
-              <Link to="/admin/studio/pitch" state={{ geoTopic: gap.prompt, geoSourceUrl: gap.target }}>
-                {gap.target ? '准备升级原页' : '用这个问题备料'}</Link>
-            </div>
-          </article>)}
-        {data.opportunities.length > 3 && <button className="geo-more" onClick={() => setExpanded(!expanded)}>
-          {expanded ? '收起其余项' : '查看全部 ' + data.opportunities.length + ' 项'}</button>}
-      </section>}
       <div className="geo-form-grid">
         <label>筛选模型<select value={engine} onChange={e => setEngine(e.target.value)}>
           <option value="">全部模型</option>{run.plan.engines.map(e => <option key={e} value={e}>{e}</option>)}</select></label>
@@ -159,7 +173,7 @@ export function ObservationPanel({ data, id }: { data: Overview; id?: string }) 
           <p>{a.text}</p>
           {a.links?.map((link, i) => <p className="geo-note" key={i}>待核网址 · {link}</p>)}
           {a.citations.map((row, i) => <blockquote key={i}>{row.factId} · {row.quote}<br/>{row.url}</blockquote>)}
-          <Link to="/admin/studio/pitch" state={{ geoTopic: questions.get(a.conceptId)?.prompt }}>用这个问题备料</Link>
+          <Link to="/admin/studio/pitch" state={{ geoSite: packSiteByGeoKey(data.site)?.ownedDomain, geoTopic: questions.get(a.conceptId)?.prompt }}>用这个问题备料</Link>
         </article>)}
       </details>
     </>}
@@ -181,7 +195,7 @@ export function ProductEvidence({ site }: Pick<Overview, 'site'>) {
     return () => c.abort();
   }, [open, site]);
   return <details onToggle={e => setOpen(e.currentTarget.open)}>
-    <summary>核对 20 项产品依据</summary>
+    <summary>核对 {geo.productChecks.length} 项产品依据</summary>
     {error && <p role="alert">{error}</p>}
     {open && !facts && !error && <p role="status">正在读取当前站点的批签记录…</p>}
     {facts?.map(row => <article key={row.id} className="geo-answer">
@@ -191,20 +205,20 @@ export function ProductEvidence({ site }: Pick<Overview, 'site'>) {
   </details>;
 }
 
-export function EvidencePanel({ data, pane }: { data: Overview; pane: GeoPane }) {
+export function EvidencePanel({ data, pane, selection }: { data: Overview; pane: GeoPane; selection: GeoSelection }) {
   const [params] = useSearchParams();
   const [answer, setAnswer] = useState<GeoCopilotResult>();
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
-  const auditId = pane === 'audit' ? params.get('audit') ?? data.audits[0]?.id : undefined;
-  const selected = params.get('runId');
+  const audit = pane === 'audit' && !params.has('audit') ? data.audits[0] : selection.audit;
   async function explain(intent: GeoCopilotQuery['intent']) {
     const query = new URLSearchParams({ pane, intent });
-    if (selected) query.set('runId', selected);
-    if (auditId && intent === 'next') query.set('auditId', auditId);
-    if (pane === 'workshop' && params.get('draftId') && intent === 'next') {
-      query.set('draftId', params.get('draftId')!);
-      query.set('draftVersion', params.get('draftVersion') ?? '');
+    if (selection.runId) query.set('runId', selection.runId);
+    if (pane === 'audit' && audit && intent === 'next') query.set('auditId', audit.id);
+    const draftId = params.get('draftId'), draftVersion = params.get('draftVersion');
+    if (pane === 'workshop' && draftId && draftVersion && intent === 'next') {
+      query.set('draftId', draftId);
+      query.set('draftVersion', draftVersion);
     }
     setLoading(true);
     setError('');
@@ -219,16 +233,16 @@ export function EvidencePanel({ data, pane }: { data: Overview; pane: GeoPane })
   }
   function target(card: GeoCopilotResult['cards'][number]) {
     if (card.action === 'registration') return '?view=outcomes&site=' + data.site;
-    if (card.action.startsWith('rule:')) return urlFor(data.site, 'audit') + '&audit=' + auditId + '&rule=' + card.action.slice(5);
+    if (card.action.startsWith('rule:') && audit) return urlFor({ ...selection, audit }, 'audit') + '&rule=' + card.action.slice(5);
     if (card.action.startsWith('draft:')) return '/admin/studio/drafts/' + encodeURIComponent(card.action.slice(6));
     if (card.action.startsWith('answer:')) {
       const [conceptId, engineId] = card.action.slice(7).split('/');
       const q = new URLSearchParams({ conceptId, engineId });
-      if (answer?.runId) q.set('runId', answer.runId);
-      return urlFor(data.site, 'visibility') + '&' + q + '#geo-answers';
+      const period = answer?.runId && answer.runId !== selection.runId ? { site: data.site, runId: answer.runId } : selection;
+      return urlFor(period, 'visibility') + '&' + q + '#geo-answers';
     }
     const drawer = ['audit','import','compare','config'].includes(card.action) ? card.action : undefined;
-    return urlFor(data.site, card.pane, drawer) + (selected && card.pane === 'visibility' ? '&runId=' + selected : '');
+    return urlFor(selection, card.pane, drawer);
   }
   return <section className="geo-section geo-evidence">
     <header className="geo-heading"><h2>证据助手</h2><small>仅查询已存资料</small></header>

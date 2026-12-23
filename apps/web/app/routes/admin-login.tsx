@@ -2,6 +2,7 @@
 // straight to the API, which sets the session cookie and sends the browser on.
 import { redirect, useLoaderData } from "react-router";
 import type { Route } from "./+types/admin-login";
+import { ACTIVE_PACK } from "@aihot/site/pack";
 import { SITE } from "@aihot/site";
 import { apiGet } from "../lib/api.server";
 import { adminSignedIn } from "../lib/admin.server";
@@ -77,5 +78,6 @@ export default function AdminLogin() {
 }
 
 function LinkBrand() {
-  return <div className="workbench-login-brand"><span aria-hidden="true">C</span><div><strong>Chipshow</strong><span>内容工作台</span></div></div>;
+  const initial = ACTIVE_PACK.brandName.slice(0, 1).toUpperCase();
+  return <div className="workbench-login-brand"><span aria-hidden="true">{initial}</span><div><strong>{ACTIVE_PACK.brandName}</strong><span>内容工作台</span></div></div>;
 }

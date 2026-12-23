@@ -31,7 +31,7 @@ export function meta({ loaderData }: Route.MetaArgs) {
   const base = siteUrl();
   return pageMeta({
     title: SITE.topicsTitle,
-    description: `按${by}浏览 LED 商显行业目录：${named ? `${named}等 ` : ""}${topics.length} 个主题，查看主题说明与已收录精选。`,
+    description: `按${by}浏览 ${SITE.subject}行业目录：${named ? `${named}等 ` : ""}${topics.length} 个主题，查看主题说明与已收录精选。`,
     path: "/topics",
     image: "/og/pages/topics.png",
     jsonLd: [
@@ -108,7 +108,7 @@ export default function TopicsPage() {
     <div className="pb-10">
       <PhoneBar back={{ to: "/more", label: "我的" }} title="主题" />
       <header className="pb-2 pt-3 lg:pt-1">
-        <h1 data-page-title="" className="text-[24px] font-semibold leading-[1.3] text-ink">LED 商显主题</h1>
+        <h1 data-page-title="" className="text-[24px] font-semibold leading-[1.3] text-ink">{SITE.subject}主题</h1>
         <p className="mt-1.5 text-[13px] leading-relaxed text-ink-3">
           按企业、技术与应用查找内容；主题下展示已收录的精选。
         </p>

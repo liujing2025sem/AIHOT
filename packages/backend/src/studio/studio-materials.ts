@@ -1,8 +1,11 @@
+import { DEFAULT_SOURCE_OFFSET } from '../sources/dates.ts';
 import { reportingMembership } from '../publication/scope.ts';
 import { historicalSourceIds, publishedReceipts } from './studio-receipts.ts';
 import { newsVersions } from '@aihot/industry/news-eligibility';
 import { editorialVersionSourceIds } from '@aihot/site/editorial-sources';
 import { sql, type Db } from '../db.ts';
+
+export const sourceUtcOffset = sql`coalesce(s.config->'detail'->>'publishedAtUtcOffset',s.config->>'publishedAtUtcOffset',${DEFAULT_SOURCE_OFFSET}::text)`;
 
 export type BriefMaterial = {
   id: string; title: string; url: string; revision: number; source_id: string; source_name: string;
@@ -116,7 +119,7 @@ export async function editorialMaterials(scope: Selection, db: Db = sql): Promis
   const rows = await db<Omit<Material, 'already_published' | 'baseline_title' | 'baseline_body'>[]>`SELECT a.id,a.title,a.url,a.revision,a.source_id,
     a.body_text,a.body_status,a.published_at,a.publication_time,a.discovered_at,a.backfill_reason,
     s.name AS source_name,s.kind AS source_kind,s.first_party,s.cursor->>'initializedAt' AS source_baseline_at,
-    coalesce(s.config->'detail'->>'publishedAtUtcOffset',s.config->>'publishedAtUtcOffset','+08:00') AS source_utc_offset,
+    ${sourceUtcOffset} AS source_utc_offset,
     coalesce(analysis.category,p.category) AS category,
     'fact-'||bound.fact_id::text AS event_id,
     old.revision AS previous_revision,old.title AS previous_title,old.body_text AS previous_body,

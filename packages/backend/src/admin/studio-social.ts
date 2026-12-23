@@ -1,15 +1,18 @@
+import { ACTIVE_PACK } from '@aihot/site/pack';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { sql, type Db } from '../db.ts';
 import { audit, Conflict } from '../audit.ts';
-import { studioDraft, exportStudioDraft } from '../studio/studio.ts';
+import { lockStudioPublication } from '../studio/studio.ts';
 import { evaluateDraft } from '../studio/editorial-gate.ts';
 import { buildEditorialIssues, gateReport, validateEditorialConfirmations } from '../studio/editorial-issues.ts';
 import { publicationStatus } from '../studio/studio-publication.ts';
+import { inlineSourceUrls, scanDecodedPii } from '@aihot/contracts/provenance';
+import { citationHost } from '@aihot/contracts/geo-url';
 import { assertPublicEnglish } from '@aihot/site/editorial';
 import { responseSchema, type Packet, type EditorialDraft, type EditorialConfirmation } from '@aihot/contracts/studio-handoff';
 import { sha256 } from '../lib/ids.ts';
-import { packetSchema, storedDraft } from '../studio/studio-handoff.ts';
+import { draftContext, storedDraft } from '../studio/studio-handoff.ts';
 
 const fail = (message: string): never => { throw Object.assign(new Error(message), { statusCode: 400 }); };
 const draftSchema = responseSchema.shape.drafts.element;
@@ -37,18 +40,25 @@ const reviewSchema = z.object({ version: z.number().int().positive(), action: z.
 }).strict();
 
 /** Operator-supplied publication URL only. This checks scope, not whether the URL is live. */
-export function validateSocialBlogUrl(value: string, site = 'chipshow.com') {
+const defaultSocialSite: string = ACTIVE_PACK.slot1Identity.primaryPublicationSite ?? '';
+const allowedSocialSites: readonly string[] = ACTIVE_PACK.slot1Identity.ownedSites.map(s => s.ownedDomain);
+export function validateSocialBlogUrl(value: string, site: string = defaultSocialSite) {
   let url: URL;
   try { url = new URL(value); } catch { return fail('请提供实际发布的 Blog URL。'); }
-  const allowed = ['chipshow.com', 'chipshowledusa.com', 'chipshow.eu'];
-  const host = url.hostname.toLowerCase().replace(/^www\./, '');
-  if (!allowed.includes(site) || host !== site || url.protocol !== 'https:' || url.username || url.password || url.port
-    || !url.pathname.replaceAll('/', '').trim()) fail('Blog URL 须为对应 Chipshow 站点的实际非根路径，不可编造未发布地址。');
+  const host = citationHost(url.hostname);
+  if (!allowedSocialSites.includes(site) || host !== site || url.protocol !== 'https:' || url.username || url.password || url.port
+    || !url.pathname.replaceAll('/', '').trim()) fail(ACTIVE_PACK.slot4Editorial.socialSiteErrorZh);
   return value;
 }
 
-function checkDocument(document: StudioSocialDocument, packet: Packet) {
-  validateSocialBlogUrl(document.blog_url, packet.writing?.site ?? 'chipshow.com');
+function checkDocument(document: StudioSocialDocument, site: string) {
+  validateSocialBlogUrl(document.blog_url, site);
+  const copy = [document.title, document.body, document.blog_url, document.source.url].join('\n');
+  if (scanDecodedPii(copy).length) fail('社媒稿或链接含个人信息或密钥，请先脱敏。');
+  for (const raw of inlineSourceUrls(document.title + '\n' + document.body)) {
+    const url = URL.parse(raw) ?? fail('社媒稿含无效链接，请核对。');
+    if (allowedSocialSites.includes(citationHost(url.hostname))) validateSocialBlogUrl(raw, site);
+  }
   if (document.language === 'en') assertPublicEnglish({ title_en: document.title, body_en: document.body, meta_description_en: '' });
 }
 
@@ -62,7 +72,7 @@ export function deriveStudioSocialDocument(parent: unknown, input: Pick<StudioSo
 }
 
 /** Review only this post. Never import unused Blog prose or enforce bilingual W7. */
-export function evaluateStudioSocial(packet: Packet, document: StudioSocialDocument, binding: SocialBinding, publishedTexts: string[] = []) {
+export function evaluateStudioSocial(packet: Packet, document: StudioSocialDocument, binding: SocialBinding, publishedTexts: string[] = [], evidence: EditorialDraft['evidence'] = []) {
   const reviewPacket = { ...packet, created_at: new Date(binding.created_at).toISOString() };
   const zh = document.language === 'zh';
   // body_en supplies the evaluator's document-level anchors for either language;
@@ -70,7 +80,7 @@ export function evaluateStudioSocial(packet: Packet, document: StudioSocialDocum
   const draft = { source: document.source, news_status: document.news_status,
     title_en: zh ? '' : document.title, body_en: document.body, meta_description_en: '',
     title_zh: zh ? document.title : '', review_zh: zh ? document.body : '',
-    keyword_hypothesis: '', evidence: [], questions_zh: [],
+    keyword_hypothesis: '', evidence, questions_zh: [],
     title: document.title, body: document.body,
     social_binding: { id: binding.id, draft_id: binding.draft_id, parent_version: binding.parent_version,
       platform: document.platform, language: document.language, blog_url: document.blog_url },
@@ -102,8 +112,8 @@ export function studioSocialContent(document: StudioSocialDocument) {
     confirmed: zh ? '确认消息' : 'Confirmation', denied: zh ? '否认／更新' : 'Denial / update', corrected: zh ? '更正' : 'Correction',
   }[document.news_status];
   const footer = zh
-    ? `阅读全文：${document.blog_url}\n原厂来源：${document.source.url}\n原日期：${document.source.published_at ?? '未知'}\n消息状态：${status}`
-    : `Read the Blog: ${document.blog_url}\nOriginal source: ${document.source.url}\nOriginal source date: ${document.source.published_at ?? 'not provided'}\nNews status: ${status}`;
+    ? `阅读全文：${document.blog_url}\n原厂来源：${document.source.url}\n原日期：${document.source.published_at ?? '未知'}\n采编核验：${document.source.editorial_verified_at ?? '待核'}\n消息状态：${status}`
+    : `Read the Blog: ${document.blog_url}\nOriginal source: ${document.source.url}\nOriginal source date: ${document.source.published_at ?? 'not provided'}\nEditorial verification: ${document.source.editorial_verified_at ?? 'pending'}\nNews status: ${status}`;
   const text = `${document.title}\n\n${document.body}\n\n${footer}`;
   const wordCount = [...new Intl.Segmenter(document.language, { granularity: 'word' }).segment(text)].filter(word => word.isWordLike).length;
   return { text, counts: { wordCount, characterCount: [...text].length,
@@ -120,30 +130,27 @@ async function boundContext(row: StudioSocialRow, db: Db) {
   const [parent] = await db`SELECT d.version, d.status, d.document, t.request, a.revision, a.title, a.body_status, a.body_text, a.url
     FROM studio_drafts d JOIN studio_tasks t ON t.id = d.task_id LEFT JOIN articles a ON a.id = d.article_id WHERE d.id = ${row.draft_id}`;
   if (!parent) return fail('父 Blog 稿已不存在。');
-  const packet = packetSchema.parse(parent.request);
+  const {packet, draft} = draftContext(parent.request, parent.document);
   const source = row.document.source;
   const stale = parent.version !== row.parent_version || parent.status !== 'approved' || parent.revision !== source.revision
     || parent.url !== source.url || sha256(JSON.stringify([parent.title, parent.body_status, parent.body_text])) !== source.content_sha256;
-  return { packet, stale };
+  return { packet, stale, evidence: draft.evidence };
 }
 
 async function present(row: StudioSocialRow, db: Db) {
-  const { packet, stale } = await boundContext(row, db);
-  return { ...row, ...evaluateStudioSocial(packet, row.document, row, await history(row.id, row.document.language, db)),
+  const { packet, stale, evidence } = await boundContext(row, db);
+  return { ...row, ...evaluateStudioSocial(packet, row.document, row, await history(row.id, row.document.language, db), evidence),
     stale, counts: studioSocialContent(row.document).counts };
 }
 
 /** Existing transaction locks prevent a parent/source edit between validation and commit. */
 async function approvedParent(id: string, db: Db, expectedVersion?: number) {
-  const [locked] = await db`SELECT id, article_id, task_id FROM studio_drafts WHERE id = ${id} FOR SHARE`;
-  if (!locked) return fail('父 Blog 稿不存在。');
-  await db`SELECT id FROM articles WHERE id = ${locked.article_id} FOR SHARE`;
-  const parent = await studioDraft(id);
+  const [parent] = await db`SELECT id,version,status,document FROM studio_drafts WHERE id = ${id} FOR UPDATE`;
   if (!parent || parent.status !== 'approved') return fail('请先完成父 Blog 稿的独立审核。');
   if (expectedVersion !== undefined && parent.version !== expectedVersion) throw new Conflict('父 Blog 版本已变化，请从重新批准的 Blog 派生新社媒稿。');
-  await exportStudioDraft(id, 'json');
-  const [task] = await db`SELECT request FROM studio_tasks WHERE id = ${locked.task_id}`;
-  return { parent, packet: packetSchema.parse(task.request) };
+  const publication = await lockStudioPublication(id, parent.version, db);
+  if (!publication) return fail('父 Blog 稿不存在。');
+  return { parent, site: publication.target_site };
 }
 
 export async function listStudioSocial(draftId?: string) {
@@ -157,9 +164,9 @@ export async function listStudioSocial(draftId?: string) {
 export async function deriveStudioSocial(input: unknown, actor: string) {
   const body = deriveSchema.parse(input);
   return sql.begin(async tx => {
-    const { parent, packet } = await approvedParent(body.draft_id, tx);
+    const { parent, site } = await approvedParent(body.draft_id, tx);
     const document = deriveStudioSocialDocument(parent.document, { platform: body.platform, language: body.language, blog_url: body.blog_url });
-    checkDocument(document, packet);
+    checkDocument(document, site);
     const id = `studio-social-${randomUUID()}`;
     const [row] = await tx<StudioSocialRow[]>`INSERT INTO studio_social_drafts (id, draft_id, parent_version, document, created_by, updated_by)
       VALUES (${id}, ${parent.id}, ${parent.version}, ${tx.json(document)}, ${actor}, ${actor}) RETURNING *`;
@@ -175,10 +182,10 @@ export async function saveStudioSocial(id: string, input: unknown, actor: string
     const [row] = await tx<StudioSocialRow[]>`SELECT * FROM studio_social_drafts WHERE id = ${id} FOR UPDATE`;
     if (!row) return null;
     if (row.version !== body.version) throw new Conflict('社媒稿已修改，请刷新后再保存。');
-    const { packet } = await approvedParent(row.draft_id, tx, row.parent_version);
+    const { site } = await approvedParent(row.draft_id, tx, row.parent_version);
     const { version: _, ...fields } = body;
     const document = documentSchema.parse({ ...row.document, ...fields });
-    checkDocument(document, packet);
+    checkDocument(document, site);
     const [saved] = await tx<StudioSocialRow[]>`UPDATE studio_social_drafts SET document = ${tx.json(document)}, status = 'draft',
       version = version + 1, confirmations = '[]'::jsonb, updated_by = ${actor}, updated_at = now(), reviewed_by = NULL, reviewed_at = NULL
       WHERE id = ${id} RETURNING *`;
@@ -197,8 +204,8 @@ export async function reviewStudioSocial(id: string, input: unknown, actor: stri
     if (body.action === 'return' && !body.note.trim()) fail('请填写退回意见。');
     let confirmations: EditorialConfirmation[] = [];
     if (body.action === 'approve') {
-      const { packet } = await approvedParent(row.draft_id, tx, row.parent_version);
-      checkDocument(row.document, packet);
+      const { site } = await approvedParent(row.draft_id, tx, row.parent_version);
+      checkDocument(row.document, site);
       const { issues } = await present(row, tx);
       const checked = validateEditorialConfirmations(issues, { confirmations: body.confirmations });
       if (!checked.canApprove) throw Object.assign(new Error('社媒否决项须修改，WARN 须按当前帖文逐项确认后再批准。'), { statusCode: 400, approval: checked });
@@ -221,8 +228,8 @@ export async function exportStudioSocial(id: string, format = 'md') {
     const [row] = await tx<StudioSocialRow[]>`SELECT * FROM studio_social_drafts WHERE id = ${id} FOR SHARE`;
     if (!row) return null;
     if (row.status !== 'approved') fail('请先独立审核通过这条社媒稿。');
-    const { packet } = await approvedParent(row.draft_id, tx, row.parent_version);
-    checkDocument(row.document, packet);
+    const { site } = await approvedParent(row.draft_id, tx, row.parent_version);
+    checkDocument(row.document, site);
     const { issues } = await present(row, tx);
     if (!validateEditorialConfirmations(issues, { confirmations: row.confirmations }).canApprove) fail('社媒提示或确认已变化，请重新逐项审核。');
     const { text, counts } = studioSocialContent(row.document);

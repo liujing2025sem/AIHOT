@@ -7,4 +7,4 @@
 5. 型号、软硬件版本、固件版本、芯片后缀、代码、命令、URL 和认证编号一字不改。数字与单位原样保留，包括 nits、cd/m²、W、W/m²、kWh、Hz、mm、kg、°C；不擅自换算或推导未给出的量。
 6. transformer 在电源语境中按变压器理解；scan、refresh、driver、module、cabinet 依显示工程语境处理。材料确实涉及 AI 时再按对应语境解释，不将所有缩写默认解释成 AI 术语。
 
-{{> rules-led-evidence}}
+{{> domain-evidence}}

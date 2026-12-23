@@ -1,3 +1,4 @@
+import { ACTIVE_PACK } from '@aihot/site/pack';
 import { z } from 'zod';
 import type { GeoPersona } from './studio-geo-personas.ts';
 
@@ -29,7 +30,7 @@ export function evaluateBuyerPersonaPreflight({ persona, titleEn, bodyEn }: Pref
     else missingConditions.push({ id, label, expectedTerms: terms });
   }
   const elicitationPrompt = [
-    'Role-play the following procurement buyer reviewing an LED display draft.',
+    ACTIVE_PACK.slot4Editorial.personaRoleplayContextEn,
     [persona.nameZh, persona.roleLabel, persona.regionLabel].join(' · '),
     persona.operatingContextEn, persona.budgetAndTariffEn,
     'Applicable standards: ' + persona.complianceStandards.join(', '),

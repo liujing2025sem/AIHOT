@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { chipshowSiteForHostname, CHIPSHOW_SITES } from '@aihot/contracts/chipshow-sites';
+import { chipshowSiteForHostname, packBacklink } from '@aihot/contracts/chipshow-sites';
 import { mentions } from './geo-flows-engine.ts';
 import { belongsToSite, geoPlan, geoSite, observation, runRecord } from '@aihot/contracts/geo-v4';
 import { citationHost, geoPageKey } from '@aihot/contracts/geo-url';
@@ -8,10 +8,10 @@ const domain = z.string().trim().transform(citationHost).pipe(z.hostname());
 const matches = (name: string, root: string) => name === root || name.endsWith('.' + root);
 const concept = geoPlan.shape.concepts.element;
 const reference = observation.shape.citations.unwrap().element;
-const citation = reference.partial({ factId: true, quote: true }).extend({
-  url: z.string().trim().transform(raw => raw.replace(/^(https?:\/\/[\w.-]+)\.(?=[\/:?#]|$)/i, '$1'))
-    .pipe(reference.shape.url),
-});
+const citationUrl = z.string().trim()
+  .transform(raw => raw.replace(/^(https?:\/\/[\w.-]+)\.(?=[\/:?#]|$)/i, '$1'))
+  .pipe(reference.shape.url);
+const citation = reference.partial({ factId: true, quote: true }).extend({ url: citationUrl });
 
 // Join the plan's question and track to each answer. A raw link is not a verified fact.
 export const citationRadarInputSchema = z.strictObject({
@@ -21,6 +21,7 @@ export const citationRadarInputSchema = z.strictObject({
     prompt: concept.shape.prompt,
     track: concept.shape.track,
     citations: z.array(citation).max(80),
+    links: z.array(citationUrl).max(80).optional(),
   })).max(1200).refine(rows => new Set(rows.map(r => r.engineId + '\0' + r.conceptId)).size === rows.length,
     'Each concept and engine can occur only once per run'),
   competitors: z.array(z.strictObject({
@@ -54,20 +55,25 @@ export function seedingChannelFor(hostname: string) {
 }
 
 type Edge = z.infer<typeof citation> & { answerExcerpt: string; conceptId: string; engineId: string; prompt: string; position: number };
-type Gap = Pick<Edge, 'conceptId' | 'engineId' | 'prompt'> & { competitors: string[] };
+type ObservationKey = Pick<Edge, 'conceptId' | 'engineId' | 'prompt'>;
+type Gap = ObservationKey & { competitors: string[] };
+type UnverifiedSiteLink = ObservationKey & { urls: string[] };
 
 export function buildCitationRadar(input: z.input<typeof citationRadarInputSchema>, seeded: ReadonlySet<string> = new Set()) {
   const { site, observations, aliases, competitors, ownedDomains, topLimit } = citationRadarInputSchema.parse(input);
   const references: (Edge & { domain: string; owner?: z.infer<typeof geoSite>; rival?: string })[] = [];
   const byDomain = new Map<string, Edge[]>();
   const gapPrompts: Gap[] = [];
+  const brandCoverage: { mentions: number; linkOnly: ObservationKey[] } = { mentions: 0, linkOnly: [] };
+  const unverifiedSiteLinks: UnverifiedSiteLink[] = [];
   const nc = observations.filter(r => r.track === 'NC')
     .sort((a, b) => a.engineId.localeCompare(b.engineId, 'en') || a.conceptId.localeCompare(b.conceptId, 'en'));
 
-  for (const { conceptId, prompt, engineId, text, citations } of nc) {
+  for (const { conceptId, prompt, engineId, text, citations, links } of nc) {
     const seen = new Set<string>();
     const rivals = new Set<string>();
-    let covered = mentions({ text }, aliases);
+    const named = mentions({ text }, aliases);
+    let citedHere = false;
     for (const [index, ref] of citations.entries()) {
       const key = geoPageKey(ref.url);
       if (seen.has(key)) continue;
@@ -79,7 +85,7 @@ export function buildCitationRadar(input: z.input<typeof citationRadarInputSchem
       const edge = { ...ref, conceptId, prompt, engineId, position: index + 1, answerExcerpt: text.slice(0, 360) };
       references.push({ ...edge, domain: name, owner, rival: rival?.name });
       if (own) {
-        if (owner === site && belongsToSite(ref.url, site)) covered = true;
+        if (owner === site && belongsToSite(ref.url, site)) citedHere = true;
         continue;
       }
       if (rival) {
@@ -91,7 +97,21 @@ export function buildCitationRadar(input: z.input<typeof citationRadarInputSchem
       byDomain.set(name, edges);
     }
 
-    if (!covered && rivals.size) gapPrompts.push({ conceptId, prompt, engineId, competitors: [...rivals].sort() });
+    const siteLinks: string[] = [];
+    const seenLinks = new Set<string>();
+    for (const raw of links ?? []) {
+      if (!belongsToSite(raw, site)) continue;
+      const key = geoPageKey(raw);
+      if (seenLinks.has(key)) continue;
+      seenLinks.add(key);
+      siteLinks.push(raw);
+    }
+
+    // Only a visible name earns a mention. Structured citations and raw answers.links stay separate.
+    if (named) brandCoverage.mentions++;
+    else if (citedHere) brandCoverage.linkOnly.push({ conceptId, prompt, engineId });
+    else if (siteLinks.length) unverifiedSiteLinks.push({ conceptId, prompt, engineId, urls: siteLinks });
+    if (!named && !citedHere && rivals.size) gapPrompts.push({ conceptId, prompt, engineId, competitors: [...rivals].sort() });
   }
 
   // The denominator includes all NC citations, even though owned and rival sites are not placement targets.
@@ -108,7 +128,8 @@ export function buildCitationRadar(input: z.input<typeof citationRadarInputSchem
 
   const eligible = references.filter(r => !r.owner && !r.rival && byDomain.has(r.domain) &&
     !seeded.has(geoPageKey(r.url)));
-  const seedingTargets = [...Map.groupBy(eligible, r => r.engineId)].flatMap(([engineId, refs]) => {
+  const backlink = packBacklink;
+  const seedingTargets = !backlink ? [] : [...Map.groupBy(eligible, r => r.engineId)].flatMap(([engineId, refs]) => {
     const targets = Array.from(Map.groupBy(refs, r => r.domain), ([domain, rows]) => ({
       domain, citationCount: rows.length, questions: new Set(rows.map(e => e.conceptId)).size,
       quotes: rows.filter(e => e.factId && e.quote).length,
@@ -116,8 +137,11 @@ export function buildCitationRadar(input: z.input<typeof citationRadarInputSchem
       b.quotes - a.quotes || a.domain.localeCompare(b.domain,'en'));
     return targets.slice(0, topLimit).map(({domain, citationCount}, i) => ({
       rank: i + 1, day: 1 + i * 3, domain, ...seedingChannelFor(domain), citationCount,
-      engines: [engineId], backlink: 'https://' + CHIPSHOW_SITES.GLOBAL.canonicalHost + '/',
+      engines: [engineId], backlink,
     }));
   });
-  return { site, ncAnswers: nc.length, totalCitations, domains, gapPrompts, seedingTargets, references };
+  return {
+    site, ncAnswers: nc.length, totalCitations, brandCoverage, unverifiedSiteLinks,
+    domains, gapPrompts, seedingTargets, references,
+  };
 }

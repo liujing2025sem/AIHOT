@@ -7,6 +7,7 @@ import { correctReportClassification } from "../reports/correct.ts";
 import type { AdminContentChain, AdminContentRow, AdminPublication, AdminPresentationRefresh, AdminRerun, BeforeJson } from "@aihot/contracts/admin";
 import { ARTICLE_ID_PATTERN, CATEGORY_KEYS } from "@aihot/contracts/taxonomy";
 import { sql, type Db, type Tx } from "../db.ts";
+import { clearReadCaches } from "../lib/cache.ts";
 import { enqueue, QUEUES } from "../jobs/queue.ts";
 import { needsGrouping, queueProcessing } from "../jobs/content.ts";
 import { identityKeyForUrl, normalizeUrl } from "../lib/url.ts";
@@ -130,7 +131,8 @@ interface PublicationDateCorrectionResult {
 export async function correctPublicationDate(id: string, input: { version: number; hash: string; publishedAt: string | null; requestId: string; reason: string }, actor: string): Promise<PublicationDateCorrectionResult> {
   z.object({ version: z.number().int().positive(), hash: z.string().regex(/^[0-9a-f]{64}$/), publishedAt: z.string().nullable(),
     requestId: z.string().regex(/^[\w-]{8,80}$/), reason: z.string().trim().min(1) }).parse(input);
-  return sql.begin(async tx => {
+  let archived = false;
+  const result = await sql.begin(async tx => {
     const [article] = await material(tx, id, true);
     if (!article) throw new Conflict("内容不存在");
     const [prior] = await tx<{ after: { publishedAt: string | null; result: PublicationDateCorrectionResult } }[]>`
@@ -142,7 +144,7 @@ export async function correctPublicationDate(id: string, input: { version: numbe
     }
     const plan = publicationDateCorrectionPlan(article, input.publishedAt);
     if (article.revision !== input.version || plan.hash !== input.hash) throw new Conflict("材料或日期已被修改，请重新核对日期校正预览");
-    if (!plan.changed) return { articleId: id, revision: article.revision, status: "unchanged", publishedAt: input.publishedAt };
+    if (!plan.changed) return { articleId: id, revision: article.revision, status: "unchanged" as const, publishedAt: input.publishedAt };
     if (plan.mode === "live" && !(await processingSettled(tx, article))) throw new Conflict("内容仍在处理中，请处理结束后重新核对日期");
     let previousStoryIds: number[] = [];
     if (plan.archive) {
@@ -167,6 +169,7 @@ export async function correctPublicationDate(id: string, input: { version: numbe
         throw new Conflict(`公开决定已变化，日期校正不能改变选稿、范围、内容或归组：${changed.join("、")}`);
       }
     }
+    archived = plan.archive;
     await emit("articleChanged", { id, kind: "content", reduced: plan.archive,
       previousStoryIds, reason: "publication date corrected" }, tx);
     const result: PublicationDateCorrectionResult = { articleId: id, revision: article.revision, status: "corrected", publishedAt: input.publishedAt };
@@ -174,6 +177,8 @@ export async function correctPublicationDate(id: string, input: { version: numbe
       { ...plan.after, previousStoryIds, result }, { db: tx, requestId: input.requestId });
     return result;
   });
+  if (archived) clearReadCaches();
+  return result;
 }
 
 export async function searchContent(q: string): Promise<BeforeJson<AdminContentRow>[]> {
@@ -269,6 +274,7 @@ export async function setVisibility(id: string, input: { visibility: "public" | 
     return { hot, published };
   });
   // Ranking reads committed publications; until this completes, its public reader checks live scope.
+  if (published?.reduced) clearReadCaches();
   if (hot) await computeHotRanking();
   return published;
 }
@@ -325,6 +331,7 @@ export async function overrideFields(id: string, input: { fields: unknown; clear
     await audit(actor, "content.override", `content:${id}`, input.reason, before.fields, next, { db: tx });
     return published;
   });
+  if (published?.reduced) clearReadCaches();
   return published;
 }
 

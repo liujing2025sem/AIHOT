@@ -1,4 +1,5 @@
 import { sha256 } from '../lib/ids.ts';
+import { ACTIVE_PACK } from '@aihot/site/pack';
 import { load } from 'cheerio';
 import {
   belongsToSite,
@@ -81,7 +82,7 @@ export function extractPageFacts(html: string): PageFacts {
     specText: clean(body.find('table,dl,[data-spec]').text()),
     identities: [
       $('meta[property="og:site_name"]').attr('content') ?? '',
-      ...(/chipshow/i.test($('footer').text()) ? ['Chipshow'] : []),
+      ...(new RegExp(ACTIVE_PACK.brandName, 'i').test($('footer').text()) ? [ACTIVE_PACK.brandName] : []),
     ].filter(Boolean),
     images: body
       .find('img')
@@ -253,10 +254,12 @@ export function evaluate18(f: PageFacts, kind: PageKind, ctx: AuditContext): Rul
   }
   const llms = proof.llmsText,
     urls = llms?.match(/https?:\/\/[^\s)>\]]+/g) ?? [];
+  const llmsHeadingRe = new RegExp(ACTIVE_PACK.slot4Editorial.auditTitleHeadingPattern, 'im');
+  const ownedDomainSet: readonly string[] = ACTIVE_PACK.slot1Identity.ownedSites.map(s => s.ownedDomain);
   decide(
     llms === undefined
       ? 'GRAY'
-      : /^#\s+.*chipshow/im.test(llms) &&
+      : llmsHeadingRe.test(llms) &&
           /^##\s/m.test(llms) &&
           urls.length > 0 &&
           urls.every((u) => belongsToSite(u, ctx.site))
@@ -267,7 +270,7 @@ export function evaluate18(f: PageFacts, kind: PageKind, ctx: AuditContext): Rul
   const altWrong = f.alternates.some((a) => {
     const target = URL.parse(a.url, at);
     return (
-      !target || !['chipshow.com', 'chipshowledusa.com', 'chipshow.eu'].includes(target.hostname.replace(/^www\./, ''))
+      !target || !ownedDomainSet.includes(target.hostname.replace(/^www\./, ''))
     );
   });
   decide(
@@ -402,7 +405,7 @@ export function evaluate18(f: PageFacts, kind: PageKind, ctx: AuditContext): Rul
     cert.map((c) => c.value).join('、') || '缺少认证与型号证据',
   );
   decide(
-    !f.identities.length ? 'GRAY' : f.identities.some((x) => /chipshow/i.test(x)) ? 'PASS' : 'FAIL',
+    !f.identities.length ? 'GRAY' : f.identities.some((x) => new RegExp(ACTIVE_PACK.brandName, 'i').test(x)) ? 'PASS' : 'FAIL',
     f.identities.join(' · ') || '请提供品牌身份依据',
   );
   const imgs = f.images.filter((i) => !i.decorative);

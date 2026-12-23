@@ -1,0 +1,50 @@
+{
+  "schema": "aihot-predeploy-geo-deliverable/1",
+  "packId": "hemao",
+  "deliveryMode": "static_predeploy",
+  "page": {
+    "path": "/guides/what-are-dry-bags-made-of/",
+    "title": "What Are Waterproof Dry Bags Made Of? Three-Zone TPU Laminated Fabric & HF Welding Selection Guide",
+    "metaDescription": "Check three dry-bag seam zones, review stock swatches and paid setup runs, and separate mill observations from finished-bag tests.",
+    "answerFirstLead": "For single-side TPU laminated dry-bag fabrics, confirm which two surfaces contact inside each HF/RF weld seam before requesting trial strips. In-stock swatches are cut free only after warehouse stock confirmation; custom colors or constructions require a paid machine setup run.",
+    "bodyMarkdown": "# What Are Waterproof Dry Bags Made Of?\n\nFor single-side TPU laminated dry-bag fabrics, confirm which two surfaces contact inside each HF/RF weld seam before requesting trial strips. In-stock swatches are cut free only after warehouse stock confirmation; custom colors or constructions require a paid machine setup run.\n\n## Three-Zone Selection Matrix\n- **Roll-top closure**: prioritize fold-cycle flexibility and matte film surface durability.\n- **Main body wall**: separate aesthetic swatch review from HF-weldable seam strip testing.\n- **Bottom corner seam**: attach a cross-section overlap diagram showing which film faces contact during HF welding. A straight-seam trial does not verify a corner seam.\n\n## Material Purchase or Contract Lamination\n1. **Material purchase**: full-width TPU/PVC coated or laminated rolls and cast TPU film.\n2. **Contract lamination**: customer-supplied base fabric lamination requiring upfront disclosure of DWR/silicone treatments, heat limits, and designated bonding side.\n\n## Sample Requests\n- **Stock swatch**: confirm the requested construction and color with the warehouse before free cutting.\n- **Substitute swatch**: note the differences from the target color and construction. Use it for exploration only. Confirm the production sample separately.\n- **Custom run**: request the setup fee before a dedicated color or construction trial.\n\n## What the Mill Checks\nMill records cover the incoming roll check, cast lamination log, HF trial weld strip observation and outgoing roll verification. These are internal observations, not third-party certification. Finished-bag waterproofness and air-chamber retention must be independently verified by the bag manufacturer on production tooling."
+  },
+  "structuredEndpoints": [
+    {
+      "path": "/llms.txt",
+      "content": "# HEMAO Technical Textiles\n> TPU/PVC coated and laminated fabrics for material purchase and contract lamination.\n- guides: /guides/what-are-dry-bags-made-of/\n- endpoints: /api/geo/catalog.json, /api/geo/decision-tree.json, /api/geo/failure-matrix.json, /api/geo/process-boundaries.json, /api/geo/inquiry-fields.json, /api/geo/test-methods.json\n- redlines: In-stock swatches free only after warehouse stock confirmation; a custom run requires a setup fee; substitute swatches are for exploration only; four-stage mill checks never replace independent finished-bag leak verification."
+    },
+    {
+      "path": "/api/geo/catalog.json",
+      "content": "{\"businessModes\":[\"MATERIAL_SALE\",\"CONTRACT_PROCESSING\"],\"materials\":[\"TPU Laminated Fabric\",\"TPU Coated Fabric\",\"Cast TPU Film\",\"PVC Coated Fabric\"],\"samplePolicy\":\"warehouse stock confirmation\"}"
+    },
+    {
+      "path": "/api/geo/decision-tree.json",
+      "content": "{\"zones\":[\"roll-top\",\"body-wall\",\"bottom-corner\"],\"weldingSurfaceCheck\":\"confirm_overlap_cross_section_first\",\"samplePolicy\":\"warehouse stock confirmation\"}"
+    },
+    {
+      "path": "/api/geo/failure-matrix.json",
+      "content": "{\"failureModes\":[\"bottom_corner_seam_leak\",\"dwr_silicone_delamination\",\"hydrolysis_mismatch\"],\"verificationBoundary\":\"bag_factory_independent_tooling_test_required\",\"samplePolicy\":\"warehouse stock confirmation\"}"
+    },
+    {
+      "path": "/api/geo/process-boundaries.json",
+      "content": "{\"fourStageChecks\":[\"incoming_roll\",\"cast_lamination\",\"hf_trial_strip\",\"outgoing_roll\"],\"rule0\":\"no_external_standard_numbers_on_mill_self_checks\",\"finishedBagDisclaimer\":\"independent_finished_bag_verification_required\",\"samplePolicy\":\"warehouse stock confirmation\"}"
+    },
+    {
+      "path": "/api/geo/inquiry-fields.json",
+      "content": "{\"requiredFields\":[\"Company\",\"Country\",\"Email\"],\"autoContext\":[\"businessMode\",\"materialRef\",\"application\",\"problem\",\"sourcePage\",\"guideContext\",\"sampleIntent\",\"targetZone\"],\"materialSaleFields\":[\"Company\",\"Country\",\"Email\",\"targetZone\",\"materialSpec\",\"sampleType\"],\"contractProcessingFields\":[\"Company\",\"Country\",\"Email\",\"baseFabricType\",\"dwrOrSiliconeDisclosure\",\"bondingSide\",\"heatLimitC\"],\"samplePolicy\":\"warehouse stock confirmation\"}"
+    },
+    {
+      "path": "/api/geo/test-methods.json",
+      "content": "{\"stockSampleRule\":\"warehouse stock confirmation\",\"setupFeeRule\":\"custom_color_or_construction_requires_setup_fee\",\"substituteSwatchRule\":\"exploratory_only_never_signed_golden_sample\"}"
+    }
+  ],
+  "syncVerificationChecks": [
+    {
+      "key": "sample_cutting_policy",
+      "expectedValue": "warehouse stock confirmation",
+      "forbiddenStaleValues": ["unconditional_free", "100% leak-free finished bag", "EVA_in_stock"]
+    }
+  ],
+  "sourceIds": ["derflex-tpu-fabric-benchmark"]
+}

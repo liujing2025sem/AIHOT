@@ -5,6 +5,7 @@
   "sideEffects": false,
   "exports": {
     ".": "./site.ts",
+    "./pack": "./pack.ts",
     "./models": "./models.ts",
     "./editorial": "./editorial.ts",
     "./editorial-sources": "./editorial-sources.ts",

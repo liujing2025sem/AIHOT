@@ -8,6 +8,7 @@ import type { z } from "zod";
 import type { Brand, TopicGroupKey } from "@aihot/contracts/site";
 import type { CategoryKey } from "@aihot/contracts/taxonomy";
 import type { Db } from "./db.ts";
+import { clearReadCaches } from "./lib/cache.ts";
 import type { Finding } from "./notify/feishu.ts";
 
 export type QueueOptions = NonNullable<Parameters<PgBoss["createQueue"]>[1]>;
@@ -333,6 +334,10 @@ export function requestNotice<K extends keyof RequestNotices>(exit: K, ...args: 
 
 /** Tells every installed module that handles it, one after another. */
 export async function emit<K extends Exclude<keyof EngineHooks, "requestAnswered" | "exitServed">>(hook: K, ...args: Parameters<EngineHooks[K]>): Promise<void> {
+  if ((hook === "articleChanged" && (args[0] as { reduced?: boolean } | undefined)?.reduced)
+    || hook === "sourceRepublished" || hook === "reportsChanged") {
+    clearReadCaches();
+  }
   for (const m of installed) {
     const handler = m.on?.[hook] as ((...a: Parameters<EngineHooks[K]>) => Promise<void>) | undefined;
     if (handler) await handler(...args);

@@ -1,3 +1,4 @@
+import { ACTIVE_PACK } from '@aihot/site/pack';
 import { z } from 'zod';
 import type { FigureSpec } from '@aihot/contracts/studio-pitch';
 import { incorrectCabinetRatio } from './geo-content-policy.ts';
@@ -240,29 +241,29 @@ function figureText(layout: FigureLayout, spec: FigureSpec, repair: boolean) {
     case 'grid-sizer': {
       const target = layout.target.map(side => Number(side.toFixed(8))).join(' × ');
       if (repair && !validFigureAlt(alt)) alt = `LED cabinet layout showing whole panels inside a ${target} m target opening`;
-      caption = `The ${target} m opening fits ${layout.panels.map(panel => `${panel.cols} × ${panel.rows} cabinets of ${panel.cabinet.join(' × ')} mm`).join(' or ')}, using whole pixels per cabinet. Calculated by Chipshow for planning; verify the model drawing.`;
+      caption = `The ${target} m opening fits ${layout.panels.map(panel => `${panel.cols} × ${panel.rows} cabinets of ${panel.cabinet.join(' × ')} mm`).join(' or ')}, using whole pixels per cabinet. ${ACTIVE_PACK.slot4Editorial.figureGridCreditSuffix}`;
       break;
     }
     case 'bar-compare': {
       const density = unitPattern(layout.unit) === unitPattern('dots/m²');
       if (repair && !validFigureAlt(alt)) {
         alt = density ? `Horizontal bar chart comparing LED pixel density across display pitches including ${shortLabel(layout.bars[0].label)}`
-          : `Horizontal bar chart comparing values in ${layout.unit} across the selected LED display models`;
-        if (!validFigureAlt(alt)) alt = 'Horizontal bar chart comparing a common metric across the selected LED display models';
+          : `Horizontal bar chart comparing values in ${layout.unit}${ACTIVE_PACK.slot4Editorial.figureBarCaptionSuffix}`;
+        if (!validFigureAlt(alt)) alt = ACTIVE_PACK.slot4Editorial.figureBarAltPrefix;
       }
       if (layout.bars.every(bar => bar.calculated)) {
-        caption = 'Pixel density is one million divided by the square of the pitch in millimeters, rounded for display. Calculated by Chipshow.';
+        caption = `Pixel density is one million divided by the square of the pitch in millimeters, rounded for display. Calculated by ${ACTIVE_PACK.slot1Identity.brandEngineeringCredit}.`;
       }
       break;
     }
     case 'layer-stack':
       alt = `Cross section diagram showing ${layout.columns.join(', ')} LED packaging above a circuit board`;
-      caption = '① Circuit board; ② LED chip; ③ package or encapsulant. Source: Chipshow schematic, not to scale.';
+      caption = `① Circuit board; ② LED chip; ③ package or encapsulant. Source: ${ACTIVE_PACK.slot1Identity.brandEngineeringCredit} schematic, not to scale.`;
       break;
     case 'signal-flow':
       alt = `Schematic of ${shortLabel(layout.source)} signal routing to LED receiving cards ${layout.backup ? 'with a backup return' : 'through a controller'}`;
-      if (!validFigureAlt(alt)) alt = `Schematic of LED display signal routing through a controller to receiving cards ${layout.backup ? 'with a backup return' : 'in sequence'}`;
-      caption = `Illustrative routing through a controller to receiving cards${layout.backup ? ', with a dashed backup return' : ''}. Source: Chipshow schematic, not to scale.`;
+      if (!validFigureAlt(alt)) alt = `Schematic of ${ACTIVE_PACK.slot4Editorial.draftPromptContextEn} signal routing through a controller to receiving cards ${layout.backup ? 'with a backup return' : 'in sequence'}`;
+      caption = `Illustrative routing through a controller to receiving cards${layout.backup ? ', with a dashed backup return' : ''}. Source: ${ACTIVE_PACK.slot1Identity.brandEngineeringCredit} schematic, not to scale.`;
       break;
   }
   return { alt, caption };

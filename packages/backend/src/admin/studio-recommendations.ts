@@ -12,6 +12,7 @@ import { editorialMaterials, type PlanningMaterial } from '../studio/studio-mate
 export type { PlanningMaterial } from '../studio/studio-materials.ts';
 import { createStudioTask } from '../studio/studio.ts';
 import { keywordMatch } from './studio-question-match.ts';
+import { ACTIVE_PACK } from '@aihot/site/pack';
 import { editorialOwnedDomains, pageOwnership } from '@aihot/site/editorial-ownership';
 import { editorialSourceIds, editorialVersionSourceIds } from '@aihot/site/editorial-sources';
 import { classifyNewsKind, evaluateNewsEligibility, newsCardExpired, newsVersions, type NewsKind } from '@aihot/industry/news-eligibility';
@@ -75,7 +76,7 @@ export function planRecommendations(input:{questions:StudioQuestionRow[];materia
       change:change?`${change.before.slice(0,160)} → ${change.after.slice(0,160)}`:material.title,
       evidence:[{url:material.url,date,...(trigger==='E'?{discovered_at:dateValue(material.discovered_at??null)}:{}),revision:material.revision,...(change?{before:change.before.slice(0,350),after:change.after.slice(0,350)}:{after:material.body_text?.split(/\r?\n/).find(p=>p.trim())?.slice(0,350)??material.title})},...queryEvidence],
       ...(trigger==='D'||trigger==='E'?{news:{kind:eligibility.kind,observed_version_at:eligibility.dateBasis==='observed_version'?eligibility.effectiveAt:null}}:{}),
-      reason:q?`对应“${q.question}”；面向${q.roles.join('、')}，${mentions}条登记提及。`:'LED商显主题线索，尚未挂接已有问题，需确认客户影响。',action:q?actionFor(q):'new_brief',channels:['blog','social'],existing_url:q?.existing_url??'',requires_first_party:!!q?.requires_first_party,needs_material:material.body_status!=='ok'||!material.body_text||!!q?.requires_first_party||!!q?.existing_url&&q.existing_url!==material.url,demand_mentions:mentions,priority:trigger==='A'?0:trigger==='E'?1:4});
+      reason:q?`对应“${q.question}”；面向${q.roles.join('、')}，${mentions}条登记提及。`:ACTIVE_PACK.slot4Editorial.recommendationHintZh,action:q?actionFor(q):'new_brief',channels:['blog','social'],existing_url:q?.existing_url??'',requires_first_party:!!q?.requires_first_party,needs_material:material.body_status!=='ok'||!material.body_text||!!q?.requires_first_party||!!q?.existing_url&&q.existing_url!==material.url,demand_mentions:mentions,priority:trigger==='A'?0:trigger==='E'?1:4});
   }
   for(const question of questions){
     const q=question.document,groups=readership(q,input.profiles),mentions=groups.reduce((n,g)=>n+g.recordCount,0);

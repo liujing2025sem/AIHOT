@@ -323,7 +323,7 @@ for (const viewport of [{width:1440,height:900},{width:390,height:844}]) test('o
     await tutorialRow.getByText('其他采编动作').click();
     await tutorialRow.getByRole('button',{name:'去命题备料'}).click();
     await page.waitForURL('**/admin/studio/pitch?question_id=question-tutorial');
-    await visit(page,web.origin+path);
+    await visit(page,web.origin+path+'?site=us');
     await observed.getByRole('button',{name:'高展示低点击',exact:true}).click();
     await observed.getByText('其他采编动作').click();
     await observed.getByRole('button',{name:'转入买家问题地图'}).click();
@@ -405,6 +405,7 @@ for (const viewport of [{width:1440,height:900},{width:390,height:844}]) test('o
     await expect(outcomesTab).toHaveAttribute('aria-current','page');
     await expect(page.getByText('Google 页面点击（GSC 页级去重）')).toBeVisible();
     await page.getByText('登记页面与稿件版本',{exact:true}).click();
+    await expect(page.getByLabel('所属站点')).toHaveValue('us');
     await page.getByLabel('发布正文版本').fill('1');
     const publishedUrl = page.getByLabel('官网实际发布 URL');
     await publishedUrl.fill('https://chipshow.eu/guides/chipshowledusa.com');
@@ -433,6 +434,7 @@ for (const viewport of [{width:1440,height:900},{width:390,height:844}]) test('o
     await ops.click();
     await page.getByRole('link',{name:'7天',exact:true}).click();
     await expect(page.getByRole('link',{name:'7天',exact:true})).toHaveAttribute('aria-current','page');
+    assert.equal(new URL(page.url()).searchParams.get('site'), 'us');
     const orphan = page.locator('details').filter({has:page.getByText(/展开孤儿回执明细/)});
     const pipeline = page.locator('details').filter({has:page.getByText(/展开非 Studio 流水线按用途/)});
     for (const panel of [orphan, pipeline]) await expect(panel).toHaveJSProperty('open', false);

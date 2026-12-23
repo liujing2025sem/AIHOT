@@ -144,7 +144,7 @@ fetchJsonList按每个条目取titlePaths/summaryPaths，itemsObjectValues丢弃
 - IC、灯珠/封装、箱体与维护结构、电源/散热、控制/校正、屏体方案、应用渠道、市场披露、能效范围同时覆盖。户外用电只是其中一个专题。
 - **日报保留；不设固定 8 条；未挂客户问题不自动淘汰。** 客户问题用于解释价值，来源覆盖与新信息本身也可形成候选。
 - 中文材料保留原文来源和日期，在既有写作流程生成英文衍生稿。公开默认原创摘要加原文，不复制全文、图片、整表；厂商宣称保留归属和型号条件。
-- 本文与 [候选地图](../industry/led-source-plan.json) 只管理来源候选、覆盖和接入建议，不记录营收、产品性能等随时间变化的事实，不另建数据库或 Claim 台账。
+- 本文与 [候选地图](../packs/chipshow/industry/led-source-plan.json) 只管理来源候选、覆盖和接入建议，不记录营收、产品性能等随时间变化的事实，不另建数据库或 Claim 台账。
 
 ## 给主 Agent 的首选顺序
 
@@ -156,7 +156,7 @@ fetchJsonList按每个条目取titlePaths/summaryPaths，itemsObjectValues丢弃
 | 4 | `led-oaaa-news` | 公开新闻与详情发布日期可读，补应用和户外媒体视角。 | 总页混合活动；OOH 不全是数字广告，协会也不是独立实验室或监管机构。 |
 | 5，条件候选 | `led-daktronics-investor-news` | 浏览工具读到列表、详情和日期，可补屏体同行披露。 | 本机普通 HTTP **403**，当前不能推荐直接启采；先正常预览成功，或人工输入原文链接。 |
 
-若主 Agent 决定修改 `industry/sources.json`，建议仅追加前四项的**停用** `web_list` 配置，保留既有三家 ID，`site_fulltext=false`、`syndicate_fulltext=false`；每项先在既有预览中核对标题、详情链接、日期和去重。具体新运行 ID 可采用 `web-meanwell-new-products`、`web-colorlight-news`、`web-isa-news`、`web-oaaa-news`，这些只是提案，当前未创建。Daktronics 的 403 未解决前不加入可启用组。**本子任务未写运行配置；主 Agent 决定是否实施。**
+若主 Agent 决定修改 `packs/chipshow/industry/sources.json`，建议仅追加前四项的**停用** `web_list` 配置，保留既有三家 ID，`site_fulltext=false`、`syndicate_fulltext=false`；每项先在既有预览中核对标题、详情链接、日期和去重。具体新运行 ID 可采用 `web-meanwell-new-products`、`web-colorlight-news`、`web-isa-news`、`web-oaaa-news`，这些只是提案，当前未创建。Daktronics 的 403 未解决前不加入可启用组。**本子任务未写运行配置；主 Agent 决定是否实施。**
 
 ## 首批 12 项的逐项证据
 
@@ -278,7 +278,7 @@ Claude 的“ISA / Signs of the Times”拆为两条记录，共 13 个候选；
 
 <a id="existing-sources"></a>
 
-运行种子仍以 `industry/sources.json` 为准。当前读取的文件含以下三个停用的 LED 配置；**数据库实际启停状态未查询**。本轮重新浏览三个列表成功，但没有重跑原解析器或本期详情日期测试。
+运行种子仍以 `packs/chipshow/industry/sources.json` 为准。当前读取的文件含以下三个停用的 LED 配置；**数据库实际启停状态未查询**。本轮重新浏览三个列表成功，但没有重跑原解析器或本期详情日期测试。
 
 | 既有 source ID | 本轮入口证据 | 覆盖与保留限制 |
 |---|---|---|

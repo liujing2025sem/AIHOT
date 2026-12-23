@@ -1,0 +1,149 @@
+{
+  "schema": "aihot-verified-sources/1",
+  "sources": [
+    {
+      "id": "novastar-mx40-pro-manual-v150",
+      "packId": "chipshow",
+      "publisher": "NovaStar",
+      "title": "MX40 Pro LED Display Controller User Manual V1.5.0",
+      "url": "https://oss.novastar.tech/uploads/2025/09/MX40-Pro-LED-Display-Controller-User-Manual-V1.5.0.pdf#page=30",
+      "canonical_url": "https://oss.novastar.tech/uploads/2025/09/MX40-Pro-LED-Display-Controller-User-Manual-V1.5.0.pdf",
+      "locator": "#page=30",
+      "page_title": "MX40 Pro LED Display Controller User Manual",
+      "http_status": 200,
+      "content_type": "application/pdf",
+      "content_sha256": "592444fbce1d783eb1f15d9e1998df649fe8cbd6d5c9a7123b0cdab6b6ea0569",
+      "body_sha256": "031cd907c8e1c8b33aef6a84fc46ba4659fe002189db1943d766b52e9d67d835",
+      "body_excerpt": " to confirm.  When low latency is enabled, the sync source cannot be set to Genlock.  The latency ",
+      "anchor_quotes": [
+        "When low latency is enabled, the sync source cannot be set to Genlock.",
+        "MX40 Pro LED Display Controller User Manual",
+        "V1.5.0 2025-09-30"
+      ],
+      "source_published_at": "2025-09-30",
+      "editorial_verified_at": "2026-12-23T10:38:25Z"
+    },
+    {
+      "id": "novastar-mx40-pro-product-detail",
+      "packId": "chipshow",
+      "publisher": "NovaStar",
+      "title": "NovaStar MX40 Pro product comparison and downloads",
+      "url": "https://www.novastar.tech/product/detail.html?catid=2&id=49",
+      "canonical_url": "https://www.novastar.tech/product/detail.html?catid=2&id=49",
+      "locator": null,
+      "page_title": "Global leading LED display control solution",
+      "http_status": 200,
+      "content_type": "text/html; charset=utf-8",
+      "content_sha256": "a1d1daf144e731e8fa9ae930a14653350585afb5f209f094e2f36522e0b1b7f4",
+      "body_sha256": "465e36e5f749a705389aeacda1677157d04eaa219d39ad2fb64a354958ae4ba2",
+      "body_excerpt": " Manual V1.5.1 MX40 Pro V1.5.1 Specification V1.5.0 User Manual V1.5.0 Firmware 1.5.0 Release Notes ",
+      "anchor_quotes": [
+        "MX40 Pro V1.5.1 Specification V1.5.0 User Manual V1.5.0 Firmware 1.5.0"
+      ],
+      "source_published_at": "UNKNOWN",
+      "editorial_verified_at": "2026-12-23T10:38:27Z"
+    },
+    {
+      "id": "nationstar-mip0404-20240506",
+      "packId": "chipshow",
+      "publisher": "Nationstar",
+      "title": "看！国星光电MIP产品长这样",
+      "url": "https://www.nationstar.com/home/content/3184",
+      "canonical_url": "https://www.nationstar.com/home/content/3184",
+      "locator": null,
+      "page_title": "看！国星光电MIP产品长这样 - 国星光电",
+      "http_status": 200,
+      "content_type": "text/html;charset=UTF-8",
+      "content_sha256": "08e5b45b690f56871c1664ec78211fb8246b08d6d428a63c348ded312fd5e8e7",
+      "body_sha256": "99c66504f1ec1a47a6fb31a12350860ed02483e1867da1309297fe08f8a726bd",
+      "body_excerpt": "品，发掘隐藏在小器件里的新质生产力。 1 看：国星光电MIP器件长这样 图中显示的是国星光电可实现量产的最小器件MIP0404，产品整体尺寸为0.43*0.43毫米，比常规圆珠笔的笔尖还要小一点，通过",
+      "anchor_quotes": [
+        "图中显示的是国星光电可实现量产的最小器件MIP0404",
+        "发布时间： 2024-05-06"
+      ],
+      "source_published_at": "2024-05-06",
+      "editorial_verified_at": "2026-12-23T10:38:29Z"
+    },
+    {
+      "id": "nationstar-mip0404-en-20240506",
+      "packId": "chipshow",
+      "publisher": "Nationstar",
+      "title": "Look! This is what NATIONSTAR's MIP products look like",
+      "url": "https://www.nationstar.com/nationstar/content/2041328745236709378",
+      "canonical_url": "https://www.nationstar.com/nationstar/content/2041328745236709378",
+      "locator": null,
+      "page_title": "Look! This is what NATIONSTAR's MIP products look like - Nationstar",
+      "http_status": 200,
+      "content_type": "text/html;charset=UTF-8",
+      "content_sha256": "813b3be13a7e0e4fcd27c44411c06c5ced9cc7972cff1c6cc0234346d301895f",
+      "body_sha256": "edff887e7d51bb2f491ad04812a4672a25fae94e338c34595c403126887efc84",
+      "body_excerpt": "s look like The picture shows NATIONSTAR's mass-producible smallest device, the MIP0404, with an ove",
+      "anchor_quotes": [
+        "The picture shows NATIONSTAR's mass-producible smallest device, the MIP0404",
+        "Published: 2024-05-06"
+      ],
+      "source_published_at": "2024-05-06",
+      "editorial_verified_at": "2026-12-23T10:38:30Z"
+    },
+    {
+      "id": "derflex-tpu-fabric-benchmark",
+      "packId": "hemao",
+      "publisher": "DERFLEX",
+      "title": "TPU Fabric Manufacturer | DERFLEX",
+      "url": "https://www.derflex.com/tpu-fabric.html",
+      "canonical_url": "https://www.derflex.com/tpu-fabric.html",
+      "locator": null,
+      "page_title": "TPU Fabric Manufacturer | Waterproof Thermoplastic Polyurethane Fabric | DERFLEX",
+      "http_status": 200,
+      "content_type": "text/html",
+      "content_sha256": "6a95e58151527fd7dabdd7211ade1a555a49dd80fbfba3f8db36a8a0f44b03f8",
+      "body_sha256": "16e84acc4bfcdf1d6530791517f648e242c15b187f5bea6f896699b913fd2107",
+      "body_excerpt": "DERFLEX supplies TPU fabric made by coating or laminating thermoplastic polyurethane onto polyester or nylon base fabric.",
+      "anchor_quotes": [
+        "DERFLEX supplies TPU fabric made by coating or laminating thermoplastic polyurethane onto polyester or nylon base fabric."
+      ],
+      "source_published_at": "UNKNOWN",
+      "editorial_verified_at": "2026-12-23T10:38:32Z"
+    },
+    {
+      "id": "imo-imdg-code-2024-42-24",
+      "packId": "zhufu-logistics",
+      "publisher": "International Maritime Organization (IMO)",
+      "title": "The International Maritime Dangerous Goods (IMDG) Code",
+      "url": "https://www.imo.org/en/ourwork/safety/pages/dangerousgoods-default.aspx",
+      "canonical_url": "https://www.imo.org/en/ourwork/safety/pages/dangerousgoods-default.aspx",
+      "locator": null,
+      "page_title": "The International Maritime Dangerous Goods (IMDG) Code",
+      "http_status": 200,
+      "content_type": "text/html; charset=utf-8",
+      "content_sha256": "90e40b2aebbf6369cc059a51a1c42391d8cbd0576d1af6e058a8e4481db0aee9",
+      "body_sha256": "ffbdb4969c885408da36dc3fe4e4da8f98869a4c9382f9957b71d80dab29eac0",
+      "body_excerpt": "The IMDG Code was developed as an international code for the maritime transport of dangerous goods in packaged form",
+      "anchor_quotes": [
+        "The IMDG Code was developed as an international code for the maritime transport of dangerous goods in packaged form"
+      ],
+      "source_published_at": "UNKNOWN",
+      "editorial_verified_at": "2026-12-23T10:38:33Z"
+    },
+    {
+      "id": "imo-imdg-amendment-42-24",
+      "packId": "zhufu-logistics",
+      "publisher": "International Maritime Organization (IMO)",
+      "title": "IMDG Code · 2024 Edition, Amendment 42-24",
+      "url": "https://www.imo.org/en/publications/pages/imdg%20code.aspx",
+      "canonical_url": "https://www.imo.org/en/publications/pages/imdg%20code.aspx",
+      "locator": null,
+      "page_title": "IMDG Code",
+      "http_status": 200,
+      "content_type": "text/html; charset=utf-8",
+      "content_sha256": "3431984fbab8d0d52ee2601ea32a13b3008d03c20590008758dfa2a9558ad0f8",
+      "body_sha256": "4412bbecdfc412595927f35d0572e867381797304a7ead1eebdd3a88a47549a0",
+      "body_excerpt": "ode The IMDG Code, 2024 Edition (inc. Amendment 42-24), which came into force on 1 January 2026, inc",
+      "anchor_quotes": [
+        "The IMDG Code, 2024 Edition (inc. Amendment 42-24), which came into force on 1 January 2026"
+      ],
+      "source_published_at": "UNKNOWN",
+      "editorial_verified_at": "2026-12-23T10:38:34Z"
+    }
+  ]
+}

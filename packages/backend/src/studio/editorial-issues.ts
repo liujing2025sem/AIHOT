@@ -112,7 +112,8 @@ export function buildEditorialIssues(packet: Packet, draft: EditorialDraft, gate
     ...(draft.brief?{articles:packet.articles}:{}),draft });
   const buckets = new Map<string, EditorialIssue>();
   for (const finding of gate.findings) {
-    const text = fieldText(draft, article.body_text ?? '', finding.field,packet);
+    const masked = finding.ruleId === 'P5' && finding.severity === 'BLOCK' && /^\[REDACTED_PII:[A-Z_]+\]$/.test(finding.quote);
+    const text = masked ? finding.quote : fieldText(draft, article.body_text ?? '', finding.field, packet);
     if (!Number.isInteger(finding.start) || !Number.isInteger(finding.end) || finding.start < 0
       || finding.end <= finding.start || finding.end > text.length
       || text.slice(finding.start, finding.end) !== finding.quote) {

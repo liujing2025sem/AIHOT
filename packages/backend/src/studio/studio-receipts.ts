@@ -1,5 +1,6 @@
 import { canonicalUrl } from '@aihot/contracts/geo-url';
-import { sourceUrlPattern } from '@aihot/site/editorial';
+import { inlineSourceUrls, inspectCanonicalSourceUrl } from '@aihot/contracts/provenance';
+import { ACTIVE_PACK } from '@aihot/site/pack';
 import { z } from 'zod';
 import { safeId, type EditorialDraft, type Packet } from '@aihot/contracts/studio-handoff';
 import { sql } from '../db.ts';
@@ -16,6 +17,13 @@ const sourceEvidence = z.object({
   used: z.array(z.string()).nullable(),
 });
 
+// Historical links also use alternate schemes and www. Keep that identity, after removing
+// the same tracking parameters as the editorial check. Model selectors and PDF pages survive.
+function citationKey(raw: string) {
+  const parsed = inspectCanonicalSourceUrl(raw, ACTIVE_PACK.slot3Sources.registeredCmsQueryKeys);
+  return canonicalUrl(parsed.ok ? parsed.canonicalUrl + (parsed.locator ?? '') : raw);
+}
+
 function creditedSources({ articles, primary, body, quotes, facts, used }: z.infer<typeof sourceEvidence>) {
   const ids = new Set<string>(), cited = new Set<string>(), matched = new Set<string>();
   // A common quote cannot identify a secondary source by itself.
@@ -30,17 +38,14 @@ function creditedSources({ articles, primary, body, quotes, facts, used }: z.inf
     for (const fact of facts) if (fact.article_id && used.includes(fact.id)) ids.add(fact.article_id);
   }
   // An unparseable URL in prose cannot identify a source. Keep meaningful query and section keys.
-  const links = new Set<string>();
-  for (const [raw] of body.matchAll(sourceUrlPattern)) {
-    const url = raw.replace(/[.,;:!?]+$/, '').replaceAll('&amp;', '&');
-    if (URL.canParse(url)) links.add(canonicalUrl(url));
-  }
+  const links = new Set(inlineSourceUrls(body).filter(raw => URL.canParse(raw)).map(citationKey));
   const unique = articles.find(a => ids.has(a.binding.article_id));
-  for (const { binding } of articles) if (links.has(canonicalUrl(binding.url))) ids.add(binding.article_id);
+  const linked = articles.filter(a => links.has(citationKey(a.binding.url))).map(a => a.binding.article_id);
+  for (const id of linked) ids.add(id);
   const primaryId = primary ?? unique?.binding.article_id ?? articles.find(a =>
     ids.has(a.binding.article_id) && cited.has(a.binding.article_id))?.binding.article_id;
   if (primaryId) ids.add(primaryId);
-  return { primaryId, matched, ids };
+  return { primaryId, matched, ids, linked };
 }
 
 export function historicalSourceIds(value: unknown) {
@@ -52,13 +57,13 @@ export function historicalSourceIds(value: unknown) {
 export function publicationAttribution(packet: Pick<Packet, 'articles' | 'pitch'>, draft: AttributionDraft) {
   const { articles } = packet;
   const plan = packet.pitch?.fragments_plan;
-  const { primaryId, matched, ids } = creditedSources({
+  const { primaryId, matched, ids, linked } = creditedSources({
     articles, primary: draft.source?.article_id, body: draft.body_en, quotes: draft.evidence.map(e => e.quote),
     facts: plan?.facts ?? [], used: plan?.fragments?.flatMap(f => f.used_facts) ?? null,
   });
   const primary = articles.find(a => a.binding.article_id === primaryId)?.binding;
   const evidence = draft.evidence.filter(e => matched.has(e.quote));
-  const selected = draft.brief ? new Set(draft.brief.items.flatMap(item => item.sources.map(s => s.article_id))) : ids;
+  const selected = draft.brief ? new Set([...linked, ...draft.brief.items.flatMap(item => item.sources.map(s => s.article_id))]) : ids;
   const decisions = articles.map(({ binding: { article_id } }) => selected.has(article_id)
     ? { article_id, decision: 'KEEP', reason_zh: '成稿使用了该来源。' }
     : { article_id, decision: 'SKIP', reason_zh: '仅供备选，成稿未采用。' });

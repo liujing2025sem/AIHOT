@@ -1,3 +1,4 @@
+import { ACTIVE_PACK } from '@aihot/site/pack';
 import { brandTheme } from './chipshow-brand-theme.ts';
 import { z } from 'zod';
 import { draftDocument, fileInventory, zipDraftFiles } from './draft-pack-assembler.ts';
@@ -26,9 +27,13 @@ export async function exportStudioManualPackage(id: string, input: unknown) {
     if (covers.revision !== b.coverRevision || !studioDeliveryConfirmed(covers, b.version)) {
       throw new Conflict('成品确认已过期，请核对当前正文和封面后重新确认。');
     }
-    if (publication.draft.interlock?.questionId === 'CS-GEO-072') return 'cmax-4k' as const;
-    if (publication.draft.interlock?.questionId === 'CS-GEO-051-US' || publication.draft.interlock?.questionId === 'CS-GEO-051-EU')
-      return 'outdoor-cslim' as const;
+    const campaigns = ACTIVE_PACK.slot5Delivery.campaigns as Record<string, Record<string, string>>;
+    const indoorQ = campaigns.cmax4k?.questionId;
+    const outdoorUsQ = campaigns.outdoorCslim?.usQuestionId;
+    const outdoorEuQ = campaigns.outdoorCslim?.euQuestionId;
+    if (indoorQ && publication.draft.interlock?.questionId === indoorQ) return 'indoor-4k' as const;
+    if ((outdoorUsQ && publication.draft.interlock?.questionId === outdoorUsQ) || (outdoorEuQ && publication.draft.interlock?.questionId === outdoorEuQ))
+      return 'outdoor-highbright' as const;
     if (publication.draft.interlock) return 'site-draft' as const;
     // A prior interlock adoption still owns the export when a subsequent handoff omits its review.
     const [adoption] = await tx`SELECT 1 FROM audit_log l
@@ -64,17 +69,19 @@ export async function exportStudioManualPackage(id: string, input: unknown) {
     files['delivery.json'] = Buffer.from(JSON.stringify({ draft_id: id, version: b.version, cover_revision: covers.revision,
       confirmed_at: covers.confirmation!.at, state: 'manual_upload_required', published: false,
       files: Object.entries(fileInventory(files)).map(([file, entry]) => ({file, ...entry})),
-      source_urls: publication.packet.articles.map(article => article.binding.url),
+      source_urls: publication.used.map(source => source.url),
+      source_verifications: publication.used.map(source => ({ url: source.url,
+        source_published_at: source.published_at ?? 'UNKNOWN', editorial_verified_at: source.editorial_verified_at ?? null })),
       upgrade: upgrade ? { target_url: upgrade.target_existing_url, target_post_id: upgrade.target_post_id, notice: upgrade.notice } : null,
       figure_notices: notices }, null, 2));
     return { type: 'application/zip', extension: `v${b.version}.zip`, body: zipDraftFiles(files) };
   });
-  if (confirmed === 'cmax-4k') {
+  if (confirmed === 'indoor-4k') {
     const result = await compileCmax4kPack(sql,{draftId:id,draftVersion:b.version});
     if (!result.ok) throw new Conflict(result.errorCode);
     return {type:'application/zip', extension:`v${b.version}.zip`, body:zipDraftFiles(result.pack.files)};
   }
-  if (confirmed === 'outdoor-cslim') {
+  if (confirmed === 'outdoor-highbright') {
     const result = await compileOutdoorCslimPack(sql,{draftId:id,draftVersion:b.version});
     if (!result.ok) throw new Conflict(result.errorCode);
     return {type:'application/zip', extension:`v${b.version}.zip`, body:result.pack.archive};

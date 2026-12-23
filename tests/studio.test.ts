@@ -1,4 +1,6 @@
+import { verifyPage } from './studio-material-fixture.ts';
 import { tag, stub, gate, Reply } from './setup.ts';
+import { ACTIVE_PACK } from '@aihot/site/pack';
 import http from 'node:http';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -19,7 +21,7 @@ import { createStudioTask, exportStudioTask, receiveStudioTask, generateStudioTa
 import { studioReviewMetrics, recordStudioReview, setStudioReviewPolicy } from '@aihot/backend/studio/studio-review';
 import { updateChannel } from '@aihot/backend/providers/channel';
 import { upsertMaterial } from '@aihot/backend/content/materials';
-import { previewPitch, createPitch, getPitch, preparePitch, savePitchChoices, confirmPitch, confirmedPitch } from '@aihot/backend/studio/studio-pitch';
+import { previewPitch, createPitch, getPitch, listPitches, revisePitch, preparePitch, savePitchChoices, confirmPitch, confirmedPitch } from '@aihot/backend/studio/studio-pitch';
 import type {discoverPitchEvidence} from '@aihot/backend/studio/studio-pitch-research';
 import { stopBoss } from '@aihot/backend/jobs/queue';
 import { pitchDraftFindings } from '@aihot/backend/studio/studio-company-facts';
@@ -46,14 +48,15 @@ const materialBase=`http://127.0.0.1:${(materialPage.address() as {port:number})
 const app=Fastify({logger:false});registerAdminStudio(app);
 before(async()=>{config.adminPassword='studio-test-admin-long-password';config.devAdmin=null;config.allowPrivateNetworkFetch=true;
  await sql`INSERT INTO sources(id,name,kind,enabled) VALUES (${source},'LED source','web_list',false)`;
- await sql`INSERT INTO articles(id,source_id,identity_key,url,title,discovered_at,timeline_at,body_status,body_text) VALUES (${article},${source},${article},${`https://example.com/${article}`},'LED driver launch',now(),now(),'ok','At full 64-scan, the stated refresh rate is 15360 Hz. Samples are expected in Q4.')`;
+ await sql`INSERT INTO articles(id,source_id,identity_key,url,title,discovered_at,timeline_at,body_status,body_text) VALUES (${article},${source},${article},${`https://${ACTIVE_PACK.slot1Identity.ownedSites[0].canonicalHost}/${article}`},'LED driver launch',now(),now(),'ok','At full 64-scan, the stated refresh rate is 15360 Hz. Samples are expected in Q4.')`;
+ await verifyPage(article);
  await sql`INSERT INTO sources(id,name,kind,enabled,config) VALUES (${repairSource},'Manufacturer repair','web_list',false,${sql.json({url:materialBase,detail:{publishedAtSelector:'.news-date',publishedAtAuthoritative:true}})})`;
 });
 after(async()=>{await app.close();await new Promise<void>(resolve=>materialPage.close(()=>resolve()));config.adminPassword=original.password;config.devAdmin=original.dev;config.allowPrivateNetworkFetch=original.privateNetwork;await stopBoss();await closeDb()});
 async function input(pitch?:unknown){const task=await createStudioTask({article_ids:[article],...(pitch?{pitch}:{})},actor);const pack=(await exportStudioTask(task.id))!;const a=pack.request.articles[0];return {task,pack,response:{task_id:task.id,run_id:`run-${suffix}`,producer:{agent_id:'test-agent',model:null,input_files:['request.json']},decisions:[{article_id:article,decision:'KEEP',reason_zh:'直接涉及LED驱动器'}],drafts:[{source:a.binding,title_zh:'LED驱动器样品计划',review_zh:'厂商表示将于第四季度送样，刷新率须保留扫描条件。',title_en:'LED driver sample plan',body_en:`Samples are expected in Q4. Source: ${a.binding.url}`,evidence:[{claim:'送样尚未完成',quote:'Samples are expected in Q4.'}],questions_zh:['核实当前送样阶段'],keyword_hypothesis:'LED display driver',meta_description_en:'Driver sample timing and scan conditions.'}]}}}
 async function fragmentInput(){
  const keep='<p>Keep this original paragraph and its installation context.</p>';
- const fixture=await input({question:'When are driver samples expected?',output_type:'update',existing_url:`https://example.com/${article}`,selected_title:'LED driver sample plan',primary_article_id:article,
+ const fixture=await input({question:'When are driver samples expected?',output_type:'update',existing_url:`https://${ACTIVE_PACK.slot1Identity.ownedSites[0].canonicalHost}/${article}`,selected_title:'LED driver sample plan',primary_article_id:article,
   outline:[{id:'schedule',heading:'Sample schedule',evidence:[{article_id:article,quote:'Samples are expected in Q4.'}],gap:'',action:''}],
   engineer:{mode:'conservative',name:'',reply:'',answers:[]},withheld_numbers:[],fragments_plan:{
    paragraphs:[{id:'p1',html:'<div class="source-wrapper">\n<p>The manufacturer expects samples, with timing still subject to the sample plan.</p>\n</div>',text:'The manufacturer expects samples, with timing still subject to the sample plan.'},{id:'p2',html:keep,text:'Keep this original paragraph and its installation context.'}],
@@ -494,8 +497,9 @@ test('manual package binds approved content and adopted cover; candidate uploads
  await assert.rejects(exportStudioManualPackage(row.id,{version:draft.version,coverRevision:media.revision}),/版本已更新/);
  assert.equal((await sql`SELECT count(*)::int AS n FROM audit_log WHERE subject=${`studio-draft:${row.id}`} AND action IN ('studio.draft.wordpress','studio.draft.publish')`)[0].n,0);
 });
-test('source revision drift rejects imported results; no partial drafts are inserted',async()=>{
+test('source revision drift rejects imported results; no partial drafts are inserted',async t=>{
  const {task,response}=await input();await sql`UPDATE articles SET revision=revision+1 WHERE id=${article}`;
+ t.after(async()=>{await sql`UPDATE articles SET revision=revision-1 WHERE id=${article}`;});
  await assert.rejects(receiveStudioTask(task.id,response,actor),/原文已更新/);assert.equal((await sql`SELECT count(*)::int AS n FROM studio_drafts WHERE task_id=${task.id}`)[0].n,0);
 });
 test('private draft progress and partial confirmations persist with BLOCKs; adopt edits never approve or publish',async()=>{
@@ -544,6 +548,7 @@ test('incomplete source links and English edits can be saved privately but canno
  await assert.rejects(exportStudioDraft(d.id,'html'),/审稿/);
 });
 test('WordPress push only writes approved English to one draft, with safe recovery',async t=>{
+ t.mock.property(ACTIVE_PACK.slot1Identity.ownedSites[0], 'canonicalHost', 'wp.invalid');
  const env=process.env;
  const keyValues={WP_BASE_URL:'https://wp.invalid/subsite/',WP_USER:'studio-fixture',WP_APP_PASSWORD:'synthetic-wp-secret',
    WP_GUIDE_CATEGORY_SLUG:'choose-guides',WP_FEATURED_MEDIA_COMPONENTS_CONTROL:'91'};
@@ -755,7 +760,7 @@ test('API generation really calls the configured endpoint, stores drafts and reu
  }finally{if(oldReasoning===undefined)delete process.env.LLM_REASONING_TOKENS;else process.env.LLM_REASONING_TOKENS=oldReasoning;config.credentialsDir=oldDir;config.modelCallsEnabled=oldEnabled;await provider.close();await rm(dir,{recursive:true,force:true});}
 });
 
-test('editorial decisions allow zero drafts and only describe the assessed material version',async()=>{
+test('editorial decisions allow zero drafts and only describe the assessed material version',async t=>{
  const {task,response}=await input();
  const skipped={...response,decisions:[{article_id:article,decision:'SKIP',reason_zh:'正文只有重复宣传，没有具体的新变化。'}],drafts:[]};
  await receiveStudioTask(task.id,skipped,actor);
@@ -764,6 +769,7 @@ test('editorial decisions allow zero drafts and only describe the assessed mater
  assert.equal(overview.tasks.find(t=>t.id===task.id)!.drafts,0);
  assert.equal(overview.tasks.find(t=>t.id===task.id)!.decisions[0].reason_zh,skipped.decisions[0].reason_zh);
  await sql`UPDATE articles SET revision=revision+1 WHERE id=${article}`;
+ t.after(async()=>{await sql`UPDATE articles SET revision=revision-1 WHERE id=${article}`;});
  overview=await studioOverview({source,quality:''});
  assert.equal(overview.rows.find(a=>a.id===article)!.editorial,null);
 });
@@ -997,10 +1003,11 @@ test('public export is English with source/date/status, internal review remains 
 
 
 test('approval freezes source precision and offset, and legacy approvals must be reviewed again',async()=>{
- const [original]=await sql`SELECT published_at,publication_time FROM articles WHERE id=${article}`;
+ const [original]=await sql`SELECT published_at,publication_time,editorial_source FROM articles WHERE id=${article}`;
  const [originalSource]=await sql`SELECT config FROM sources WHERE id=${source}`;
  try {
   await sql`UPDATE articles SET published_at='2026-10-22T16:00:00Z',publication_time='2026-10-23' WHERE id=${article}`;
+  await verifyPage(article);
   const {task,response}=await input();await receiveStudioTask(task.id,response,actor);
   const [row]=await sql`SELECT id FROM studio_drafts WHERE task_id=${task.id}`;
   const approve=async()=>{
@@ -1023,7 +1030,7 @@ test('approval freezes source precision and offset, and legacy approvals must be
   await assert.rejects(exportStudioDraft(row.id,'json'),/重新审稿/);
   await approve();assert.ok(await exportStudioDraft(row.id,'json'));
  } finally {
-  await sql`UPDATE articles SET published_at=${original.published_at},publication_time=${original.publication_time} WHERE id=${article}`;
+  await sql`UPDATE articles SET published_at=${original.published_at},publication_time=${original.publication_time},editorial_source=${sql.json(original.editorial_source)} WHERE id=${article}`;
   await sql`UPDATE sources SET config=${sql.json(originalSource.config)} WHERE id=${source}`;
  }
 });
@@ -1186,6 +1193,31 @@ test('pitch preparation uses redacted questions and exact source quotes, resumes
   const card=await createPitch({question:cleaned.text,privacy_confirmed:true},actor);
   assert.equal(card.reused,false);assert.equal(provider.hits(),0,'the HTTP create path must only enqueue');
   const duplicate=await createPitch({question:cleaned.text,privacy_confirmed:true},actor);assert.equal(duplicate.id,card.id);assert.equal(duplicate.reused,true);
+  const pausedInput={question:'How should service access be planned?',privacy_confirmed:true,output_type:'guide',links:['https://example.org/specifications']};
+  config.modelCallsEnabled=false;
+  await assert.rejects(createPitch({...pausedInput,links:['https://example.org/specifications?token=internal-ref']},actor),/公开网页/);
+  const saved=await createPitch(pausedInput,actor);
+  assert.equal(saved.status,'unprepared');
+  assert.equal((await listPitches()).generation.ready,false);
+  assert.equal((await getPitch(saved.id))?.prep?.started_at,undefined);
+  assert.deepEqual((await getPitch(saved.id))?.prep?.links,pausedInput.links);
+  assert.equal((await createPitch(pausedInput,actor)).reused,true);
+  const resume={version:1,output_type:'guide',existing_url:'',links:pausedInput.links};
+  await assert.rejects(revisePitch(saved.id,resume,actor),/尚未开启写作/);
+  config.modelCallsEnabled=true;
+  const manual=await createPitch({...pausedInput,question:'What access does this assembly require?',save_only:true},actor);
+  assert.equal(manual.status,'unprepared','a save-only click cannot start a paid job after configuration changes');
+  assert.equal((await listPitches()).generation.ready,true);
+  await preparePitch(saved.id,1,actor,false,noResearch);
+  await preparePitch(saved.id,1,actor,true,noResearch);
+  assert.equal((await getPitch(saved.id))?.status,'unprepared','stale worker cannot start a saved question');
+  const jobs=()=>sql`SELECT data FROM pgboss.job WHERE data->>'cardId' IN (${saved.id},${manual.id})`;
+  assert.equal((await jobs()).length,0);
+  assert.equal(provider.hits(),0);
+  assert.equal((await revisePitch(saved.id,resume,actor))?.status,'preparing');
+  await assert.rejects(revisePitch(saved.id,resume,actor),/备料卡已变化/);
+  assert.deepEqual((await jobs()).map(j=>j.data.version),[2]);
+  assert.equal(provider.hits(),0,'resume only enqueues once');
   await preparePitch(card.id,1,actor,false,noResearch);
   const ready=(await getPitch(card.id))!;assert.equal(ready.status,'ready');assert.equal(provider.hits(),2);
   assert.ok(ready.prep!.materials!.some(m=>ids.includes(m.id)),'old technical references remain eligible');

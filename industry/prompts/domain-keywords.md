@@ -1,0 +1,1 @@
+Use short terms from the buyer question or the named process. Do not use a broad industry name as a standalone keyword.

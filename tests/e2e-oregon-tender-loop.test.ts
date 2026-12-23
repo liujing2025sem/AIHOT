@@ -298,6 +298,7 @@ test('E2E Oregon Convention Center #4683 business loop: catalog -> promote -> ad
     assert.match(checkById.get('smb_sweet_spot_math')?.crmProofZh ?? '', /1,077 \/ 1,367/);
     assert.match(checkById.get('cad_layout_hook')?.crmProofZh ?? '', /85 \/ 106/);
     assert.match(checkById.get('local_warehouse_spot_stock')?.crmProofZh ?? '', /1,640 \/ 4,338/);
+    assert.ok(CHIPSHOW_CRM_WIN_BASELINE);
     assert.deepEqual(
       CHIPSHOW_CRM_WIN_BASELINE.denominators.map((d) => `${d.numerator}/${d.denominator}`),
       ['1077/1367', '85/106', '1640/4338'],

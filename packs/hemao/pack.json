@@ -1,0 +1,662 @@
+{
+  "schemaVersion": "aihot-industry-pack/1",
+  "packId": "hemao",
+  "displayName": "禾茂塑胶 HEMAO · 涂层与复合技术纺织品建站 GEO 预部署包",
+  "brandName": "HEMAO",
+  "brandNameUpper": "HEMAO",
+  "brandNameZh": "禾茂",
+  "industryLabel": "涂层与复合技术纺织品（TPU/PVC）",
+  "industryLabelEn": "Coated & Laminated Technical Textiles",
+  "subject": "技术纺织品与复合膜材",
+  "defaultLocale": "zh-CN",
+  "slot1Identity": {
+    "organization": {
+      "name": "HEMAO Technical Textiles",
+      "url": "https://www.hemaotextiles.example",
+      "shortSlug": "hemao-geo",
+      "crawlerUserAgent": "hemao-geo-studio/0.1",
+      "exportPrefix": "hemao-geo-predeploy-",
+      "analyticsFolder": "HEMAO_GEO_ANALYTICS"
+    },
+    "ownedSites": [
+      {
+        "releaseKey": "GLOBAL",
+        "geoKey": "global",
+        "ownedDomain": "hemaotextiles.example",
+        "canonicalHost": "www.hemaotextiles.example",
+        "label": "HEMAO Pre-Deployment Website",
+        "marketBasisZh": "静态预部署独立站：区分整幅材料采购（MATERIAL_SALE）与客供基材贴合（CONTRACT_PROCESSING）双业务路径，正文与 6 类机器可读端点严格同步。"
+      }
+    ],
+    "independentWritingSites": [],
+    "primaryPublicationSite": "hemaotextiles.example",
+    "primaryCanonicalOrigin": "https://www.hemaotextiles.example",
+    "defaultPlaceholderGuideUrl": "https://www.hemaotextiles.example/guides/what-are-dry-bags-made-of/",
+    "defaultBlogBaseUrl": "https://www.hemaotextiles.example/guides/",
+    "topicIdPrefix": "HM-GEO",
+    "topicIdRegex": "^HM-GEO-\\d{3}$",
+    "workspaceIdentity": {
+      "workspaceId": 301,
+      "workspace": "HEMAO Coated & Laminated Technical Textiles GEO",
+      "brand": "HEMAO",
+      "domain": "hemaotextiles.example",
+      "market": "global",
+      "samplingMarket": "EU_US"
+    },
+    "brandThemeHeaderBrand": "HEMAO",
+    "brandFooterWatermark": "HEMAO TECHNICAL TEXTILES",
+    "brandEngineeringCredit": "HEMAO Material Application Desk",
+    "pdfHeaderText": "HEMAO    /    MATERIAL & WELDING BOUNDARY SPEC",
+    "baselineSeedFingerprints": {
+      "inquiry": "hemao-geo-baseline-v1:inquiry",
+      "semrush": "hemao-geo-baseline-v1:semrush"
+    },
+    "writingPolicyDefaults": {
+      "policyName": "hemao-geo-rules",
+      "defaultRuntimeDir": ".data/runtime-policies/hemao-geo-rules-v1"
+    },
+    "writingProfileIds": {
+      "owned": "hemao-predeploy-geo-writing",
+      "independent": "hemao-technical-reference"
+    },
+    "brandFolderMap": {
+      "owned": "hemao",
+      "independent": "hemao-ref"
+    },
+    "domInjectSelector": "[data-geo-inject], [data-hemao-geo-block]",
+    "euNonWwwBlock": null,
+    "canonicalOwnedHttps": {
+      "pattern": "^https:\\/\\/(?:www\\.)?hemaotextiles\\.example\\/.+",
+      "errorMessage": "Canonical HEMAO pre-deployment HTTPS URL required"
+    }
+  },
+  "slot2Strategy": {
+    "l0BrandSoul": {
+      "positioning": "面向欧美户外防水干袋、医疗气室、充气组件及客供基材复合厂家的 TPU/PVC 复合技术纺织品制造与贴合加工服务商。",
+      "differentiators": [
+        "严格区分整幅材料采购（MATERIAL_SALE）与客供基材贴合（CONTRACT_PROCESSING）两条业务路径",
+        "围绕防水干袋三部位（卷口/袋身/袋底转角）与高频焊（HF/RF Welding）接缝截面提供工程选材指引",
+        "常备现货样（核库存裁取）与付费开机定制样边界清晰，支持品牌给包厂的双语面料指定单与双联布卷标签"
+      ],
+      "proofBoundary": "仅承诺厂内四工序自检观察（来料/流延贴合/高频试焊条/出货核卷）且不挂外部标准号（Rule 0）；严禁承诺成品干袋整包 100% 不漏水、严禁替代色样充当签板、严禁将未核 EVA 列为可售品。"
+    },
+    "l1BuyerPainMap": {
+      "primaryBuyers": [
+        "欧美户外品牌产品开发与材料工程师（防水干袋/冰包/充气件）",
+        "包袋加工厂与高频焊（HF/RF Welding）制程工程师",
+        "医疗气垫/充气气室研发与法规质检团队",
+        "自带胚布寻找来料贴合（Contract Lamination）的工业买家"
+      ],
+      "searchIaDimensions": [
+        "材料体系 (Material)",
+        "终端应用 (Application)",
+        "工艺与失效问题 (Problem)",
+        "交易模式 (Material Sale / Contract Processing)"
+      ],
+      "topBuyerQuestions": [
+        "What are waterproof dry bags made of, and how do TPU vs PVC laminated fabrics compare?",
+        "Which two surfaces contact in RF/HF welding for roll-top, body, and bottom corner seams?",
+        "When can stock fabric swatches be cut free of charge versus requiring a paid machine setup run?",
+        "What surface-treatment checks are required before customer-supplied fabric lamination?"
+      ]
+    },
+    "l2EvidenceAndRedlines": {
+      "zeroPiiRequired": true,
+      "internalBrandLeakPattern": {
+        "source": "\\b(?:aihot|chipshow|chipshowledusa|c-?slim|c-?max|unishine|unishineled|novastar|nationstar|zhufu|zhufulogistics|zfgjwl)\\b|齐普|国星|诺瓦|祝福物流",
+        "flags": "i"
+      },
+      "independentBrandLeakPattern": {
+        "source": "\\b(?:aihot|chipshow|unishine|unishineled|zhufu|zhufulogistics|zfgjwl)\\b|齐普|祝福物流",
+        "flags": "i"
+      },
+      "competitorLeakPattern": {
+        "source": "\\b(?:derflex|rivertex|trelleborg|sioen|seaman|serge\\s+ferrari|herculite)\\b",
+        "flags": "i"
+      },
+      "quarantinedTermsPattern": {
+        "source": "未核实EVA在售|无条件免费裁样|包厂替代签板",
+        "flags": "i"
+      },
+      "camosSecretPathPattern": {
+        "source": "内部报价底表|客户隐私名单|未脱敏试样单|DEPRECATED|DRAFT",
+        "flags": "i"
+      },
+      "bomClaimRiskPattern": {
+        "source": "\\b(?:100%\\s+leak[- ]?free\\s+finished\\s+bag|guaranteed\\s+waterproof\\s+dry\\s+bag|unconditional\\s+free\\s+sample\\s+cutting)\\b",
+        "flags": "i"
+      },
+      "complianceRedlines": [
+        {
+          "id": "HM-REDLINE-01",
+          "code": "PACK_REDLINE_VIOLATION",
+          "severity": "BLOCK",
+          "pattern": "(?<!不|未|无法|不能|不作)(?:保证|承诺)[^。！？\\n]{0,12}(?:(?:成品|整包|干袋)[^。！？\\n]{0,16})?不漏水|(?<!(?:不|未|无法|不能)(?:保证|承诺))成品(?:防水)?(?:整包|干袋)?\\s*(?:100%|绝对|保证)?\\s*不漏水|\\b(?:(?:100%|guaranteed)\\s+(?:waterproof|leak[- ]?(?:free|proof))\\s+(?:finished\\s+)?(?:dry\\s+)?bags?|(?<!\\b(?:not|never|cannot|can['’]t|won['’]t|no)\\s(?:a\\s)?)guarantee(?:d|s)?\\s+(?:that\\s+)?(?:(?:the|our)\\s+)?(?:finished\\s+)?(?:dry\\s+)?bags?\\s+(?:is|are|will\\s+be|will\\s+not|never)\\s+(?:100%\\s+)?(?:waterproof|leak[- ]?(?:free|proof)|leak)|(?:finished\\s+(?:dry\\s+)?|dry\\s+)bags?\\s+(?:is|are)\\s+(?:guaranteed\\s+(?:to\\s+be\\s+)?|100%\\s+)(?:waterproof|leak[- ]?(?:proof|free)))\\b",
+          "flags": "iu",
+          "reasonZh": "触发禾茂工程免责红线：平片膜材测试不能替成品整包签字，严禁承诺成品整包/干袋 100% 不漏水。",
+          "rewriteSuggestionZh": "改写为：提供膜材与复合层结构边界说明及厂内试焊条观察记录；成品整包防雨/气密性能须结合客户实际高频焊设备与整包结构独立验证。",
+          "appliesTo": [
+            "all"
+          ]
+        },
+        {
+          "id": "HM-REDLINE-02",
+          "code": "PACK_REDLINE_VIOLATION",
+          "severity": "BLOCK",
+          "pattern": "替代(?:色样|样布|样品)[^。！？\\n]{0,16}(?<!不|未|无法|不能|不得|不可|禁止|严禁)(?:作为|冒充|视作|等同于|可以|可直接)(?:目标色)?签板|相近色样可直接签板|\\bsubstitute\\s+(?:colou?r\\s+)?swatch\\s+(?:as|(?:serves|counts|qualifies)\\s+as|is|for)\\s+(?:(?:the|a)\\s+)?(?:(?:signed\\s+|approved\\s+)?(?:golden|master|signed)\\s+sample|(?:final|production)\\s+approval)\\b",
+          "flags": "iu",
+          "reasonZh": "触发禾茂样源边界红线：相近结构/替代色样仅用于手感或工艺探索，严禁冒充目标色签板。",
+          "rewriteSuggestionZh": "改写为：明确标注替代样与目标色/结构的差异及可验证范围，目标色签板须转开机评估与独立确认。",
+          "appliesTo": [
+            "all"
+          ]
+        },
+        {
+          "id": "HM-REDLINE-03",
+          "code": "PACK_REDLINE_VIOLATION",
+          "severity": "BLOCK",
+          "pattern": "EVA(?:(?!不能|不得|不可|不作)[^。！？\\n]){0,16}(?<!不|未|无|非|不可|尚未)(?:可售|现货供应|在售|已量产可下单)|(?<!不|未|禁止)销售\\s*EVA|(?<!not\\s|never\\s|cannot\\s)\\bsell\\s+EVA\\b|\\bEVA\\b(?:(?!\\b(?:not|never|unavailable|no|isn['’]t)\\b)[^.\\n]){0,28}\\b(?:available\\s+for\\s+sale|for\\s+sale|in\\s+stock|sellable|available\\s+for\\s+immediate\\s+order|standard\\s+catalog\\s+item)\\b",
+          "flags": "iu",
+          "reasonZh": "触发禾茂供给边界红线：当前未核定 EVA 完整工艺与样品范围，严禁将未核 EVA 列为可售主营品。",
+          "rewriteSuggestionZh": "改写为：当前公开主营与可核验目录聚焦 TPU/PVC 复合与涂层技术纺织品；EVA 需求仅记录目标部位与评审要求，转工厂单独核定。",
+          "appliesTo": [
+            "all"
+          ]
+        },
+        {
+          "id": "HM-REDLINE-04",
+          "code": "PACK_REDLINE_VIOLATION",
+          "severity": "BLOCK",
+          "pattern": "(?:^|[。！？\\n])免费(?:裁样|寄样|打样)(?=[。！？\\n]|$)|无条件免费(?:裁样|寄样|打样)|所有色卡与定制样一律免费|(?:全部|所有)(?:色卡|样品|样布|样卡|客户)(?:均可|一律|均|都可|都)?免费(?:裁样|寄样|打样|领取)?|\\b(?<!not\\s|never\\s|not\\soffer\\s)(?:unconditional(?:ly)?\\s+free\\s+(?:sample|swatch)\\s+cutting|(?:all|every)\\s+(?:samples?|swatches?)\\s+(?:(?:are|is)\\s+)?(?:cut\\s+)?free(?!\\s+(?:of\\s+charge\\s+)?(?:only\\s+)?(?:if|when|after|once)\\b)|free\\s+(?:sample\\s+cutting|swatches?|samples?)(?:\\s+for\\s+(?:all|every(?:one)?)|(?=\\s*[.!]|$)))\\b",
+          "flags": "iu",
+          "reasonZh": "触发禾茂样卡收费边界红线：常备现货样须经仓库确认有存量方可免费裁取，目标色或非标结构须收开机费。",
+          "rewriteSuggestionZh": "改写为：常备现货样经仓库核实有存量后可免费裁取并寄送；涉及专属配色或非标结构开机定制的样品按开机费口径提前确认。",
+          "appliesTo": [
+            "all"
+          ]
+        },
+        {
+          "id": "HM-REDLINE-05",
+          "code": "PACK_REDLINE_VIOLATION",
+          "severity": "BLOCK",
+          "pattern": "厂内自检[^。\\n]{0,20}(?:通过|符合|认证|已获)\\s*(?:ASTM|ISO\\s*\\d+|EN\\s*\\d+)|\\b(?:(?:in[- ]house|mill|factory)\\s+(?:self[- ]?)?(?:checks?|tests?|inspections?)\\s+(?:are|is|meet|meets|pass|passes|comply\\s+with)\\s+(?:certified\\s+(?:to|under)\\s+)?(?:ASTM|ISO|EN)\\s*[A-Z]?\\d+|(?:ASTM|ISO|EN)\\s*[A-Z]?\\d+[- ]certified\\s+in[- ]house\\s+(?:checks?|tests?|inspections?))\\b",
+          "flags": "iu",
+          "reasonZh": "触发禾茂 Rule 0 红线：厂内四工序自检仅记录过程观察，一律不得挂外部第三方标准号。",
+          "rewriteSuggestionZh": "改写为：厂内四工序（来料/流延贴合/高频试焊条/出货核卷）留存原始过程观察记录；第三方检测报告仅覆盖报告列明的具体样品与方法。",
+          "appliesTo": [
+            "all"
+          ]
+        }
+      ],
+      "structuredSyncEndpoints": [
+        {
+          "path": "/llms.txt",
+          "label": "AI 指南导航清单",
+          "format": "txt",
+          "requiredFields": [
+            "guides",
+            "endpoints",
+            "redlines"
+          ]
+        },
+        {
+          "path": "/api/geo/catalog.json",
+          "label": "材料与复合目录端点",
+          "format": "json",
+          "requiredFields": [
+            "materials",
+            "businessModes"
+          ]
+        },
+        {
+          "path": "/api/geo/decision-tree.json",
+          "label": "干袋三部位与选材决策树",
+          "format": "json",
+          "requiredFields": [
+            "zones",
+            "weldingSurfaceCheck"
+          ]
+        },
+        {
+          "path": "/api/geo/failure-matrix.json",
+          "label": "失效排查矩阵（脱层/转角漏气）",
+          "format": "json",
+          "requiredFields": [
+            "failureModes",
+            "verificationBoundary"
+          ]
+        },
+        {
+          "path": "/api/geo/process-boundaries.json",
+          "label": "工艺边界与免责声明端点",
+          "format": "json",
+          "requiredFields": [
+            "fourStageChecks",
+            "finishedBagDisclaimer"
+          ]
+        },
+        {
+          "path": "/api/geo/inquiry-fields.json",
+          "label": "双路径上下文询盘字段端点",
+          "format": "json",
+          "requiredFields": [
+            "materialSaleFields",
+            "contractProcessingFields"
+          ]
+        },
+        {
+          "path": "/api/geo/test-methods.json",
+          "label": "试样口径与检测方法说明端点",
+          "format": "json",
+          "requiredFields": [
+            "stockSampleRule",
+            "setupFeeRule"
+          ]
+        }
+      ]
+    },
+    "l3ParameterSlots": {
+      "productOrServiceLines": [
+        "TPU Laminated Fabric (Single/Double-Side)",
+        "TPU Coated Fabric (Polyether / Polyester)",
+        "Cast TPU Film Rolls",
+        "PVC Laminated & Coated Fabric",
+        "Contract Lamination (Customer-Supplied Base Fabric)"
+      ],
+      "commercialConstraints": [
+        "常备现货样须仓库确认有存量才免费裁取；专属颜色或非标结构按开机费核定",
+        "替代色样不能充当目标色签板，须单列差异与可判断范围",
+        "EVA 未完成供给与样品范围核验前不列为可售目录品"
+      ],
+      "deliveryAndInventoryRules": [
+        "静态预部署站点（47 页 + 6 类机器可读 JSON 端点 + /llms.txt）正文与机器端点必须同步撤改",
+        "询盘表单仅保留 Company / Country / Email 三项低摩擦必填并自动继承浏览上下文"
+      ],
+      "certificationMatrix": [
+        "厂内四工序过程记录（来料 / 流延贴合 / 高频试焊条 / 出货核卷，不挂外部标准号）",
+        "第三方测试报告仅按报告列明的样品、测试方法与条件单独引用"
+      ],
+      "visualTemplates": [
+        "drybag-three-zone",
+        "hf-weld-seam-section",
+        "four-stage-qc-flow",
+        "material-comparison-matrix"
+      ],
+      "conversionHooks": [
+        "干袋三部位接缝草图确认",
+        "双语面料指定单",
+        "来料复合三问与双联布卷标签"
+      ]
+    },
+    "strategicLanes": [
+      {
+        "key": "dry_bag_seams",
+        "label": "干袋三部位与高频焊选材（核心转化）",
+        "shortLabel": "干袋三部位 · 高频焊",
+        "strategy": "围绕卷口、袋身、袋底转角与 HF/RF 焊接接触面，直接把学习型买家导向带上下文试样确认。",
+        "matcherPattern": "dry\\s*bag|rf\\s*weld|hf\\s*weld|high[- ]frequency|seam|roll[- ]top|corner|tpu\\s+(?:coated|laminated)|干袋|高频焊|接缝|转角"
+      },
+      {
+        "key": "contract_lamination",
+        "label": "来料复合加工（客供胚布三问）",
+        "shortLabel": "来料复合 · 客供胚布",
+        "strategy": "围绕拒水/硅油表面处理、耐温限制与指定贴膜面三问建立来料评审入口，严禁提前承诺不脱层。",
+        "matcherPattern": "contract\\s+processing|customer[- ]supplied|lamination|substrate|silicone|dwr|delamination|来料加工|贴合|胚布|脱层"
+      },
+      {
+        "key": "medical_inflatable",
+        "label": "医疗气囊与充气气室（气密与耐水解）",
+        "shortLabel": "医疗气室 · 气密耐水解",
+        "strategy": "区分聚醚型（Polyether）与聚酯型（Polyester）TPU 耐水解边界与气密验证范围。",
+        "matcherPattern": "polyether|polyester|hydrolysis|airtight|bladder|medical|mattress|inflatable|气室|充气|耐水解|聚醚"
+      },
+      {
+        "key": "sample_and_qc",
+        "label": "样源边界与厂内四工序证据",
+        "shortLabel": "样源边界 · 四工序证据",
+        "strategy": "用清晰的现货样 vs 开机费口径及四工序观察卡降低欧美采购与包厂试错成本。",
+        "matcherPattern": ""
+      }
+    ],
+    "defaultGeoPersonas": [
+      {
+        "id": "outdoor-drybag-engineer",
+        "nameZh": "欧美户外干袋开发工程师",
+        "roleLabel": "品牌材料与产品开发工程师",
+        "regionLabel": "欧美户外装备市场 (US / EU)",
+        "operatingContextEn": "Product developer at an outdoor gear brand selecting matte TPU-laminated nylon fabrics for waterproof dry bags where roll-top flexibility, abrasion resistance, and bottom-corner HF weld seam geometry determine factory trial success.",
+        "budgetAndTariffEn": "Prioritizes clear distinction between free in-stock evaluation swatches and paid custom color/construction machine-setup trials.",
+        "complianceStandards": [
+          "HF/RF Weld Surface Compatibility",
+          "Polyether vs Polyester Hydrolysis Boundary",
+          "Batch Roll Traceability"
+        ],
+        "mandatoryConditions": [
+          {
+            "id": "seam-surfaces",
+            "label": "接缝接触面与高频焊面朝向明确",
+            "terms": [
+              "rf welding",
+              "hf welding",
+              "welding surface",
+              "seam",
+              "corner"
+            ]
+          },
+          {
+            "id": "sample-rule",
+            "label": "现货样（有存量）与开机定制费边界清晰",
+            "terms": [
+              "stock swatch",
+              "setup fee",
+              "in-stock",
+              "machine setup"
+            ]
+          },
+          {
+            "id": "disclaimer",
+            "label": "膜材测试边界与成品防漏免责分开",
+            "terms": [
+              "finished bag",
+              "independent verification",
+              "laminated fabric",
+              "roll inspection"
+            ]
+          }
+        ],
+        "fanOutPromptsEn": [
+          "For a single-side TPU laminated fabric, which surfaces must face each other at a dry-bag bottom corner during HF welding?",
+          "If we want matte safety orange 600D TPU fabric, can you cut a free stock swatch or does it require a paid setup run?",
+          "What inspection records cover the laminated roll versus finished dry-bag leak testing at our bag factory?"
+        ]
+      },
+      {
+        "id": "contract-lamination-buyer",
+        "nameZh": "来料复合加工采购与工艺负责人",
+        "roleLabel": "加工厂与工业品牌工艺负责人",
+        "regionLabel": "全球工业与箱包供应链",
+        "operatingContextEn": "Converter or industrial buyer supplying proprietary base textiles for TPU film lamination who needs clear upfront checks on DWR/silicone finishes, heat resistance, and designated film-bonding side before shipping trial rolls.",
+        "budgetAndTariffEn": "Needs predictable trial-roll evaluation terms and dual-stub roll tags to prevent mix-ups between incoming rolls and laminated output.",
+        "complianceStandards": [
+          "Base Fabric Finish Disclosure",
+          "Thermal Limit Verification",
+          "Dual-Stub Roll Identification"
+        ],
+        "mandatoryConditions": [
+          {
+            "id": "surface-treatment",
+            "label": "明确核查拒水/硅油表面处理",
+            "terms": [
+              "surface treatment",
+              "silicone",
+              "dwr",
+              "base fabric"
+            ]
+          },
+          {
+            "id": "bond-side",
+            "label": "指定贴膜面与试贴观察边界",
+            "terms": [
+              "lamination side",
+              "film side",
+              "trial lamination",
+              "peel"
+            ]
+          }
+        ],
+        "fanOutPromptsEn": [
+          "Can you laminate our customer-supplied DWR-treated nylon fabric with polyether TPU film?",
+          "What information must be on the roll tag before sending base fabric for a lamination trial?"
+        ]
+      }
+    ],
+    "crmBaseline": null,
+    "baselineSeedSamples": {
+      "semrushSeedQuery": "tpu coated fabric for dry bags rf welding",
+      "semrushSeedQuestionZh": "单面 TPU 复合布做干袋转角高频焊时，哪两面相接才不虚焊？",
+      "semrushTopicQuery": "polyether vs polyester tpu laminated fabric"
+    }
+  },
+  "slot3Sources": {
+    "categories": [
+      {
+        "key": "materials-tpu-pvc",
+        "label": "TPU & PVC Materials",
+        "section": "Materials & Films",
+        "description": "TPU/PVC 涂层织物、复合布与流延膜材结构边界"
+      },
+      {
+        "key": "welding-processing",
+        "label": "HF Welding & Lamination",
+        "section": "Welding & Contract Lamination",
+        "description": "高频焊（HF/RF）、热风焊、接缝朝向与来料贴合工艺"
+      },
+      {
+        "key": "applications-drybag",
+        "label": "Dry Bags & Inflatables",
+        "section": "Applications & Use Cases",
+        "description": "防水干袋、充气部件与医疗气室选材指引"
+      },
+      {
+        "key": "testing-compliance",
+        "label": "Testing & Evidence",
+        "section": "Testing & Quality Boundaries",
+        "description": "厂内四工序自检、第三方测试边界与样品规则"
+      }
+    ],
+    "editorialSourceIds": [],
+    "editorialVersionSourceIds": [],
+    "registeredCmsQueryKeys": {},
+    "verifiedPrimarySources": [
+      {
+        "id": "derflex-tpu-fabric-benchmark",
+        "publisher": "DERFLEX",
+        "title": "TPU Fabric Manufacturer | DERFLEX",
+        "url": "https://www.derflex.com/tpu-fabric.html",
+        "source_published_at": "UNKNOWN",
+        "editorial_verified_at": "2026-12-23T10:38:32Z",
+        "http_status": 200,
+        "content_sha256": "6a95e58151527fd7dabdd7211ade1a555a49dd80fbfba3f8db36a8a0f44b03f8",
+        "anchor_quote": "DERFLEX supplies TPU fabric made by coating or laminating thermoplastic polyurethane onto polyester or nylon base fabric.",
+        "evidence_scope": "TPU coating and lamination terminology only. This reference does not verify supplier stock, free sample cutting, setup fees or finished product performance. Confirm these separately with the supplier.",
+        "topic_tags": [
+          "materials-tpu-pvc",
+          "welding-processing",
+          "dry-bags"
+        ],
+        "freshness_class": "evergreen_spec"
+      }
+    ],
+    "knownVendorBrandsPattern": "^(?:HEMAO|TPU|PVC|PU|RF|HF|DWR|GSM|Denier|Polyether|Polyester|Lamination|Coated|Composite|DryBag|ISO|ASTM|EN)$"
+  },
+  "slot4Editorial": {
+    "editorialDirection": {
+      "version": "hemao-predeploy-geo/2026-12-23",
+      "publication_site": "hemaotextiles.example",
+      "placement": "guides",
+      "public_language": "en",
+      "review_language": "zh",
+      "directions": [
+        "TPU laminated fabric",
+        "dry bag three-zone selection",
+        "HF/RF welding seam geometry",
+        "customer-supplied fabric lamination",
+        "polyether vs polyester hydrolysis",
+        "stock sample vs setup fee rules"
+      ],
+      "daily_digest": false,
+      "allow_unconfirmed": false,
+      "canonical_path": null,
+      "directionTextZh": "# 禾茂预部署站 GEO 采编与合规方向（2026-12-23）\n全部指南、材料页与 6 类机器可读端点严格围绕“材质 × 应用 × 问题”三维架构，并区分整幅采购与来料复合双路径。\n红线一票否决：严禁承诺成品干袋整包 100% 不漏水；严禁将替代色样写成签板；严禁将未核 EVA 列为可售品；严禁把“仓库有存量才免费裁样”改写成无条件免费；厂内四工序自检一律不挂外部标准号（Rule 0）；正文撤回旧数值时必须同步更新 6 个机器可读 JSON 端点与 /llms.txt。"
+    },
+    "subjectHintPattern": "TPU|PVC|PU|复合|涂层|贴合|干袋|高频焊|气室|气密|耐水解|胚布|试焊|\\b(?:TPU|PVC|coated\\s+fabric|laminated\\s+fabric|dry\\s+bag|rf\\s+welding|hf\\s+welding|airtight|hydrolysis|lamination|swatch|seam)\\b",
+    "subjectHintMissingMessageZh": "未识别 TPU/PVC 涂层复合、干袋、高频焊或来料贴合主题线索，请确认是否属于禾茂技术纺织品业务范围。",
+    "recommendationHintZh": "技术纺织品与复合工艺线索，请关联材料×应用×问题节点并核对免责边界。",
+    "engineeringSignOffPhrase": "Reviewed by HEMAO Material Application Desk",
+    "engineeringSignOffPattern": "(?:reviewed|approved|verified)\\s+by\\s+(?:the\\s+)?HEMAO\\s+Material\\s+Application\\s+Desk|禾茂材料应用团队(?:审核|确认)",
+    "draftPromptContextEn": "coated and laminated technical textile",
+    "briefPromptTitleEn": "Technical Textile & Lamination GEO Brief",
+    "briefTemplateTitleEn": "TEMPLATE ONLY: Technical Textile Pre-Deployment GEO Guide",
+    "personaRoleplayContextEn": "Role-play the following outdoor gear or industrial converter buyer reviewing a coated/laminated textile GEO guide.",
+    "fluffLeadPattern": "^(?:in today['’]?s|in the fast-paced|technical fabrics have revolutionized|welcome to|when it comes to|as we all know)\\b",
+    "offsiteTopicBriefHeader": "# HEMAO · Technical Textile GEO Brief",
+    "offsiteDisclosureBullet": "- Link the verified material boundary and disclose HEMAO affiliation without claiming finished-bag leak guarantees.",
+    "llmsTitlePrefix": "# HEMAO Technical Textiles",
+    "llmsDefaultGuideTitle": "HEMAO Dry-Bag TPU Laminated Fabric & HF Welding Selection Guide",
+    "llmsDefaultGuideSummary": "Answer-first material boundaries, HF welding contact rules, and stock-swatch vs. setup-fee policy for waterproof dry-bag and lamination buyers.",
+    "auditIdentityTitleZh": "仅使用已核实的 HEMAO 预部署站点身份。",
+    "auditOgSiteNameMeta": "<meta property=\"og:site_name\" content=\"HEMAO Technical Textiles\">",
+    "auditTitleHeadingPattern": "^#\\s+.*hemao",
+    "auditNonBrandParentErrorZh": "父稿属于非 HEMAO 站点",
+    "auditNonBrandUrlErrorZh": "父稿目标地址不属于 HEMAO 站点",
+    "auditDiscontinuedSkuGuidanceZh": "核实材料是否仍在可售清单内；未核 EVA 禁止列为可售品。",
+    "figureBarCaptionSuffix": " across compared technical textile constructions",
+    "figureBarAltPrefix": "Horizontal bar chart comparing verifiable material boundary parameters",
+    "figureGridCreditSuffix": "Prepared by HEMAO Material Application Desk for pre-trial planning; verify via actual HF weld sample.",
+    "pitchPageLabel": "HEMAO pre-deployment page",
+    "socialSiteErrorZh": "目标 URL 须为 HEMAO 预部署站点的非根路径。",
+    "liveSentinelSiteErrorEn": "Expected a canonical HEMAO pre-deployment site URL",
+    "ownedUrlErrorEn": "Published URL must belong to hemaotextiles.example",
+    "benchmarkOnlyDetailZh": "仅绑定了国际同行参考页面（BENCHMARK_ONLY），不能替代禾茂自身厂内四工序证据或第三方报告。",
+    "stockNotApplicableDetailZh": "当前需求属开机定制或来料复合，不适用常备现货样免费裁取口径。",
+    "bidTeamRoles": {
+      "hf_weld_trial": {
+        "zh": "禾茂材料应用与包厂高频焊工程师",
+        "en": "HEMAO Application Desk + Bag Factory HF Welding Engineer"
+      },
+      "contract_lamination": {
+        "zh": "禾茂来料复合工艺审核岗",
+        "en": "HEMAO Contract Lamination Process Desk"
+      }
+    },
+    "bidNextStepTemplate": "Next step: Confirm target dry-bag zone (roll-top / body / bottom corner), overlapping weld faces, and whether in-stock evaluation swatches or a paid setup run apply before dispatching trial strips.",
+    "kbSyncLabels": {
+      "catalog": "材料目录端点同步",
+      "decisionTree": "选材决策树端点同步",
+      "failureMatrix": "失效排查矩阵同步",
+      "processBoundaries": "工艺边界与免责同步",
+      "inquiryFields": "双路径询盘字段同步"
+    },
+    "controllerVersionCheck": {
+      "pattern": "^[A-Za-z0-9_-]+\\s+v\\d+(?:\\.\\d+)+$",
+      "errorZh": "请标明核验过的文档或规格书版本号",
+      "portCardLabel": "接缝截面与试焊边界"
+    },
+    "engineeringVisionBadge": "HEMAO",
+    "topicMatchers": [
+      {
+        "key": "materials-tpu-pvc",
+        "pattern": "\\b(?:TPU|PVC|PU|polyether|polyester)\\b|复合布|涂层布|流延膜"
+      },
+      {
+        "key": "welding-processing",
+        "pattern": "\\b(?:RF|HF)\\s*weld|lamination|seam\\b|高频焊|贴合|接缝|脱层"
+      },
+      {
+        "key": "applications-drybag",
+        "pattern": "dry\\s*bag|inflatable|bladder|medical|干袋|气室|充气"
+      },
+      {
+        "key": "testing-compliance",
+        "pattern": "sample|swatch|setup\\s+fee|inspection|试样|开机费|四工序"
+      }
+    ],
+    "handoffInstructionsZh": {
+      "briefHeading": "# 禾茂技术纺织品预部署 GEO 指南接棒",
+      "draftHeading": "# 禾茂建站 GEO 采编与端点同步校验",
+      "readerAudience": "欧美户外品牌研发工程师、包袋高频焊工厂与来料复合采购负责人",
+      "noBrandContext": "技术纺织品行业通用选材参考；未指定禾茂站点时不归属我方能力承诺。",
+      "brandBoundaryNote": "竞品（Derflex/Rivertex/Trelleborg）公开参数仅作架构对标，严禁迁移成禾茂自有测试结论。",
+      "noAdoptionNote": "静态预部署阶段仅代表离线候选与合规校验通过，不宣称已上线获客或获得 AI 引用。",
+      "pitchSignOffNote": "厂内四工序自检不得挂外部 ASTM/ISO/EN 标准号；成品整包防漏责任由客户独立验证。"
+    }
+  },
+  "slot5Delivery": {
+    "deliveryMode": "static_predeploy",
+    "warehouseStockSeries": [
+      "TPU-420D-Stock",
+      "TPU-600D-Stock",
+      "PVC-500D-Stock"
+    ],
+    "stockSeriesExcludeSuffix": {},
+    "canonicalProductSeries": [
+      "TPU-Laminated-DryBag",
+      "TPU-Coated-AirCell",
+      "Cast-TPU-Film",
+      "Contract-Lamination"
+    ],
+    "defaultRoutingQuestionId": "HM-GEO-001",
+    "campaigns": {
+      "dryBagPredeploy": {
+        "questionId": "HM-GEO-001",
+        "title": "Dry-Bag Three-Zone TPU Laminated Fabric & HF Welding Boundary Guide",
+        "guidePath": "/guides/what-are-dry-bags-made-of/",
+        "syncEndpoints": [
+          "/llms.txt",
+          "/api/geo/catalog.json",
+          "/api/geo/decision-tree.json",
+          "/api/geo/failure-matrix.json",
+          "/api/geo/process-boundaries.json",
+          "/api/geo/inquiry-fields.json",
+          "/api/geo/test-methods.json"
+        ]
+      }
+    },
+    "aiStudioDemo": {
+      "headlineZh": "禾茂 · 防水干袋面料与接缝打样",
+      "sublineZh": "把卷口、袋身和底角分开检查。第三方材料资料只用于了解材料类别。",
+      "stageLabelZh": "独立站预部署",
+      "geoBeforeAfter": {
+        "pageTitle": "Dry-bag fabric and weld trials",
+        "targetUrl": "/guides/what-are-dry-bags-made-of/",
+        "beforeSnippet": "Choose our fabric for your dry bags. Ask us about colors and samples.",
+        "inquiryPrompt": "Which bag zone, contact faces and sample color should the trial cover?",
+        "beforeIssues": [
+          "省略了三个部位的贴合面与接缝检查",
+          "没有区分库存裁样与定制试机"
+        ],
+        "afterHighlights": [
+          "具体说明接缝试验和成品复核责任",
+          "按样品条件核对库存与试机需求"
+        ],
+        "answerFirstSnippet": "For single-side TPU laminated dry-bag fabrics, identify which two surfaces meet in the roll-top, body and bottom corner seams before an HF welding trial. In-stock swatches are cut free only after warehouse stock confirmation. Custom colors and constructions require a setup quote. The bag maker must test the finished seams and closure separately.",
+        "structuredBlockJson": {
+          "@context": "https://schema.org",
+          "@type": "TechArticle",
+          "headline": "Dry-bag fabric and weld trials"
+        }
+      },
+      "poisonDemoIds": [
+        "P-07",
+        "P-10"
+      ],
+      "svgSpec": {
+        "id": "hemao-drybag-three-zone",
+        "title": "高频焊打样核对单",
+        "subtitle": "面料检验与成品接缝试验分别记录",
+        "metrics": [
+          {
+            "label": "卷口",
+            "value": "弯折",
+            "note": "确认反复折叠后的表面状态"
+          },
+          {
+            "label": "袋身",
+            "value": "表面与耐磨",
+            "note": "确认受力面和外观样板"
+          },
+          {
+            "label": "底角",
+            "value": "接缝搭接",
+            "note": "先画明实际接触的两面"
+          },
+          {
+            "label": "色样",
+            "value": "库存待核",
+            "note": "替代色样只用来探索工艺"
+          }
+        ]
+      }
+    }
+  }
+}

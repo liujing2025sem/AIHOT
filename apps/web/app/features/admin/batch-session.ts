@@ -1,9 +1,9 @@
+import type { DirectionId, CoverAngle } from '@aihot/industry/batch-examples';
+export type { DirectionId, CoverAngle };
 export const batchPhases = ['direction', 'review', 'artifacts', 'preflight'] as const;
 export type BatchPhase = typeof batchPhases[number];
-export type DirectionId = 'answer' | 'scenario' | 'compare';
 export type ReviewChoice = 'patch' | 'narrow';
 export type Tweak = 'shorter' | 'technical' | 'checklist';
-export type CoverAngle = 'product' | 'scene' | 'diagram';
 export type UploadedCover = {
   id: string; name: string; mimeType: 'image/jpeg' | 'image/png' | 'image/webp';
   dataUrl: string; width: number; height: number; bytes: number;

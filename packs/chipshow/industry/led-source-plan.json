@@ -4,7 +4,7 @@
   "verified_on": "2026-11-02",
   "verification_timezone": "America/Los_Angeles",
   "purpose": "来源候选与覆盖地图；不是运行信源配置、事实库、Claim台账或调度器",
-  "runtime_authority": "industry/sources.json and existing Studio source records",
+  "runtime_authority": "packs/chipshow/industry/sources.json and existing Studio source records",
   "runtime_changes_performed": false,
   "collection_started": false,
   "editorial_decisions": {

@@ -6,18 +6,21 @@ import { ITEM_COPY, withSubject } from '@aihot/site';
 import type { OgCard } from '../media/og.ts';
 import { sql } from '../db.ts';
 import { hasItemPage, publicSourceName } from './rules.ts';
+import { activeEvidenceCondition } from './scope.ts';
 
 export async function loadItemShare(id: string) {
   const [row] = await sql<{
     id: string; title: string; summary: string | null; category: CategoryKey | null; selected: boolean;
-    score: number | null; timeline_at: Date; source_name: string; source_mode: string; visibility: string;
-  }[]>`SELECT p.article_id AS id, p.title, p.summary, p.category, p.selected, p.score, p.timeline_at,
+    score: number | null; published_at: Date | null; discovered_at: Date; timeline_at: Date; source_name: string; source_mode: string; visibility: string;
+  }[]>`SELECT p.article_id AS id, p.title, p.summary, p.category, p.selected, p.score, p.published_at, p.discovered_at, p.timeline_at,
       s.name AS source_name, s.participation_mode AS source_mode, p.visibility
-    FROM publications p JOIN sources s ON s.id = p.source_id WHERE p.article_id = ${id}`;
+    FROM publications p JOIN sources s ON s.id = p.source_id
+    WHERE p.article_id = ${id} AND ${activeEvidenceCondition(new Date())}`;
   if (!row || !hasItemPage({ visibility: row.visibility, sourceMode: row.source_mode })) return null;
   const summaryOnly = row.visibility === 'summary-only';
   return { id: row.id, title: row.title, summary: row.summary, category: summaryOnly ? null : row.category, selected: !summaryOnly && row.selected,
-    score: summaryOnly || row.score === null ? null : Math.round(Number(row.score)), timelineAt: row.timeline_at.toISOString(),
+    score: summaryOnly || row.score === null ? null : Math.round(Number(row.score)),
+    publishedAt: row.published_at?.toISOString() ?? null, discoveredAt: row.discovered_at.toISOString(), timelineAt: row.timeline_at.toISOString(),
     source: { name: publicSourceName(row.source_name) } };
 }
 
@@ -25,11 +28,14 @@ export async function loadItemShare(id: string) {
 export async function loadItemOgCard(id: string): Promise<OgCard | null> {
   const item = await loadItemShare(id);
   if (!item) return null;
+  const datePart = item.publishedAt
+    ? `信源 ${beijingDate(item.publishedAt)} · 收录 ${beijingDate(item.discoveredAt)}`
+    : `信源日期未知 · 收录 ${beijingDate(item.discoveredAt)}`;
   return {
     kicker: item.category ? CATEGORY_LABELS[item.category] : withSubject('动态'),
     title: item.title,
     subtitle: item.summary,
-    meta: `${item.source.name} · ${beijingDate(item.timelineAt)}`,
+    meta: `${item.source.name} · ${datePart}`,
     badge: item.selected && item.score !== null && ITEM_COPY.showScore ? { value: String(Math.round(item.score)), label: '精选评分' } : null,
   };
 }

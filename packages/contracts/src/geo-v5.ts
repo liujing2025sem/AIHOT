@@ -1,3 +1,5 @@
+import { ACTIVE_PACK, packSiteForHostname } from '@aihot/site/pack';
+import { geo } from '@aihot/industry/taxonomy';
 import { z } from 'zod';
 import { reviewedFigureSchema } from './studio-interlock.ts';
 import { containsPrivateData, checkState, checkWrite, geoId, geoSite, ruleIds, narrative, importedReport, sampling, type Site } from './geo-v4.ts';
@@ -33,6 +35,8 @@ export const citationRadarResponse = z.strictObject({
     ...placement, engineCount: count, promptCount: count, share, citations: z.array(citation),
     sourceClass: z.enum(['brand_seeded_offsite', 'unverified_offsite']),
   })),
+  brandCoverage: z.strictObject({mentions:count, linkOnly:z.array(z.strictObject(observationKey))}).optional(),
+  unverifiedSiteLinks: z.array(z.strictObject({ ...observationKey, urls: z.array(url).min(1) })).optional(),
   gapPrompts: z.array(z.strictObject({ ...observationKey, competitors: strings })),
   seedingTargets: z.array(z.strictObject({ ...placement, rank: count, day: z.int().min(1).max(7), backlink: url })),
   markdownBrief: z.string(),
@@ -140,10 +144,14 @@ const ratio = z.string().regex(/^\d+\/[1-9]\d*$/).refine(value => {
   const [n, d] = value.split('/').map(Number);
   return Number.isSafeInteger(n) && Number.isSafeInteger(d) && n <= d;
 });
-export const workspaceIdentity = {
-  workspaceId: 255, workspace: 'Chipshow Global LED Display', brand: 'Chipshow',
-  domain: 'chipshow.com', market: 'global', samplingMarket: 'US',
-} as const;
+export const workspaceIdentity = ACTIVE_PACK.slot1Identity.workspaceIdentity;
+const workspaceOwner = packSiteForHostname(workspaceIdentity.domain);
+export const workspaceSite = workspaceOwner?.geoKey;
+// Vendor templates require one sampling country. A group of markets stays on the local observation path.
+const { samplingMarket } = workspaceIdentity;
+export const reportSite = sampling.shape.market.safeParse(samplingMarket).success && workspaceSite === workspaceIdentity.market
+  ? workspaceSite : undefined;
+const reportMarket = reportSite && new Intl.DisplayNames(['en'], { type: 'region' }).of(samplingMarket);
 export const workspace255 = z.strictObject({
   workspaceId: z.literal(workspaceIdentity.workspaceId),
   workspace: z.literal(workspaceIdentity.workspace),
@@ -156,7 +164,8 @@ export const reportModels = { google_aio: 'AI Overview', chatgpt: 'ChatGPT', gem
 
 export const workspaceSummary = z.strictObject({
   source: summaryText, workspace_id: workspace255.shape.workspaceId, brand: workspace255.shape.brand,
-  domain: z.literal('https://www.chipshow.com'), market: z.literal('United States (US)'),
+  domain: workspaceOwner ? z.literal('https://' + workspaceOwner.canonicalHost) : z.never(),
+  market: reportMarket ? z.literal(`${reportMarket} (${samplingMarket})`) : z.never(),
   flows_overall: percent,
   dimensions: z.strictObject({ FI_findability: percent, LO_leading_orientation: percent,
     OV_origin_verification: percent, WS_website_structure: percent, SI_spread_index: percent }),
@@ -215,7 +224,7 @@ export const reportColumns = [
 ] as const;
 export const reportImport = z.strictObject({
   requestId: z.uuid(), identity: workspace255, sourceBatchId: geoId, planVersion: z.int().positive(),
-  sampling: sampling.extend({ market: workspace255.shape.samplingMarket }),
+  sampling: sampling.extend({ market: reportSite ? workspace255.shape.samplingMarket : z.never() }),
   windowStart: instant, windowEnd: instant, supersedesRunId: geoId.nullable().default(null),
   status: z.enum(['SCORING', 'READY']).default('READY'),
   format: z.enum(['csv','xlsx','json']), file: z.base64().min(4).max(2796204),
@@ -230,13 +239,9 @@ export type ReportPreview = {
   sample: { conceptId: string; engineId: string; text: string }[];
 };
 
-export const visualTemplates = {
-  cabinet_fit: { name: '整箱适配', site: 'global', fields: ['开口尺寸（m）', '单箱尺寸（mm）'] },
-  port_load: { name: 'COEX 端口分配', site: 'global', fields: ['控制器版本', '单箱分辨率（px）', '整墙箱数', '每口像素上限（px）', '位深（bit）', '帧率（Hz）'] },
-  us_power: { name: '场地与型号供电对照', site: 'us', fields: ['美国场地供电', '型号额定输入'] },
-  eu_scope: { name: '商业项目适用范围', site: 'eu', fields: ['商用场景', '欧盟项目范围'] },
-} as const;
-export const visionTemplate = z.enum(['cabinet_fit','port_load','us_power','eu_scope']);
+const graphics = geo.graphics.filter(g => geoSite.safeParse(g.site).success);
+export const visualTemplates = Object.fromEntries(graphics.map(t => [t.id, t]));
+export const visionTemplate = z.enum(graphics.map(t => t.id));
 export const visionSelection = draftReference.extend({
   artifactId: geoId, assetId: geoId, template: visionTemplate,
   factIds: z.array(geoId).min(2).max(6), purpose: z.enum(['web','storyboard']),

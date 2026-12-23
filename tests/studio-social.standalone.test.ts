@@ -6,7 +6,7 @@ import { validateEditorialConfirmations } from '../packages/backend/src/studio/e
 import { sha256, type Packet } from '../scripts/editorial-pilot-lib.ts';
 
 after(closeDb);
-const sourceText = 'The manufacturer describes LED display operating conditions. Unused detail: citing TrendForce.';
+const sourceText = 'The manufacturer describes LED display operating conditions. Brightness is 5000 nits. Unused detail: citing TrendForce.';
 const source = { article_id: 'social-synthetic', revision: 1, content_sha256: sha256(JSON.stringify(['LED display source', 'ok', sourceText])),
   url: 'https://maker.example.test/led-news', published_at: '2026-11-03T09:00:00Z' };
 const packet = { schema: 'aihot-editorial-pilot/1', task_id: 'social-synthetic-task', created_at: '2026-11-03T10:00:00Z',
@@ -81,6 +81,17 @@ test('D1–D10 relevant to edited posts remain enforceable with only post-local 
     .some(finding => finding.ruleId === 'D3' && finding.severity === 'BLOCK'));
 });
 
+test('decoded contact details block review in both languages without echoing the private excerpt', () => {
+  for (const language of ['zh','en'] as const) {
+    const reviewed = review('Contact buyer%2540example.test',language);
+    const privateIssue = reviewed.issues.items.find(item => item.ruleId === 'P5' && item.severity === 'BLOCK');
+    assert.ok(privateIssue);
+    assert.equal(privateIssue.confirmable,false);
+    assert.doesNotMatch(JSON.stringify(privateIssue.occurrences),/buyer|%2540/);
+    assert.equal(validateEditorialConfirmations(reviewed.issues,{ confirmations: [] }).canApprove,false);
+  }
+});
+
 test('WARN requires individual current fingerprints, BLOCK cannot be checked, and edits invalidate confirmations', () => {
   const warned = review('According to the manufacturer, brightness is 5000 nits.');
   assert.equal(warned.gate.blocked, false);
@@ -91,6 +102,7 @@ test('WARN requires individual current fingerprints, BLOCK cannot be checked, an
   assert.equal(validateEditorialConfirmations(warned.issues, { confirmations }).canApprove, true);
   const edited = review('According to the manufacturer, brightness is 5500 nits.');
   assert.equal(validateEditorialConfirmations(edited.issues, { confirmations }).canApprove, false);
+  assert.ok(edited.gate.findings.some(f => f.severity === 'BLOCK' && f.reason.includes('UNANCHORED_SPEC_OR_VERSION')));
   const blocked = review('This is the best display.');
   const checkedBlock = blocked.issues.items.map(item => ({ issueId: item.id, fingerprint: item.fingerprint }));
   assert.equal(validateEditorialConfirmations(blocked.issues, { confirmations: checkedBlock }).canApprove, false);

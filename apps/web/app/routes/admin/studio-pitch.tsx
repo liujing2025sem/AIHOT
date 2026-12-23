@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { SITE } from '@aihot/site';
 import { Link, useRevalidator } from 'react-router';
 import type { Route } from './+types/studio-pitch';
 import { adminGet } from '../../lib/admin.server';
@@ -11,28 +12,34 @@ import {
   fragmentLabels, type Fragment, type V2, type Prep, type PitchRow, type Pitch, type PitchResponse,
   type SavedQuestion, type Run, muted, warning, readPrep
 } from '../../features/admin/studio-pitch-model';
-import { httpUrl, SourceLink, History, NewPitch, Reprepare } from '../../features/admin/studio-pitch-intake';
+import { History, NewPitch, Reprepare } from '../../features/admin/studio-pitch-intake';
+import { SourceLink } from '../../features/admin/material-source';
+import { publicPitchUrl } from '@aihot/contracts/studio-pitch';
 import {
   disclosure, inset, changeEntries, changeHeading, Coverage, EditPlan, CandidateMaterials
 } from '../../features/admin/studio-pitch-evidence';
 import { Confirmation } from '../../features/admin/studio-pitch-confirmation';
 
+type GenerationStatus = { ready: boolean; reason: string };
+
 export async function loader({ request }: Route.LoaderArgs) {
   const query = new URL(request.url).searchParams;
   const id = query.get('id'), questionId = query.get('question_id');
   const [history, pitch, questions] = await Promise.all([
-    adminGet<{ rows: PitchRow[] }>(request, base + '/pitches'),
+    adminGet<{ rows: PitchRow[]; generation: GenerationStatus; collection_enabled: boolean }>(request, base + '/pitches'),
     id ? adminGet<PitchResponse>(request, pitchPath(id)) : null,
     !id && questionId ? adminGet<{ rows: SavedQuestion[] }>(request, base + '/questions') : null,
   ]);
+  const collectionEnabled = history.collection_enabled === true;
   return {
-    history: history.rows.map(({ id, title, status, version, task_id }) => ({ id, title, status, version, task_id })),
-    pitch: pitch ? { ...pitch, prep: readPrep(pitch.prep) } : null,
+    history: history.rows.map(({ id, title, site, status, version, task_id }) => ({ id, title, site, status, version, task_id })),
+    pitch: pitch ? { ...pitch, prep: readPrep(pitch.prep), collectionEnabled } : null,
     questionId, question: questions?.rows.find(row => row.id === questionId) ?? null,
+    generation: history.generation, collectionEnabled,
   };
 }
 
-export const meta = () => [{ title: '买家问题 · Chipshow Studio' }];
+export const meta = () => [{ title: `买家问题 · ${SITE.name}` }];
 
 function ReviewText({ children }: { children: string }) {
   return <p className="whitespace-pre-wrap text-sm leading-6 [overflow-wrap:anywhere]">{children}</p>;
@@ -46,7 +53,7 @@ function FactInputs({ pitch, prep, onPending }: { pitch: PitchRow; prep: Prep; o
   const saved = prep.operator_facts ?? [];
   const changed = JSON.stringify(facts.map(editable)) !== JSON.stringify(saved.map(editable));
   useEffect(() => onPending(changed || busy), [changed, busy, onPending]);
-  const valid = facts.every(fact => fact.statement.trim() && fact.attribution.trim() && (!fact.url?.trim() || httpUrl(fact.url.trim())));
+  const valid = facts.every(fact => fact.statement.trim() && fact.attribution.trim() && (!fact.url?.trim() || publicPitchUrl(fact.url.trim())));
   const update = (index: number, values: Partial<OperatorFact>) => setFacts(items => items.map((fact, i) => i === index ? { ...fact, ...values } : fact));
   return <Card title="补充与更正事实" right={<Badge tone="muted">已保存 {saved.length} 条</Badge>}>
     <details>
@@ -88,12 +95,14 @@ function FactInputs({ pitch, prep, onPending }: { pitch: PitchRow; prep: Prep; o
   </Card>;
 }
 
-function ResearchChoices({ pitch, prep, run, busy }: { pitch: PitchRow; prep: Prep; run: Run; busy: boolean }) {
+function ResearchChoices({ pitch, prep, run, busy, modelPaused }: { pitch: Pitch; prep: Prep; run: Run; busy: boolean; modelPaused: boolean }) {
   const research = prep.research;
   return <div className="space-y-4">
-    <p className="text-sm leading-6">系统会继续查找原文。也可以先选择一个有依据、能解决具体问题的范围。自动查找和更换范围会重新拟定大纲，可能调用模型并产生费用。</p>
-    {research && <p className={muted}>本轮已取得 {research.imported} 份原文。{research.state === 'unavailable' ? '本轮公开检索未取得可用结果。' : research.state === 'partial' ? '部分资料未能读取，已保留成功结果。' : '原文已进入核对；取得资料不代表每个结论已获支持。'}</p>}
-    <Button tone="primary" disabled={busy} onClick={() => void run('POST', pitchPath(pitch.id) + '/evidence', { version: pitch.version }, { success: '已安排继续自动查找，完成后会更新可选范围。' })}>继续自动查找资料</Button>
+    <p className="text-sm leading-6">{modelPaused
+      ? '当前模型已暂停，已保留问题与已取得资料；开启模型连接后再继续查找或更换范围。'
+      : !pitch.collectionEnabled ? '采集已暂停，当前只能使用已有材料。选择范围可能调用模型并产生费用。' : '可以查找原文或缩小回答范围。两项操作都会重新拟定大纲，可能调用模型并产生费用。'}</p>
+    {research?.state === 'disabled' ? <p className={muted}>本轮采集未启用，未发起公开检索。</p> : research && <p className={muted}>本轮已取得 {research.imported} 份原文。{research.state === 'unavailable' ? '本轮公开检索未取得可用结果。' : research.state === 'partial' ? '部分资料未能读取，已保留成功结果。' : '原文已进入核对；取得资料不代表每个结论已获支持。'}</p>}
+    <Button tone="primary" disabled={busy || modelPaused || !pitch.collectionEnabled} onClick={() => void run('POST', pitchPath(pitch.id) + '/evidence', { version: pitch.version }, { success: '已安排继续自动查找，完成后会更新可选范围。' })}>继续自动查找资料</Button>
     {(prep.scope_options ?? []).map(option => <section key={option.id} className={inset}>
       <h3 className="text-sm font-semibold">可继续的范围：{option.question}</h3>
       <p className={muted}>选择后会按以下范围重做大纲，仍需你确认后才成稿。</p>
@@ -101,19 +110,19 @@ function ResearchChoices({ pitch, prep, run, busy }: { pitch: PitchRow; prep: Pr
         <div><h4 className="text-sm font-medium">这篇会回答</h4><ul className="mt-1 list-disc space-y-1 pl-4 text-sm">{option.includes.map((text, i) => <li key={i}>{text}</li>)}</ul></div>
         <div><h4 className="text-sm font-medium">本次暂不回答</h4><ul className="mt-1 list-disc space-y-1 pl-4 text-sm text-ink-3">{option.omits.map((text, i) => <li key={i}>{text}</li>)}</ul></div>
       </div>
-      <Button disabled={busy} onClick={() => void run('POST', pitchPath(pitch.id) + '/scope', { version: pitch.version, scope_id: option.id }, { success: '已选定范围，正在准备对应大纲。原问题与暂未回答项会保留。' })}>选择此范围，准备大纲</Button>
+      <Button disabled={busy || modelPaused} onClick={() => void run('POST', pitchPath(pitch.id) + '/scope', { version: pitch.version, scope_id: option.id }, { success: '已选定范围，正在准备对应大纲。原问题与暂未回答项会保留。' })}>选择此范围，准备大纲</Button>
     </section>)}
     <p className={muted}>题目和已取得资料已保存。也可先返回工作台，稍后继续，无需补填任何内容。</p>
-    <ButtonLink to="/admin/studio">先保留，返回工作台</ButtonLink>
+    <ButtonLink to="/admin/workbench">先保留，返回工作台</ButtonLink>
     {!!research?.failures.length && <details>
       <summary className={disclosure}>查看未完成的检索（{research.failures.length}）</summary>
-      <ul className="mt-2 space-y-2 text-xs leading-6 text-ink-3">{research.failures.map((failure, i) => <li key={i} className="break-words">{failure.url} · {failure.reason}</li>)}</ul>
+      <ul className="mt-2 space-y-2 text-xs leading-6 text-ink-3">{research.failures.map((failure, i) => <li key={i} className="break-words">{failure.url && failure.url+' · '}{failure.reason}</li>)}</ul>
     </details>}
   </div>;
 }
 
-function FragmentReview({ pitch, v2, run, busy, awaitingRetry, onRetryQueued }: {
-  pitch: PitchRow; v2: V2; run: Run; busy: boolean; awaitingRetry?: number; onRetryQueued: (fragment: Fragment) => void;
+function FragmentReview({ pitch, v2, run, busy, modelPaused = false, awaitingRetry, onRetryQueued }: {
+  pitch: PitchRow; v2: V2; run: Run; busy: boolean; modelPaused?: boolean; awaitingRetry?: number; onRetryQueued: (fragment: Fragment) => void;
 }) {
   const [retryIndex, setRetryIndex] = useState<number | null>(null);
   const changes = changeEntries(v2);
@@ -121,7 +130,7 @@ function FragmentReview({ pitch, v2, run, busy, awaitingRetry, onRetryQueued }: 
   const review = v2.assembled;
   async function retry(fragment: Fragment) {
     const index = fragment.op_index;
-    if (busy || retryIndex !== index || awaitingRetry !== undefined) return;
+    if (busy || modelPaused || retryIndex !== index || awaitingRetry !== undefined) return;
     const result = await run('POST', pitchPath(pitch.id) + '/fragments/' + index + '/retry', {
       version: pitch.version, confirm_unknown: true,
     });
@@ -137,11 +146,12 @@ function FragmentReview({ pitch, v2, run, busy, awaitingRetry, onRetryQueued }: 
       {changes.map(({ edit, index }, i) => {
         const fragment = v2.fragments.find(item => item.op_index === index);
         const status = fragment?.status ?? 'pending';
-        const retryable = fragment && (status === 'unknown' || status === 'failed') && awaitingRetry !== index;
+        const needsRetry = !!fragment && (status === 'unknown' || status === 'failed');
+        const retryable = !modelPaused && needsRetry && awaitingRetry !== index;
         return <article key={index} className={inset}>
           <div className="flex flex-wrap items-start justify-between gap-2">
             <h3 className="min-w-0 text-sm font-medium">{i + 1}. {opLabels[edit.op]} · {changeHeading(v2, edit)}</h3>
-            <Badge tone={status === 'done' ? 'ok' : retryable ? 'warn' : status === 'running' ? 'accent' : 'muted'}>{awaitingRetry === index ? '重试已提交' : fragmentLabels[status]}</Badge>
+            <Badge tone={status === 'done' ? 'ok' : needsRetry ? 'warn' : status === 'running' ? 'accent' : 'muted'}>{awaitingRetry === index ? '重试已提交' : fragmentLabels[status]}</Badge>
           </div>
           {fragment?.error && <p className={muted}>{fragment.error}</p>}
           {fragment?.receipt_id != null && <p className={muted}>调用回执：{fragment.receipt_id}</p>}
@@ -153,6 +163,7 @@ function FragmentReview({ pitch, v2, run, busy, awaitingRetry, onRetryQueued }: 
             <summary className={disclosure}>查看英文片段 HTML 原文</summary>
             <ReviewText>{fragment.html_en}</ReviewText>
           </details>}
+          {needsRetry && modelPaused && <p className={muted}>当前模型已暂停，暂不可重试此片段。</p>}
           {retryable && <>
             {status === 'unknown' && <p className={warning}>上一次调用结果未知，可能已经计费。重试会再次调用模型，可能产生新费用。</p>}
             {retryIndex === index ? <div className="space-y-2">
@@ -181,7 +192,7 @@ function FragmentReview({ pitch, v2, run, busy, awaitingRetry, onRetryQueued }: 
   </Card>;
 }
 
-function PitchWork({ pitch }: { pitch: Pitch }) {
+function PitchWork({ pitch, modelPaused }: { pitch: Pitch; modelPaused: boolean }) {
   const { run, busy } = useAdminAction();
   const { revalidate, state } = useRevalidator();
   const [confirmation, setConfirmation] = useState<{ taskId: string | null } | null>(null);
@@ -196,8 +207,9 @@ function PitchWork({ pitch }: { pitch: Pitch }) {
   const awaitingRetry = retryReceipt && retrySnapshot && Date.now() - retryReceipt.submittedAt < 20_000 && v2?.fragments.some(fragment =>
     fragment.op_index === retrySnapshot.op_index && fragment.status === retrySnapshot.status
     && fragment.receipt_id === retrySnapshot.receipt_id && fragment.error === retrySnapshot.error) ? retrySnapshot.op_index : undefined;
-  const canGenerate = status === 'confirmed' && !generation && !v2?.assembled && !fragmentStarted && v2?.conclusion !== 'no_change'
+  const readyToGenerate = status === 'confirmed' && !generation && !v2?.assembled && !fragmentStarted && v2?.conclusion !== 'no_change'
     && (pitch.task_state === 'waiting' || !pitch.task_state && (!taskId || !!confirmation));
+  const canGenerate = readyToGenerate && !modelPaused;
   const preparing = status === 'preparing' && !taskId;
   const fragmentActive = v2?.fragments.some(fragment => fragment.status === 'running'
     || fragment.status === 'pending' && fragmentStarted && !['received', 'blocked', 'failed'].includes(pitch.task_state ?? ''));
@@ -205,10 +217,10 @@ function PitchWork({ pitch }: { pitch: Pitch }) {
     || !!generation?.queued && !fragmentStarted && !['received', 'blocked', 'unknown', 'failed'].includes(pitch.task_state ?? ''));
 
   useEffect(() => {
-    if (!(preparing || writing) || state !== 'idle') return;
+    if (!((preparing && !modelPaused) || writing) || state !== 'idle') return;
     const timer = window.setTimeout(() => void revalidate(), 3500);
     return () => window.clearTimeout(timer);
-  }, [preparing, writing, state, revalidate]);
+  }, [preparing, modelPaused, writing, state, revalidate]);
 
   async function generate() {
     if (!canGenerate) return;
@@ -217,7 +229,7 @@ function PitchWork({ pitch }: { pitch: Pitch }) {
   }
 
   async function upgrade() {
-    if (busy || v2 || pitch.status !== 'confirmed') return;
+    if (busy || modelPaused || v2 || pitch.status !== 'confirmed') return;
     if (await run('POST', pitchPath(pitch.id) + '/upgrade', { version: pitch.version }, { success: '已开始新版备料。原任务仍保留。' })) {
       setConfirmation(null);
       setGeneration(null);
@@ -225,8 +237,8 @@ function PitchWork({ pitch }: { pitch: Pitch }) {
   }
 
   if (taskId || status === 'confirmed') return <div className="space-y-4">
-    <Card title="生成与继续任务" right={<Badge tone={pitch.task_state === 'unknown' ? 'warn' : 'ok'}>{writing ? '正在成稿'
-      : v2?.assembled ? '已拼装' : pitch.task_state === 'unknown' ? '结果待核对' : taskId && !canGenerate ? '已有任务' : '已确认'}</Badge>}>
+    <Card title="生成与继续任务" right={<Badge tone={pitch.task_state === 'unknown' || (readyToGenerate && modelPaused) ? 'warn' : 'ok'}>{writing ? '正在成稿'
+      : v2?.assembled ? '已拼装' : pitch.task_state === 'unknown' ? '结果待核对' : readyToGenerate && modelPaused ? '模型已暂停' : taskId && !canGenerate ? '已有任务' : '已确认'}</Badge>}>
       <div className="space-y-3">
         <p role="status" className={muted}>{v2?.assembled ? v2.assembled.draft_id
           ? '改动已拼装。请核对中文片段和新旧对比，再打开稿件审阅。' : '改动已拼装。稿件尚未入库，可以先查看中文片段和新旧对比。'
@@ -234,6 +246,7 @@ function PitchWork({ pitch }: { pitch: Pitch }) {
           : pitch.task_state === 'unknown' ? '模型调用没有返回确定结果，可能已经计费。已保留任务和回执，请维护人核对后再决定是否重试。'
           : writing ? '英文稿正在后台处理，可以离开本页，稍后继续原任务查看结果。'
           : canGenerate ? '备料已确认。点击生成后，后台会排队写英文稿。'
+          : readyToGenerate && modelPaused ? '备料已确认，当前模型生成已暂停，暂不可生成英文稿。开启模型连接后再继续原任务。'
           : '已有采编任务，请在工作台继续原任务并查看进度。'}</p>
         <div className="flex flex-wrap gap-2">
           {canGenerate && <Button tone="primary" disabled={busy} onClick={() => void generate()}>生成英文稿</Button>}
@@ -241,26 +254,69 @@ function PitchWork({ pitch }: { pitch: Pitch }) {
           {taskId && <ButtonLink tone={canGenerate ? 'secondary' : 'primary'} to={taskLink(taskId)}>继续原采编任务 →</ButtonLink>}
         </div>
         {!v2 && pitch.status === 'confirmed' && <div className="space-y-2 border-t border-line pt-3">
-          <p className={muted}>新版会调用模型重新备料，再按片段成稿。原任务和回执会保留；结果未知的调用不会重试。</p>
-          <Button disabled={busy} onClick={() => void upgrade()}>改用片段采编（新备料）</Button>
+          <p className={muted}>{modelPaused
+            ? '当前模型已暂停，暂不可改用片段采编（新备料）。原任务和回执会保留。'
+            : '新版会调用模型重新备料，再按片段成稿。原任务和回执会保留；结果未知的调用不会重试。'}</p>
+          <Button disabled={busy || modelPaused} onClick={() => void upgrade()}>改用片段采编（新备料）</Button>
         </div>}
       </div>
     </Card>
-    {v2 && <FragmentReview pitch={pitch} v2={v2} run={run} busy={busy} awaitingRetry={awaitingRetry}
+    {v2 && <FragmentReview pitch={pitch} v2={v2} run={run} busy={busy} modelPaused={modelPaused} awaitingRetry={awaitingRetry}
       onRetryQueued={fragment => setRetryReceipt({ fragment, submittedAt: Date.now() })} />}
   </div>;
 
-  if (preparing) return <Card title="正在准备资料与大纲" right={<Badge tone="accent">查找资料中</Badge>}>
-    <p role="status" className={muted}>正在查找素材、对照已有页面并拟定大纲。可以离开，回来后从已保存的买家问题继续。</p>
-    {prep?.started_at && <p className="mt-2 text-xs text-ink-3">开始时间：<Time at={prep.started_at} /></p>}
-    <Button className="mt-3" disabled={state !== 'idle'} onClick={() => void revalidate()}>刷新状态</Button>
+  if (status === 'unprepared' && prep) return <Card title="买家问题已保存" right={<Badge tone="muted">未启动备料</Badge>}>
+    <p role="status" className={muted}>问题、目标页和参考链接已保存。尚未查找资料或调用模型。</p>
+    <div className="mt-3 flex flex-wrap items-center gap-2">
+      {!modelPaused && <Button tone="primary" disabled={busy} onClick={() => void run('PATCH', pitchPath(pitch.id), {
+        version: pitch.version, links: prep.links, output_type: prep.output_type, existing_url: prep.existing_url,
+      }, { success: '已启动备料。' })}>{pitch.collectionEnabled ? '查找资料并准备大纲（调用模型）' : '用已有资料准备大纲（调用模型）'}</Button>}
+      <ButtonLink to="/admin/workbench">先保留，返回工作台</ButtonLink>
+    </div>
+  </Card>;
+
+  if (preparing) return <Card title={modelPaused ? '买家问题已保存' : '正在准备资料与大纲'} right={<Badge tone={modelPaused ? 'muted' : 'accent'}>{modelPaused ? '模型已暂停' : '查找资料中'}</Badge>}>
+    <p role="status" className={muted}>{modelPaused
+      ? '已存在备料任务。当前模型已暂停，请刷新查看原任务的最新结果。'
+      : '正在查找素材、对照已有页面并拟定大纲。可以离开，回来后从已保存的买家问题继续。'}</p>
+    {!modelPaused && prep?.started_at && <p className="mt-2 text-xs text-ink-3">开始时间：<Time at={prep.started_at} /></p>}
+    <div className="mt-3 flex flex-wrap items-center gap-2">
+      <Button disabled={state !== 'idle'} onClick={() => void revalidate()}>刷新状态</Button>
+      {modelPaused && <ButtonLink to="/admin/workbench">先保留，返回工作台</ButtonLink>}
+    </div>
   </Card>;
 
   if (v2?.conclusion === 'no_change') return <div className="space-y-4">
     <Card title="无需升级" right={<Badge tone="ok">可保留原文</Badge>}><EditPlan v2={v2} /></Card>
     <Card title="核对判断依据"><Coverage pitch={pitch} v2={v2} run={run} busy={busy} editable={false} /></Card>
-    {prep && <Reprepare key={pitch.version} pitch={pitch} prep={prep} run={run} busy={busy} />}
+    {prep && <Reprepare key={pitch.version} pitch={pitch} prep={prep} run={run} busy={busy} generationReady={!modelPaused} />}
   </div>;
+
+  if (status === 'ready' && prep && modelPaused) return <Card title="备料已保存" right={<Badge tone="warn">模型已暂停</Badge>}>
+    <div className="space-y-4">
+      <p className={muted}>已保留备料方向与大纲，待模型连接开启后再确认成稿。</p>
+      {prep.titles.length > 0 && <div className="space-y-1">
+        <h3 className="text-sm font-semibold">已备候选方向（只读）</h3>
+        <ul className="list-disc space-y-1 pl-5 text-sm">
+          {prep.titles.map((candidate, i) => <li key={i} className="break-words">{candidate.anchor || candidate.title} <span className="text-xs text-ink-3" lang="en">({candidate.title})</span></li>)}
+        </ul>
+      </div>}
+      {v2 ? <EditPlan v2={v2} /> : prep.outline.length > 0 && <div className="space-y-1">
+        <h3 className="text-sm font-semibold">已备大纲（只读）</h3>
+        <ol className="list-decimal space-y-1 pl-5 text-sm">
+          {prep.outline.map(section => <li key={section.id} className="break-words">{section.heading}</li>)}
+        </ol>
+      </div>}
+      {(v2 || prep.materials.length > 0) && <details>
+        <summary className={disclosure}>查看候选材料（{prep.materials.length}）</summary>
+        <div className="mt-3 space-y-4">
+          {v2 && <Coverage pitch={pitch} v2={v2} run={run} busy={busy} editable={false} />}
+          {prep.materials.length > 0 && <CandidateMaterials prep={prep} selected={[]} busy={true} />}
+        </div>
+      </details>}
+      <ButtonLink to="/admin/workbench">先保留，返回工作台</ButtonLink>
+    </div>
+  </Card>;
 
   if (status === 'ready' && prep) return <Confirmation key={pitch.version} pitch={pitch} prep={prep}
     onConfirmed={(taskId, queued) => { setConfirmation({ taskId }); if (taskId && queued) setGeneration({ task_id: taskId, queued }); }} />;
@@ -271,9 +327,9 @@ function PitchWork({ pitch }: { pitch: Pitch }) {
         : prep?.model_outcome==='unknown'?'模型没有返回确定结果，可能已经计费。已保存的拆题与检索仍可查看，等待核对后决定下一步。'
         : status === 'failed' ? '这次备料没有完成。已保留取得的资料，可选择继续自动查找。' : '还没有可确认的备料内容。'}</p>
       {prep?.error && <p className="mt-2 break-words text-sm text-ink-3">{prep.error}</p>}
-      {prep && prep.model_outcome !== 'unknown' && <div className="mt-4"><ResearchChoices pitch={pitch} prep={prep} run={run} busy={busy} /></div>}
+      {prep && prep.model_outcome !== 'unknown' && <div className="mt-4"><ResearchChoices pitch={pitch} prep={prep} run={run} busy={busy} modelPaused={modelPaused} /></div>}
       {(status === 'insufficient'||prep?.model_outcome==='unknown') && prep && v2 ? <div className="mt-3 space-y-4">
-        <Coverage pitch={pitch} v2={v2} run={run} busy={busy} editable={status==='insufficient'} pendingPlan={prep.model_outcome==='unknown'&&!v2.edit_plan.length} />
+        <Coverage pitch={pitch} v2={v2} run={run} busy={busy} editable={status==='insufficient' && !modelPaused && pitch.collectionEnabled} pendingPlan={prep.model_outcome==='unknown'&&!v2.edit_plan.length} />
         {!!prep.materials.length && <CandidateMaterials prep={prep} selected={[]} busy={busy} />}
       </div> : status === 'insufficient' && !!prep?.materials.length && <div className="mt-3 space-y-2">
         <p className={muted}>已找到 {prep.materials.length} 条候选：</p>
@@ -281,43 +337,49 @@ function PitchWork({ pitch }: { pitch: Pitch }) {
       </div>}
       {!prep && <Button className="mt-3" disabled={state !== 'idle'} onClick={() => void revalidate()}>刷新状态</Button>}
     </Card>
-    {prep && prep.model_outcome!=='unknown' && <Reprepare key={pitch.version} pitch={pitch} prep={prep} run={run} busy={busy} />}
+    {prep && prep.model_outcome!=='unknown' && <Reprepare key={pitch.version} pitch={pitch} prep={prep} run={run} busy={busy} generationReady={!modelPaused} />}
   </div>;
 }
 
 export default function StudioPitch({ loaderData }: Route.ComponentProps) {
-  const { history, pitch, question, questionId } = loaderData;
-  return <AdminPage title="买家问题" subtitle="写下问题，确认方向后生成英文稿。"
+  const { history, pitch, question, questionId, generation, collectionEnabled } = loaderData;
+  const modelPaused = generation?.ready !== true;
+  return <AdminPage title="买家问题" subtitle={modelPaused ? '模型生成已暂停：可检查客户信息并保存问题，开启模型后再备料成稿。' : '写下问题，确认方向后生成英文稿。'}
     actions={<><ButtonLink to={desk} tone="ghost">新买家问题</ButtonLink><Link to="/admin/workbench" className="inline-flex min-h-12 items-center text-sm font-medium text-accent">返回工作台</Link></>}>
     <ArticleWorkflow current="direction" directionTo={pitch ? pitchLink(pitch.id) : desk} draftId={pitch?.prep?.v2?.assembled?.draft_id ?? undefined} />
+    {modelPaused && <p role="status" className="mb-4 rounded-control border border-amber/30 bg-amber-soft px-4 py-2.5 text-sm leading-6 text-amber-ink">
+      {generation?.reason || '当前无法确认模型状态。'} 可保存问题和事实补充。
+      <Link to="/admin/channels" className="ml-2 font-medium text-accent-ink underline underline-offset-2">查看模型连接 →</Link>
+    </p>}
     {pitch ? <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,2.4fr)] lg:items-start">
       <aside className="contents lg:block lg:space-y-4">
         <div className="order-1 min-w-0"><BriefSummary pitch={pitch} /></div>
         <PitchContext pitch={pitch} />
         <div className="order-4 min-w-0"><History rows={history} activeId={pitch.id} /></div>
       </aside>
-      <PitchWorkspace key={pitch.id} pitch={pitch} />
+      <PitchWorkspace key={pitch.id} pitch={pitch} modelPaused={modelPaused} />
     </div> : <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,2.4fr)] lg:items-start">
-      <div className="min-w-0 lg:col-start-2 lg:row-start-1"><NewPitch key={questionId ?? ''} question={question} missing={!!questionId && !question} /></div>
+      <div className="min-w-0 lg:col-start-2 lg:row-start-1"><NewPitch key={questionId ?? ''} question={question} missing={!!questionId && !question} generationReady={!modelPaused} collectionEnabled={collectionEnabled} /></div>
       <div className="min-w-0 lg:col-start-1 lg:row-start-1"><History rows={history} /></div>
     </div>}
     <CommercialKnowledgePanel/>
   </AdminPage>;
 }
 
-function PitchWorkspace({ pitch }: { pitch: Pitch }) {
+function PitchWorkspace({ pitch, modelPaused }: { pitch: Pitch; modelPaused: boolean }) {
   const [factsPending, setFactsPending] = useState(false);
   return <div className="order-2 min-w-0 space-y-4 lg:order-none">
     {pitch.prep && !pitch.task_id && pitch.status !== 'preparing' && pitch.status !== 'confirmed' && pitch.prep.model_outcome !== 'unknown' &&
       <FactInputs key={pitch.id + ':' + pitch.version} pitch={pitch} prep={pitch.prep} onPending={setFactsPending} />}
     {factsPending && <p role="status" className={warning}>事实修改尚未保存。先保存或放弃修改，再继续备料与成稿。</p>}
-    <fieldset disabled={factsPending} className="min-w-0"><PitchWork pitch={pitch} /></fieldset>
+    <fieldset disabled={factsPending} className="min-w-0"><PitchWork pitch={pitch} modelPaused={modelPaused} /></fieldset>
   </div>;
 }
 
 function BriefSummary({ pitch }: { pitch: Pitch }) {
   const prep = pitch.prep;
   return <Card title="题目与搜索方向">
+      {pitch.site && <p className={muted}>目标站 <bdi>{pitch.site}</bdi></p>}
       <p className="whitespace-pre-wrap break-words text-sm font-medium">{prep?.question || pitch.title}</p>
       {prep && <div className="mt-3 space-y-2 text-sm">
         <p className={muted}>产出类型：{outputLabels[prep.output_type]}</p>

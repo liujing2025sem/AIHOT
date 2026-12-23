@@ -4,12 +4,17 @@ import { after, before, test } from 'node:test';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { chromium, expect } from '@playwright/test';
+import { ACTIVE_PACK } from '@aihot/site/pack';
+import { productionSite } from '@aihot/contracts/chipshow-sites';
 import { fakeApi, startWebServer, visit, type WebServer } from './web-server.ts';
 
 let web: WebServer;
 const writes: string[] = [];
 let homeDrafts = [{ id: 'draft-fixture', title_zh: '尺寸指南测试稿', title_en: 'Synthetic dimensions guide', status: 'in_review', version: 2, updated_at: '2026-11-08T08:00:00Z' }];
 let homeTasks: { id: string; state: string }[] = [];
+let homeStats: Record<string, number> | null = null;
+let homeGeneration = { ready: false, reason: 'Synthetic model unavailable' };
+let homeDelivery: { mode: 'manual' | 'wordpress'; wordpressWritesAllowed: boolean; draftPushAllowed: boolean; readOnlyRecoveryAllowed: boolean; message: string | null } | undefined;
 const fixtureMaterials = [
   { id: 'source-fixture', title: 'LED cabinet reference', analysis: { category: 'displays-projects', item_type: 'tutorial_explainer', reason_zh: '列出安装前需要核对的箱体尺寸和接口条件。' } },
   { id: 'source-unassessed', title: '尚待评估的显示材料', analysis: null },
@@ -17,7 +22,7 @@ const fixtureMaterials = [
   { id: 'source-reviewed', title: '户外显示项目的补充资料', analysis: { category: 'displays-projects', item_type: 'industry_event', reason_zh: '旧的分析理由不应覆盖当前编辑判断。' }, editorial: { decision: 'HOLD', reason_zh: '需要核对项目竣工日期。' } },
   { id: 'source-long', title: '长标题隔离样本：采购户外 LED 显示屏时怎样比较不同箱体尺寸、安装条件与 P3.91 型号的适用范围', analysis: { category: 'components-ics', item_type: 'research_paper', reason_zh: '对照现有原文列出参数条件，保留型号和单位；这份内容用于检查长标题与理由换行。' } },
   { id: 'source-missing', title: '需要补齐正文的材料', analysis: null },
-].map(item => ({ url: 'https://maker.example.test/' + item.id, source_name: 'Synthetic manufacturer', published_at: '2026-11-08T08:00:00Z', publication_time: '2026-11-08', discovered_at: '2026-11-08T08:00:00Z', body_status: item.id === 'source-missing' ? 'missing' : 'ok', body_length: item.id === 'source-missing' ? 0 : 500, last_extraction: null, ...item }));
+].map(item => ({ editorial_verified_at: item.id === 'source-fixture' ? '2026-12-20T08:00:00Z' : null, url: 'https://maker.example.test/' + item.id, source_name: 'Synthetic manufacturer', published_at: '2026-11-08T08:00:00Z', publication_time: '2026-11-08', discovered_at: '2026-11-08T08:00:00Z', body_status: item.id === 'source-missing' ? 'missing' : 'ok', body_length: item.id === 'source-missing' ? 0 : 500, last_extraction: null, ...item }));
 const api = fakeApi((url, _res, req) => {
   if (req.method !== 'GET' && url.pathname !== '/api/site/track') writes.push(url.pathname);
   if (url.pathname === '/api/site/timeline') return { filters: { channel: 'all', category: null, tag: null }, cards: [], nextCursor: null, hot: null, dayCounts: {} };
@@ -33,8 +38,9 @@ const api = fakeApi((url, _res, req) => {
   if (url.pathname === '/api/admin/studio/pitches') return { rows: [{ id: 'pitch-fixture', title: '买家如何核对箱体尺寸？', version: 2, status: 'ready', task_id: null }] };
   if (url.pathname === '/api/admin/studio') return {
     rows: fixtureMaterials,
-    total: fixtureMaterials.length, page: 1, stats: { materials: fixtureMaterials.length, body_ready: fixtureMaterials.length - 1 }, sources: [], tasks: homeTasks,
-    generation: { ready: false, reason: 'Synthetic model unavailable' },
+    total: fixtureMaterials.length, page: 1, stats: homeStats ?? { materials: fixtureMaterials.length, body_ready: fixtureMaterials.length - 1 }, sources: [], tasks: homeTasks,
+    generation: homeGeneration,
+    ...(homeDelivery ? { delivery: homeDelivery } : {}),
     drafts: homeDrafts,
   };
 });
@@ -50,6 +56,46 @@ test('original workbench home resumes API drafts and exposes original tools with
   const links = html.match(/<a\b[^>]*>[\s\S]*?<\/a>/g) ?? [];
   const boardTool = links.find(link => link.includes('<strong>SEO 与 GEO 增长作战台</strong>'));
   assert.match(boardTool ?? '', /href="\/admin\/studio\/seo-geo"/);
+  assert.deepEqual(writes, []);
+});
+
+test('workbench readiness line summarizes pack, actual site, industry sources, delivery mode and model state without writes', async t => {
+  t.after(() => {
+    homeStats = null;
+    homeGeneration = { ready: false, reason: 'Synthetic model unavailable' };
+    homeDelivery = undefined;
+  });
+  const ownedSites = ACTIVE_PACK.slot1Identity.ownedSites;
+  const firstSite = ownedSites[0];
+  let html = await (await fetch(web.origin + '/admin/workbench')).text();
+  assert.match(html, /aria-label="当前工作台就绪状态"/);
+  assert.ok(html.includes(`当前包：${ACTIVE_PACK.brandName}（${ACTIVE_PACK.packId}）`));
+  if (!firstSite) {
+    assert.ok(html.includes('实际站点：未配置'));
+    assert.ok(html.includes('未配置正式站点与发布授权'));
+    for (const nextHref of ['/admin/studio/pitch', '/admin/sources/new', '/admin/studio?tab=materials']) {
+      assert.ok(html.includes(`href="${nextHref}"`), nextHref);
+    }
+  } else if (productionSite('https://' + firstSite.canonicalHost)) {
+    assert.ok(html.includes(`实际站点：${firstSite.ownedDomain}`));
+    if (ownedSites[1]) {
+      const switched = await (await fetch(web.origin + '/admin/workbench?site=' + ownedSites[1].geoKey)).text();
+      assert.ok(switched.includes(`实际站点：${ownedSites[1].ownedDomain}`));
+    }
+  } else {
+    assert.ok(html.includes(`实际站点：${firstSite.ownedDomain}（预部署预览，未授权正式域名）`));
+  }
+  assert.ok(html.includes('已收正文：5 篇（交付前逐篇核验）'));
+  assert.ok(html.includes('交付模式：手工交付'));
+  assert.ok(html.includes('模型状态：已暂停'));
+
+  homeStats = { materials: 0, body_ready: 0 };
+  homeGeneration = { ready: true, reason: 'Synthetic model ready' };
+  homeDelivery = { mode: 'wordpress', wordpressWritesAllowed: true, draftPushAllowed: true, readOnlyRecoveryAllowed: true, message: null };
+  html = await (await fetch(web.origin + '/admin/workbench')).text();
+  assert.ok(html.includes('已收正文：0 篇'));
+  assert.ok(html.includes('交付模式：WordPress 草稿推送'));
+  assert.ok(html.includes('模型状态：已就绪'));
   assert.deepEqual(writes, []);
 });
 
@@ -142,6 +188,10 @@ for (const width of [1440, 390, 320]) test(`candidate choices expose stored cont
     await expect(material('source-reviewed').getByText('需要核对项目竣工日期。', { exact: true })).toBeVisible();
     await expect(page.getByText('旧的分析理由不应覆盖当前编辑判断。', { exact: true })).toHaveCount(0);
     await expect(material('source-fixture').getByRole('link', { name: '查看原文', exact: true })).toHaveAttribute('href', fixtureMaterials[0].url);
+    await expect(material('source-fixture')).toContainText('信源发布：2026-11-08');
+    await expect(material('source-fixture')).toContainText('采编核验：');
+    await expect(material('source-fixture')).not.toContainText('采编核验：待核');
+    await expect(material('source-unassessed')).toContainText('采编核验：待核');
     await screenshot('context');
 
     const first = page.getByRole('checkbox', { name: '选择 ' + fixtureMaterials[0].title, exact: true });

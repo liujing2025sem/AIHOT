@@ -2,6 +2,7 @@
 // modules (site/modules/server.ts).
 import { assertProductionSecrets, config } from "@aihot/backend/config";
 import { closeDb } from "@aihot/backend/db";
+import { verifyAndPersistInstallationIdentity } from "@aihot/backend/installation-identity";
 import { getBoss, stopBoss, workModuleQueues } from "@aihot/backend/jobs/queue";
 import { installModules } from "@aihot/backend/modules";
 import { SERVER_MODULES } from "@aihot/site/modules/server";
@@ -18,6 +19,7 @@ import { registerStudioJobs } from "./studio.ts";
 installModules(SERVER_MODULES);
 assertProductionSecrets([["auth", "IMG_PROXY_SIGN_SECRET"]]);
 
+await verifyAndPersistInstallationIdentity();
 await ensureContentTargets();
 const boss = await getBoss();
 await registerStudioJobs(boss);

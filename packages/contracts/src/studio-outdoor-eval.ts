@@ -1,10 +1,12 @@
+import { ACTIVE_PACK } from '@aihot/site/pack';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { marketSupply, resolveCabinetPixelMatrix } from './studio-4k-configurator.ts';
 
+const outdoorCampaign = (ACTIVE_PACK.slot5Delivery.campaigns as Record<string, { publicModelName?: string }> | undefined)?.outdoorCslim;
 const unknownMeasurement = {known:false} as const;
 const cabinet = {
-  publicModelName:'C-Slim P6.67', kitId:'cabinet_960x960', wMm:960, hMm:960, dMm:90,
+  publicModelName: outdoorCampaign?.publicModelName ?? 'Outdoor P6.67', kitId:'cabinet_960x960', wMm:960, hMm:960, dMm:90,
   pitchUm:[6670], psuInput:['100-240'], en12966Eligible:false, avgPowerW:unknownMeasurement,
   maxPowerW:unknownMeasurement, weightKg:unknownMeasurement, cabinetsPerCase:unknownMeasurement,
 } as const;

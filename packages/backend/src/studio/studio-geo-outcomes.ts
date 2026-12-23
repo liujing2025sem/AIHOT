@@ -1,4 +1,4 @@
-import { independentWritingSite } from '@aihot/site/editorial-ownership';
+import { ACTIVE_PACK } from '@aihot/site/pack';
 import { chipshowInternalBrand } from '@aihot/site/editorial';
 import { publishedReceipts, publicationPrefix, type PublicReceipt } from './studio-receipts.ts';
 import { geoPageKey } from '@aihot/contracts/geo-url';
@@ -60,10 +60,11 @@ const EMAIL_RE = /[\p{L}\p{N}._%+-]+\s*@\s*[\p{L}\p{N}.-]+/u;
 const PHONE_RE = /(?<![a-z0-9])(?:\+|00)?\d(?:[\s().\-\u2010-\u2015]*\d){6,}(?![a-z0-9])/iu;
 const UUID_RE = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
 
-// Legacy packets without an explicit writing target still belong to this workbench.
+// Untargeted legacy packets belong to this installation. Explicit targets must match an owned site.
+const draftHosts = [...new Set(ACTIVE_PACK.slot1Identity.ownedSites.flatMap(s => [s.ownedDomain, s.canonicalHost]))];
 export function chipshowDrafts(db: Db) {
   return db`studio_drafts d JOIN studio_tasks t ON t.id=d.task_id
-    AND t.request#>>'{writing,site}' IS DISTINCT FROM ${independentWritingSite}`;
+    AND (t.request#>>'{writing,site}' IS NULL OR lower(t.request#>>'{writing,site}') = ANY(${draftHosts}::text[]))`;
 }
 
 type DraftMeta = {

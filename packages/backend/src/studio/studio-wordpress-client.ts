@@ -1,4 +1,5 @@
-import { requireStudioWordPressWrite } from './studio-delivery.ts';
+import { Conflict } from '../audit.ts';
+import { requireStudioWordPressWrite, wordPressDomain } from './studio-delivery.ts';
 
 export type WordPressSettings = { ready: true; base: URL; user: string; password: string };
 
@@ -11,11 +12,13 @@ export class WordPressError extends Error {
   }
 }
 export function wordpressClient(target: WordPressSettings, options?: { perRequestTimeout: true }) {
+  const address = target.base.href;
   const authorization = 'Basic ' + Buffer.from(`${target.user}:${target.password}`).toString('base64');
   const signal = AbortSignal.timeout(15_000);
   return async (path: string, query: Record<string, string>, payload?: object, method?: 'OPTIONS'): Promise<unknown> => {
     // Authenticated reads use POST with a GET override below. A payload is an actual write.
     if (payload !== undefined) requireStudioWordPressWrite();
+    if (target.base.href !== address || !wordPressDomain(target.base)) throw new Conflict('WordPress 站点已变更或未授权。');
     const url = new URL(`wp-json/wp/v2/${path}`, target.base);
     url.search = new URLSearchParams(query).toString();
     // Chipshow's CDN cached authenticated GETs and ignored query parameters (real post 9597).

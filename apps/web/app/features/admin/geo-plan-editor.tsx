@@ -1,19 +1,24 @@
 import { useRef, useState } from 'react';
+import { ACTIVE_PACK, packSiteByGeoKey } from '@aihot/site/pack';
 import { Link } from 'react-router';
-import { CHIPSHOW_SITES } from '@aihot/contracts/chipshow-sites';
 import { geoPageKey } from '@aihot/contracts/geo-url';
-import { configWrite, geoPlan, planPackage, PLAN_TARGET_LIMIT, type Config, type Plan, type Site } from '@aihot/contracts/geo-v4';
+import { configWrite, geoPlan, planPackage, PLAN_TARGET_LIMIT, type Config, type Plan } from '@aihot/contracts/geo-v4';
 import { brandKnowledgeSyncWrite, workspaceIdentity as identity, reportModels as modelNames, type BrandKnowledgeSyncWrite } from '@aihot/contracts/geo-v5';
 import { useAdminAction } from './action';
-import { geoApi, sources, stages, urlFor } from '../../lib/geo';
+import { geoApi, sources, stages, urlFor, workspaceSite, type GeoSelection } from '../../lib/geo';
 
 type Question = Plan['concepts'][number];
 type Buyer = NonNullable<Question['buyer']>;
 const steps = ['品牌与产品', '买家问题', '模型与频次', '确认计划'];
+const prompt = ACTIVE_PACK.slot2Strategy.l1BuyerPainMap.topBuyerQuestions[0]?.trim();
+const template: Question[] = prompt ? [{
+  conceptId: 'Q1', topic: ACTIVE_PACK.industryLabelEn, track: 'NC', prompt, rankEligible: true, factIds: [],
+}] : [];
 const split = (value: string) => value.split(/[,，\n]/).map(v => v.trim()).filter(Boolean);
 const replace = <T,>(rows: T[], index: number, row: T) => rows.map((original, i) => i === index ? row : original);
 const without = <T,>(rows: T[], index: number) => rows.filter((_, i) => i !== index);
-export function PlanEditor({ config, site, saved }: { config: Config; site: Site; saved: (config: Config) => void }) {
+export function PlanEditor({ config, selection, saved }: { config: Config; selection: GeoSelection; saved: (config: Config) => void }) {
+  const { site } = selection;
   const [step, setStep] = useState(0);
   const [plan, updatePlan] = useState<Plan>(() => config.plan ?? {
     version: 1, concepts: [], targets: [], engines: Object.keys(modelNames), cadenceDays: 7,
@@ -29,7 +34,8 @@ export function PlanEditor({ config, site, saved }: { config: Config; site: Site
   const attempt = useRef<{ body: string; requestId: string } | null>(null);
   const command = useAdminAction();
   const base = geoApi(site);
-  const owner = Object.values(CHIPSHOW_SITES).find(row => row.geoKey === site)!;
+  const owner = packSiteByGeoKey(site);
+  if (!owner) throw new Error(`未配置监测站点 ${site}`);
   const { concepts, engines, targets } = plan;
   const current = concepts[selected];
   const cleanPlan = { ...plan, targets: targets.filter(t => t.url.trim()).map(t => ({ ...t, url: t.url.trim() })) };
@@ -101,7 +107,7 @@ export function PlanEditor({ config, site, saved }: { config: Config; site: Site
     try {
       const raw: unknown = JSON.parse(await file.text());
       const imported = brandKnowledgeSyncWrite.omit({ expectedRevision: true, requestId: true }).safeParse(raw);
-      if (!imported.success) return setError('品牌档案不符合全球站工作间 255 的身份或产品格式。');
+      if (!imported.success) return setError(`品牌档案不符合工作间 ${identity.workspaceId} 的身份或产品格式。`);
       setBatch({ ...imported.data, expectedRevision: config.revision, requestId: crypto.randomUUID() });
       setError('');
     } catch (e) {
@@ -122,8 +128,8 @@ export function PlanEditor({ config, site, saved }: { config: Config; site: Site
     <nav className="geo-steps" aria-label="编辑计划">{steps.map((label, i) =>
       <button key={label} aria-current={step === i ? 'step' : undefined} onClick={() => setStep(i)}>{i + 1} {label}</button>)}</nav>
     {step === 0 && <>
-      <p><strong>Chipshow</strong> · {owner.ownedDomain}</p>
-      {site === 'global' && <p>工作间 255 的观测来自美国，归属全球站。</p>}
+      <p><strong>{ACTIVE_PACK.brandName}</strong> · {owner.ownedDomain}</p>
+      {site === workspaceSite && <p>工作间 {identity.workspaceId} · 采样范围 {identity.samplingMarket} · {owner.label}</p>}
       <label>品牌别名，每行一个<textarea value={aliases} onChange={e => setAliases(e.target.value)} rows={2}/></label>
       <h3>品线表达</h3>
       <p className="geo-note">手工修改后自动锁定。解锁须先说明原因并单独保存。产品参数仍以工程批签为准。</p>
@@ -160,8 +166,8 @@ export function PlanEditor({ config, site, saved }: { config: Config; site: Site
         </fieldset>;
       })}
       <button onClick={() => setBrand({ ...brand, competitors: [...brand.competitors, { name: '', aliases: [], domains: [] }] })}>添加竞品</button>
-      {site === 'global' && <details><summary>同步品牌档案</summary>
-        <a download="Chipshow-brand.json" href={download({ identity, sourceBatchId: 'batch-255', narratives: config.brand.narratives })}>下载档案模板</a>
+      {site === workspaceSite && <details><summary>同步品牌档案</summary>
+        <a download={`${ACTIVE_PACK.brandName}-brand.json`} href={download({ identity, sourceBatchId: `batch-${identity.workspaceId}`, narratives: config.brand.narratives })}>下载档案模板</a>
         <label>预览品牌资料<input type="file" accept=".json" onChange={e => { const f = e.target.files?.[0]; if (f) void readKnowledge(f); }}/></label>
         {batch && <>
           <p>来源批次 {batch.sourceBatchId}。未列出的产品保留原值。</p>
@@ -176,15 +182,16 @@ export function PlanEditor({ config, site, saved }: { config: Config; site: Site
     </>}
     {step === 1 && <>
       <div className="geo-actions"><button onClick={addQuestion} disabled={concepts.length >= 100}>新增买家问题</button>
-        <a href={download(concepts.length ? concepts : [{ conceptId: 'Q1', topic: 'Viewing distance', track: 'NC',
-          prompt: 'How does viewing distance affect pixel pitch?', rankEligible: true, factIds: [] }])} download="Chipshow-questions.json">下载问题{concepts.length ? '清单' : '模板'}</a></div>
+        {concepts.length || template.length
+          ? <a href={download(concepts.length ? concepts : template)} download={`${ACTIVE_PACK.brandName}-questions.json`}>下载问题{concepts.length ? '清单' : '模板'}</a>
+          : <span role="status">买家问题模板待配置</span>}</div>
       <details><summary>载入整套计划与目标页</summary>
         <p>替换表单中的问题和模型。确认保存后才会生效，已有历史保留。</p>
         <label>计划文件（JSON）<input type="file" accept=".json" onChange={e => {
           const file = e.target.files?.[0];
           if (file) void loadQuestions(file, true);
         }}/></label>
-        {concepts.length > 0 && <a download={'Chipshow-plan-' + site + '.json'}
+        {concepts.length > 0 && <a download={`${ACTIVE_PACK.brandName}-plan-${site}.json`}
           href={download({ site, source: importedPlan || 'Studio', plan: cleanPlan })}>下载整套计划</a>}
       </details>
       {importedPlan && <p role="status">已载入 {importedPlan} · {new Set(targets.filter(t => URL.canParse(t.url)).map(t => geoPageKey(t.url))).size} 个目标页，等待核对。</p>}
@@ -196,7 +203,7 @@ export function PlanEditor({ config, site, saved }: { config: Config; site: Site
         <label>问题编号<input value={current.conceptId} onChange={e => change({ conceptId: e.target.value })}/></label>
         <label>采购主题<input value={current.topic} onChange={e => change({ topic: e.target.value })}/></label>
         <label>提问方式<select value={current.track} onChange={e => change({ track: e.target.value === 'BC' ? 'BC' : 'NC' })}>
-          <option value="NC">未点名品牌 · 测自然提及</option><option value="BC">点名 Chipshow · 测推荐</option></select></label>
+          <option value="NC">未点名品牌 · 测自然提及</option><option value="BC">点名 {ACTIVE_PACK.brandName} · 测推荐</option></select></label>
         <label>实际问法<textarea value={current.prompt} onChange={e => change({ prompt: e.target.value })}/></label>
         <label className="geo-check"><input type="checkbox" checked={current.rankEligible} onChange={e => change({ rankEligible: e.target.checked })}/>选型题，检查推荐次序</label>
         <label>关联批签事实编号<input defaultValue={current.factIds.join(', ')} onChange={e => change({ factIds: split(e.target.value) })}/></label>
@@ -242,7 +249,7 @@ export function PlanEditor({ config, site, saved }: { config: Config; site: Site
       {step > 0 && <button onClick={() => setStep(step - 1)}>上一步</button>}
       {step < 3 ? <button className="geo-primary" onClick={() => setStep(step + 1)}>下一步 · {steps[step + 1]}</button> :
         <button className="geo-primary" onClick={save} disabled={command.busy}>确认保存计划</button>}
-      {config.plan && !edited && <Link to={urlFor(site, 'visibility', 'import')}>导入已保存计划的观测</Link>}
+      {config.plan && !edited && <Link to={urlFor(selection, 'visibility', 'import')}>导入已保存计划的观测</Link>}
     </div>
   </section>;
 }

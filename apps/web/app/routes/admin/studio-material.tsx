@@ -1,12 +1,13 @@
+import { SourceDates, SourceLink, type MaterialSource } from '../../features/admin/material-source';
 import { useRef, useState } from 'react';
-import { Link, useRevalidator } from 'react-router';
+import { Link, useRevalidator, useSearchParams } from 'react-router';
 import type { Route } from './+types/studio-material';
 import { adminGet } from '../../lib/admin.server';
 import { useAdminAction } from '../../features/admin/action';
 import { AdminPage, Card, Button, Badge, Time } from '../../features/admin/ui';
 
 type ExtractionState = 'ok' | 'partial' | 'unconfirmed' | 'skipped' | 'conflict' | 'unsupported' | 'failed';
-type MaterialData = { id: string; title: string; url: string; source_name: string; body_text: string | null; body_status: string; published_at: string | null; publication_time: string | null; revision: number; last_extraction: { state: ExtractionState; notice: string; at: string } | null };
+type MaterialData = MaterialSource & { collection_enabled: boolean; verified_quote: string | null; id: string; title: string; body_text: string | null; body_status: string; revision: number; last_extraction: { state: ExtractionState; notice: string; at: string } | null };
 type Extraction = { state: ExtractionState; notice: string; changes: { body: boolean; date: boolean }; material: MaterialData };
 const extractionLabels: Record<ExtractionState, string> = { ok: '补齐完成', partial: '部分补齐', unconfirmed: '仍待核实', skipped: '已齐', conflict: '版本冲突', unsupported: '暂不支持', failed: '补齐失败' };
 
@@ -17,11 +18,21 @@ export async function loader({ request, params }: Route.LoaderArgs) {
 export default function Material({ loaderData: a }: Route.ComponentProps) {
   const { run, busy } = useAdminAction();
   const revalidator = useRevalidator();
+  const [query] = useSearchParams();
+  const draft = query.get('draft');
+  const stage = query.get('stage') === 'delivery' ? 'delivery' : 'review';
+  const back = draft && /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$/.test(draft)
+    ? '/admin/studio/drafts/' + encodeURIComponent(draft) + '?stage=' + stage : null;
   const pendingRef = useRef(false);
   const [pending, setPending] = useState(false);
+  const [check, setCheck] = useState<{id:string; notice:string} | null>(null);
+  const verify = async () => {
+    setCheck(null);
+    const result = await run<{notice:string}>('POST', `/api/admin/studio/materials/${a.id}/verify`, {});
+    if (result) setCheck({id:a.id, notice:result.notice});
+  };
   const [attempt, setAttempt] = useState<{ id: string; result: Extraction | null } | null>(null);
   const currentAttempt = attempt?.id === a.id ? attempt : null;
-  const date = a.published_at ? a.publication_time || a.published_at : null;
   const bodyReady = a.body_status === 'ok' && !!a.body_text?.trim();
   const extract = async () => {
     if (busy || pendingRef.current) return;
@@ -40,13 +51,16 @@ export default function Material({ loaderData: a }: Route.ComponentProps) {
   const last = a.last_extraction;
   const result = currentAttempt?.result;
   const state = currentAttempt ? result?.state ?? 'failed' : last?.state;
-  return <AdminPage title={a.title} subtitle={<span>{a.source_name} · {date ? /^\d{4}-\d{2}-\d{2}$/.test(date) ? <time dateTime={date}>{date}（原文仅日期）</time> : <><Time at={date} />{!a.publication_time && '（原始精度未知）'}</> : '发布日期待核实'} · 原文版本 {a.revision}</span>} actions={<Link to="/admin/studio" className="text-sm text-accent">返回新闻材料</Link>}>
+  return <AdminPage title={a.title} subtitle={<span>{a.source_name} · 原文版本 {a.revision}<SourceDates material={a}/></span>} actions={<Link to={back ?? '/admin/studio?tab=materials'} className="text-sm text-accent">{back ? '返回原稿' : '返回新闻材料'}</Link>}>
     <div className="mb-4 flex flex-wrap items-center gap-3">
-      <a href={a.url} target="_blank" rel="noreferrer" className="rounded-control border border-line px-3 py-2 text-sm text-accent">打开原文 ↗</a>
-      <Button disabled={busy || pending} onClick={() => void extract()}>{pending ? '正在补齐…' : '补齐正文 / 日期'}</Button>
+      <SourceLink url={a.url} label="打开原文"/>
+      <Button disabled={a.collection_enabled === false || busy || pending} onClick={() => void extract()}>{pending ? '正在补齐…' : '补齐正文 / 日期'}</Button>
+      <Button disabled={a.collection_enabled === false || busy || pending || !bodyReady} onClick={() => void verify()}>核验原文</Button>
       <Badge tone={bodyReady ? 'ok' : 'warn'}>{bodyReady ? '正文可读' : '正文待补'}</Badge>
-      {!date && <Badge tone="warn">日期待核</Badge>}
     </div>
+    {a.collection_enabled === false && <p role="status" className="mb-4 text-sm text-ink-3">采集已暂停。仍可阅读正文、查看原文和已有核验记录。</p>}
+    {check?.id === a.id && <p role="status" className="mb-4 break-words">{check.notice}</p>}
+    {a.editorial_verified_at && a.verified_quote && <Card className="mb-4" title="原文核对摘录"><blockquote className="break-words">{a.verified_quote}</blockquote></Card>}
     {(currentAttempt || last) && <Card className="mb-4" title="最近补齐结果">
       <div role="status" aria-live="polite">
         <div className="flex flex-wrap items-center gap-2">

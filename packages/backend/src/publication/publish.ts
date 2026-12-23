@@ -4,6 +4,7 @@
 import { toPublicApiCategory } from "@aihot/contracts/taxonomy";
 import { SITE } from "@aihot/site";
 import { one, sql, type Tx } from "../db.ts";
+import { clearReadCaches } from "../lib/cache.ts";
 import { sha256, stableJson } from "../lib/ids.ts";
 import { collapseWhitespace, isChineseText } from "../lib/text.ts";
 import { originalPostCopy, type XPostData } from "../content/posts.ts";
@@ -14,7 +15,7 @@ import { emit } from "../modules.ts";
 import {
   bodyModeOf, channelOf, displayTags, isIndexable, isPoolEligible, isSelectable, isIndependentSelectedSource, mayRedistribute, publicSourceName, type SourceFacts,
 } from "./rules.ts";
-import { foldableSelectionCondition, ownFactEvidenceCondition, reportingMembership } from "./scope.ts";
+import { activeSelectionCondition, boundPublication, foldableSelectionCondition, ownFactEvidenceCondition, reportingMembership } from "./scope.ts";
 
 interface ArticleRow {
   id: string;
@@ -175,7 +176,7 @@ async function settleSeats(tx: Tx, factId: number | null, self: string | null, n
   }
   const members = await tx<Array<Pick<PublicationRow, "article_id" | "score" | "source_id"> & RepresentativeIdentity & { body_mode: "full" | "summary"; timeline_at: Date; seat: boolean; holds: boolean }>>`
     SELECT p.article_id, p.source_id, p.body_mode, p.score, p.timeline_at, p.seat, ${REPRESENTATIVE_COLUMNS},
-      (p.selected AND p.visibility = 'public' AND ${ownFactEvidenceCondition()}) AS holds
+      (${activeSelectionCondition(now)} AND ${ownFactEvidenceCondition()}) AS holds
     FROM publications p JOIN sources s ON s.id = p.source_id JOIN facts f ON f.id = p.fact_id WHERE p.fact_id = ${factId}`;
   const candidates = members.filter((m) => m.holds && !isIndependentSelectedSource(m.source_id)).map((m) => ({ ...m, score: m.score === null ? null : Number(m.score) }));
   const rep = candidates.length ? pickRepresentative(candidates) : null;
@@ -192,15 +193,15 @@ async function settleSeats(tx: Tx, factId: number | null, self: string | null, n
 
 /** Brings one article's place in the selected sync ledger in line with its publication. */
 async function syncLedger(tx: Tx, articleId: string, now: Date): Promise<"upsert" | "remove" | null> {
-  const [p] = await tx<Array<{ selected: boolean; visibility: string; seat: boolean; title: string; original_title: string | null; summary: string | null;
+  const [p] = await tx<Array<{ in_set: boolean; title: string; original_title: string | null; summary: string | null;
     url: string; published_at: Date | null; discovered_at: Date; category: string | null; score: string | number | null; reason: string | null;
     source_name: string }>>`
-    SELECT p.selected, p.visibility, p.seat, p.title, p.original_title, p.summary, p.url, p.published_at, p.discovered_at, p.category,
+    SELECT (${activeSelectionCondition(now)} AND p.seat) AS in_set, p.title, p.original_title, p.summary, p.url, p.published_at, p.discovered_at, p.category,
            p.score, p.reason, s.name AS source_name
     FROM publications p JOIN sources s ON s.id = p.source_id WHERE p.article_id = ${articleId}`;
   if (!p) return null;
   const [state] = await tx<{ in_set: boolean; payload_hash: string | null }[]>`SELECT in_set, payload_hash FROM selected_state WHERE article_id = ${articleId}`;
-  if (p.selected && p.visibility === "public" && p.seat) {
+  if (p.in_set) {
     const payload = v1Payload({
       articleId, title: p.title, originalTitle: p.original_title, summary: p.summary, sourceName: p.source_name, url: p.url,
       publishedAt: p.published_at, discoveredAt: p.discovered_at, category: p.category, score: p.score === null ? null : Number(p.score), selected: true, reason: p.reason,
@@ -218,17 +219,36 @@ async function syncLedger(tx: Tx, articleId: string, now: Date): Promise<"upsert
   return "remove";
 }
 
+/** The material row is already locked. Only update the existing projection's availability.
+ * Re-publishing here would admit drafts or replace a historical report with a newer analysis. */
+export async function refreshPublishedEvidence(tx: Tx, id: string, revoked: boolean) {
+  const [row] = await tx<{ fact_id:number | null; story_id:number | null }[]>`
+    SELECT p.fact_id,p.story_id FROM publications p JOIN articles a ON a.id = p.article_id
+    WHERE p.article_id = ${id} AND p.visibility <> 'withdrawn' AND ${boundPublication}`;
+  if (!row) return;
+  if (row.fact_id !== null) await tx`SELECT pg_advisory_xact_lock(hashtext(${`seat:${row.fact_id}`}))`;
+  await tx`SELECT pg_advisory_xact_lock_shared(hashtext('report_candidates'))`;
+  const now = new Date();
+  await settleSeats(tx, row.fact_id, id, now);
+  await syncLedger(tx, id, now);
+  await emit('articleChanged', {
+    id, reason:'republication', kind:'content', reduced:revoked, previousStoryIds:row.story_id === null ? [] : [row.story_id],
+  }, tx);
+}
+
 export async function publishArticle(articleId: string, options: PublishOptions = {}): Promise<PublishResult | null> {
-  return sql.begin(async (tx) => {
+  const result = await sql.begin(async (tx) => {
     await tx`SELECT 1 FROM articles WHERE id = ${articleId} FOR UPDATE`;
     const [previous] = await tx<{ story_id: number | null }[]>`SELECT story_id FROM publications WHERE article_id = ${articleId}`;
-    const result = await publishArticleTx(tx, articleId, options);
+    const res = await publishArticleTx(tx, articleId, options);
     // Body and translation writes announce their own changes; an unchanged projection needs no purge.
-    if (previous && result?.changed) await emit("articleChanged", {
-      id: articleId, reason: "republication", kind: result.changeKind, reduced: result.reduced, previousStoryIds: previous.story_id === null ? [] : [previous.story_id],
+    if (previous && res?.changed) await emit("articleChanged", {
+      id: articleId, reason: "republication", kind: res.changeKind, reduced: res.reduced, previousStoryIds: previous.story_id === null ? [] : [previous.story_id],
     }, tx);
-    return result;
+    return res;
   });
+  if (result?.reduced) clearReadCaches();
+  return result;
 }
 
 export async function publishArticleTx(tx: Tx, articleId: string, options: PublishOptions = {}): Promise<PublishResult | null> {
@@ -408,11 +428,12 @@ export async function publishArticleTx(tx: Tx, articleId: string, options: Publi
   const wasPublic = !!previous && previous.visibility !== "withdrawn" && previous.eligible;
   const reduced =
     wasPublic &&
-    (visibility === "withdrawn" || !eligible ||
+    (ledger === "remove" || visibility === "withdrawn" || !eligible ||
       (previous!.visibility === "public" && visibility !== "public") ||
       (previous!.selected && !selected) ||
       (previous!.body_mode === "full" && bodyMode !== "full"));
-  return { articleId, changed, changeKind, selected, visibility, ledger, reduced };
+  // Evidence can be revoked or restored without changing the article's text.
+  return { articleId, changed: changed || ledger !== null, changeKind, selected, visibility, ledger, reduced };
 }
 
 /**

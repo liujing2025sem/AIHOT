@@ -2,6 +2,10 @@
 
 运营从 `/admin/workbench` 继续最近的稿件或选题。从买家问题、行业新闻或现有页面开始，系统准备材料和英文初稿，运营核对事实、选图，再把批准的版本交给网站。新环境的启动方式见[部署说明](docs/studio-deployment.md)。项目当期决定、原机版本与下一篇真实稿件见 [LIVE](docs/LIVE.md)。
 
+### 新版建站采编
+
+[四行业操作与验收](docs/operations-v6.md) · [来源原文与核验日期](docs/editorial/2026-12-23-live-verified-editorial-batch.md) · [行业与演示的架构决定](docs/adr/0003-source-verification-and-industry-boundaries.md)。当前为发布候选，生产状态见 [LIVE](docs/LIVE.md)。
+
 ### 从运营动作找到代码
 
 | 想做什么 | 工作台入口与动作 | 谁保存什么 | 实现与验证 |
@@ -193,8 +197,8 @@ docker compose up -d --build
 | 文件 | 改什么 |
 |---|---|
 | `site/site.ts` | 站名、行业词、出刊时间、首页文案、关于页、条目与日报周报月报上的说法、公开接口的分类 |
-| `industry/taxonomy.ts`、`industry/topics.json` | 分类、标签、主题 |
-| `industry/sources.json` | 首次启动时导入的信源 |
+| `industry/taxonomy.ts`、`packs/chipshow/industry/topics.json` | 分类、标签、主题 |
+| `packs/chipshow/industry/sources.json` | 首次启动时导入的信源 |
 | `industry/prompts/` | 精选标准和写作要求。**你的行业 KnowHow，就写在这里** |
 | `industry/selection.ts` | 入选门槛 |
 | `site/models.ts` | 每一步默认用哪个模型（不改也行：都用 `.env` 里配的那一个） |

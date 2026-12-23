@@ -1,21 +1,24 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Packet, Response } from '../scripts/editorial-pilot-lib.ts';
+import { sha256, type Packet, type Response } from '../scripts/editorial-pilot-lib.ts';
 import type { GateReport } from '@aihot/contracts/studio-handoff';
 import { editorialGate, evaluateDraft, type GateContext } from '../packages/backend/src/studio/editorial-gate.ts';
 import { buildEditorialIssues } from '../packages/backend/src/studio/editorial-issues.ts';
 import { IDENTITY_LEXICON } from '@aihot/industry/taxonomy';
 import { publicDraft } from '../packages/backend/src/studio/studio-publication.ts';
+import { preparePublicationCopy } from '../packages/backend/src/studio/studio-publishing-content.ts';
 
-const binding = { article_id: 'source-1', revision: 1, content_sha256: 'a'.repeat(64), url: 'https://maker.example/news', published_at: '2026-10-31T00:00:00Z' };
+const title = 'Outdoor LED display component';
+const body = 'Kinglight reports an outdoor display component.';
+const binding = { article_id: 'source-1', revision: 1, content_sha256: sha256(JSON.stringify([title,'ok',body])), url: 'https://maker.example/news/outdoor-component', published_at: '2026-10-31T00:00:00Z' };
 const packet: Packet = {
   schema: 'aihot-editorial-pilot/1', task_id: 'gate-task', created_at: '2026-11-01T00:00:00Z', scope: 'LOCAL_AGENT_HANDOFF_NOT_AUTOMATED_AIHOT_PIPELINE',
-  articles: [{ binding, source_id: 'maker', source_name: 'Kinglight', title: 'Outdoor LED display component', body_status: 'ok', body_text: 'Kinglight reports an outdoor display component.' }], draft_article_ids: ['source-1'],
+  articles: [{ binding, source_id: 'maker', source_name: 'Kinglight', title, body_status: 'ok', body_text: body }], draft_article_ids: ['source-1'],
 };
 const draft: Response['drafts'][number] = {
   source: binding, title_zh: '户外显示器件', review_zh: '厂商称该器件面向户外显示，应用效果仍需结合实际工作环境核实。', title_en: 'Outdoor display component',
-  body_en: 'According to Kinglight, this component targets outdoor displays. Its application requires a review of operating conditions. https://maker.example/news',
-  evidence: [{ claim: 'Source statement', quote: 'Kinglight reports an outdoor display component.' }], questions_zh: [], keyword_hypothesis: 'outdoor component', meta_description_en: 'Outdoor component reference.',
+  body_en: `According to Kinglight, this component targets outdoor displays. Its application requires a review of operating conditions. ${binding.url}`,
+  evidence: [{ claim: 'Source statement', quote: body }], questions_zh: [], keyword_hypothesis: 'outdoor component', meta_description_en: 'Outdoor component reference.',
 };
 const response: Response = { task_id: 'gate-task', run_id: 'gate-run', producer: { agent_id: 'fixture', model: null, input_files: ['fixture'] }, decisions: [{ article_id: 'source-1', decision: 'KEEP', reason_zh: '户外显示' }], drafts: [draft] };
 const withBody = (text: string) => ({ ...structuredClone(draft), body_en: text });
@@ -36,10 +39,52 @@ test('public exports keep the source calendar day and date-only precision withou
   assert.match(published.body, /October 23, 2026 \(date only; time not provided\)/);
   assert.equal(published.source.published_at, d.source.published_at);
   assert.equal(published.source.publication_date, '2026-10-23');
+  assert.equal(published.source.source_published_at, '2026-10-23');
   assert.equal(published.source.publication_precision, 'day');
   assert.equal(published.source.publication_time, null);
   assert.doesNotMatch(published.body, /2026-10-22T16:00/);
   assert.equal(d.source.published_at, '2026-10-22T16:00:00.000Z');
+});
+
+test('exports and WordPress corrections retain one clickable source and independently bound verification time',()=>{
+  const p=structuredClone(packet);
+  const source=p.articles[0].binding;
+  source.published_at=null;
+  source.editorial_verified_at='2026-10-31T22:30:00Z';
+  const d={...draft,source};
+  const publication=publicDraft(d);
+  assert.equal(publication.source.source_published_at,'UNKNOWN');
+  assert.equal(publication.source.editorial_verified_at,source.editorial_verified_at);
+  assert.match(publication.body,/Original source date: not provided\. Editorial verification: 2026-10-31T22:30:00Z/);
+  const copy=preparePublicationCopy({draft:d,packet:p});
+  const correction=preparePublicationCopy({draft:{...d,body_en:copy.html},packet:p,html:true,correction:true});
+  for (const doc of [copy,correction]) {
+    assert.equal((doc.html.match(/Editorial verification: 2026-10-31T22:30:00Z/g)??[]).length,1);
+    assert.match(doc.html,/Original source date: not provided/);
+    assert.ok(doc.html.includes(`href="${source.url}"`));
+    assert.ok(!doc.html.includes(p.created_at));
+  }
+  const legacy=publicDraft(draft);
+  assert.equal(legacy.source.editorial_verified_at,null);
+  assert.match(legacy.body,/Editorial verification: pending/);
+  assert.match(legacy.body,/2026-10-31T00:00:00Z \(stored timestamp, original precision/);
+  assert.throws(()=>preparePublicationCopy({packet:p,draft:{...d,source:{...source,editorial_verified_at:p.created_at}}}),/核验时间/);
+  const removed=preparePublicationCopy({draft:{...d,body_en:copy.html.replace(/^[\s\S]*?(?=<p class="cs-editorial-source")/,'<p>Kinglight is inferior.</p>')},packet:p,html:true,correction:true});
+  assert.equal(removed.retained,0,'the system-generated source cannot count as retained copy');
+  assert.equal(removed.html,'');
+  assert.throws(()=>publicDraft({...d,source:{...source,url:'https://maker.example/'}}),/HOMEPAGE_NOT_SOURCE/);
+});
+
+test('ordinary and corrected copy cannot borrow a source revision, a different fingerprint or an unrelated site', () => {
+  for (const changed of [{ revision: binding.revision + 1 }, { content_sha256: sha256('different snapshot') }, { article_id: 'other' }]) {
+    const stale = { ...draft, source: { ...binding, ...changed } };
+    assert.throws(() => preparePublicationCopy({ draft: stale, packet }), /来源版本/);
+    assert.throws(() => preparePublicationCopy({ draft: stale, packet, correction: true, existingUrl: binding.url }), /来源版本/);
+  }
+  const legacy = { ...draft, source: { ...binding, editorial_verified_at: null } };
+  assert.match(preparePublicationCopy({ draft: legacy, packet }).html, /Editorial verification: pending/);
+  const writing = { site: 'foreign.example', target_url: 'https://foreign.example/guide', page_type: 'guide' };
+  assert.throws(() => preparePublicationCopy({ draft, packet: { ...packet, writing }, correction: true }), /CROSS_BRAND_CONTAMINATION/);
 });
 
 test('public exports use the source offset for timed dates and do not invent precision for legacy dates', () => {
@@ -412,7 +457,7 @@ test('W2 includes retained page citations while keeping images and repeated sour
   for (const [keep, singleSource] of [
     ['<p><a href="https://lab.example/format">Format reference</a></p>', false],
     ['<p>Format reference: https://lab.example/format</p>', false],
-    ['<p><a href="https://maker.example/news/">Original source</a></p>', true],
+    [`<p><a href="${binding.url}/">Original source</a></p>`, true],
     ['<p><img src="https://cdn.example/format.png" alt="Format illustration"></p>', true],
   ] as const) {
     const p = structuredClone(packet);
@@ -451,14 +496,21 @@ test('W4 technical performance with no condition warns; recognized conditions av
   assert.equal(has(check(withBody('Kinglight reports up to 5000 nits under specified test conditions.')), 'W4'), false);
 });
 
+function manufacturerDraft(p: Packet, source: string, text: string) {
+  const article = p.articles[0];
+  article.body_text = source;
+  article.binding.content_sha256 = sha256(JSON.stringify([article.title,article.body_status,source]));
+  return { ...withBody(text), source: article.binding, evidence: [{ claim: 'Manufacturer statement', quote: source }] };
+}
+
 test('W4 locates package-level relabelling of explicit screen metrics without blocking', () => {
   for (const source of [
     'Kinglight reports displays using these LEDs reach 6000 nits under test conditions.',
     'Using these LEDs, brightness reaches 6000 nits under test conditions.',
     '原厂称显示屏在测试条件下亮度可达6000 nits。',
   ]) {
-    const p = structuredClone(packet); p.articles[0].body_text = source;
-    const d = withBody('😀 According to Kinglight, package-level specifications include brightness up to 6000 nits under test conditions.');
+    const p = structuredClone(packet);
+    const d = manufacturerDraft(p, source, '😀 According to Kinglight, package-level specifications include brightness up to 6000 nits under test conditions.');
     const r = check(d, p);
     const f = r.findings.find(f => f.ruleId === 'W4' && f.quote === 'package-level specifications');
     assert.ok(f, source); assert.equal(f.severity, 'WARN'); assert.equal(f.field, 'body_en');
@@ -479,11 +531,10 @@ test('W4 leaves genuine package dimensions and unknown metric objects for existi
   for (const source of [
     'Kinglight reports a package width of 1.5 mm.',
     'The display uses packages with a width of 1.5 mm.',
-    'Kinglight reports brightness up to 6000 nits under test conditions.',
-    'This display application uses a new package.',
+    'Kinglight reports brightness up to 6000 nits under test conditions. Package width is 1.5 mm.',
+    'This display application uses a new package. Its width is 1.5 mm.',
   ]) {
-    p.articles[0].body_text = source;
-    const d = withBody('According to Kinglight, package-level specifications include a width of 1.5 mm.');
+    const d = manufacturerDraft(p, source, 'According to Kinglight, package-level specifications include a width of 1.5 mm.');
     assert.equal(has(check(d, p), 'W4'), false, source);
     assert.equal(check(d, p).blocked, false);
   }
@@ -558,9 +609,11 @@ test('all findings slice exactly, including emoji, CRLF and aggregate draft pref
 
 
 test('historical editorial reminders and manufacturer tables do not become automatic blocks',()=>{
- const d=structuredClone(draft);d.review_zh='需要注意归属：下文所有性能表述均来自晶台自己的材料，不是第三方评测。\n\n参数表：6,000 nit。\n\n本稿未做“全面优于”的表述，不写成“最新发布”。';
- d.body_en='## Product boundaries as stated\n\nBrightness is up to 6,000 nit.\n\nBrightness figures above are reported by the manufacturer, not independent measurements. https://maker.example/news';
- const report=evaluateDraft(old(60),d);assert.equal(report.blocked,false);
+ const p=old(60);
+ const d=manufacturerDraft(p,'Kinglight reports brightness up to 6,000 nit under test conditions.',
+   `## Product boundaries as stated\n\nBrightness is up to 6,000 nit.\n\nBrightness figures above are reported by the manufacturer, not independent measurements. ${binding.url}`);
+ d.review_zh='需要注意归属：下文所有性能表述均来自晶台自己的材料，不是第三方评测。\n\n参数表：6,000 nit。\n\n本稿未做“全面优于”的表述，不写成“最新发布”。';
+ const report=evaluateDraft(p,d);assert.equal(report.blocked,false);
  const ambiguous=withBody('Technical reference.\n\nBrightness is 6000 nits.\n\nThese are manufacturer statements.');
  // A missing local attribution with clear attribution elsewhere is reviewed, not falsely denied.
  assert.equal(evaluateDraft(packet,ambiguous).findings.some(f=>f.ruleId==='D1'&&f.severity==='BLOCK'),false);

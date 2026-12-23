@@ -58,7 +58,7 @@ export function FeatureRelease({ release, dateTime, id }: { release: ChangelogRe
           <DisplayLines />
           <div className="relative pb-1 sm:py-8">
             <p className="text-[26px] font-bold tracking-[-0.035em] text-ink sm:text-[34px] lg:text-[38px]">{SITE.name}</p>
-            <p className="mt-3 text-[11px] tracking-[0.15em] text-accent">LED 商显 · 行业资讯</p>
+            <p className="mt-3 text-[11px] tracking-[0.15em] text-accent">{SITE.subject} · 行业资讯</p>
           </div>
         </div>
         <h2 className="text-[19px] font-semibold leading-relaxed text-ink">{release.title}</h2>

@@ -1,5 +1,6 @@
+import { ACTIVE_PACK } from '@aihot/site/pack';
 import { escapeUTF8 as escape } from 'entities';
-import { visualTemplates, type VisionSelection, type VisionContext } from '@aihot/contracts/geo-v5';
+import { visionTemplate, visualTemplates, type VisionSelection, type VisionContext } from '@aihot/contracts/geo-v5';
 import type { Site } from '@aihot/contracts/geo-v4';
 import { CHIPSHOW_SITES } from '@aihot/contracts/chipshow-sites';
 import type { Sql, Tx } from '../db.ts';
@@ -59,8 +60,9 @@ function fit(values: string[]) {
     [['Opening', values[0] + '  /  Cabinet ' + values[1]], ...cases.map(c => [c.label, c.detail])], cases.map(c => c.diagram).join(''));
 }
 
+const controllerVersionRe = new RegExp(ACTIVE_PACK.slot4Editorial.controllerVersionCheck.pattern, 'i');
 function ports(values: string[]) {
-  if (!/^COEX [\w.-]+(?: [\w.-]+){0,3} v\d+(?:\.\d+)+$/i.test(values[0])) throw invalid('请选择带实机版本的 COEX 控制器资料');
+  if (!controllerVersionRe.test(values[0])) throw invalid(ACTIVE_PACK.slot4Editorial.controllerVersionCheck.errorZh);
   const [w,h] = pair(values[1], /^(\d+)\s*[x×]\s*(\d+)\s*px$/i);
   const [cols,rows] = pair(values[2], /^(\d+)\s*[x×]\s*(\d+)\s*cabinets?$/i);
   const capacity = value(values[3], /^(\d+)\s*px(?:\/port)?$/i);
@@ -105,6 +107,7 @@ function scope(template: 'us_power' | 'eu_scope', values: string[]) {
 }
 
 export function engineeringGraphic(template: Template, values: string[]) {
+  visionTemplate.parse(template);
   const view = template === 'cabinet_fit' ? fit(values) : template === 'port_load' ? ports(values) : scope(template, values);
   const { title, diagram, rows, alt, caption } = view;
   const table = rows.map(([label, body], i) => '<g transform="translate(96 ' + (509 + 83 * i) + ')">' +
@@ -115,7 +118,7 @@ export function engineeringGraphic(template: Template, values: string[]) {
     '<rect width="1600" height="900" fill="#f6faf9"/><path d="M96 64H218" stroke="#16786d" stroke-width="9"/>' +
     '<text x="94" y="137" font-size="54" font-weight="600">' + title + '</text>' + diagram + table +
     '<text x="96" y="831" font-size="24" fill="#405b62">' + caption + '</text>' +
-    '<text x="1504" y="831" text-anchor="end" font-size="24" font-weight="600">Chipshow</text></svg>';
+    `<text x="1504" y="831" text-anchor="end" font-size="24" font-weight="600">${escape(ACTIVE_PACK.slot4Editorial.engineeringVisionBadge)}</text></svg>`;
   return { svg, alt, caption, rows };
 }
 
@@ -171,7 +174,7 @@ export function engineeringFiles(
 }
 
 export async function prepareVision(db: Sql, site: Site, selection: VisionSelection, signature?: string) {
-  if (site !== visualTemplates[selection.template].site) throw invalid('工程图模板不属于当前站点');
+  if (site !== visualTemplates[selection.template]?.site) throw invalid('工程图模板不属于当前站点');
   const { draftId, draftVersion, artifactId } = selection;
   return db.begin('isolation level repeatable read read only', async tx => {
     const context = await visionContext(tx, site, { draftId, draftVersion });

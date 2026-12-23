@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { readFileSync } from 'node:fs';
+import { questionExamples } from '@aihot/backend/industry';
 import { actorOf } from '@aihot/backend/admin/auth';
 import { studioQuestions, saveStudioQuestion, importStudioQuestions } from '@aihot/backend/admin/studio-questions';
 import { importDemandCsv, listStudioImports, withdrawStudioImport, demandProfiles, DemandCsvError } from '@aihot/backend/studio/studio-demand';
@@ -66,5 +66,5 @@ export function registerAdminStudioPlanning(app: FastifyInstance) {
   app.post('/api/admin/studio/questions/import',adminHandler(async(req,_reply,admin)=>importStudioQuestions(body(req),actorOf(admin))));
   app.get('/api/admin/sources/catalog',adminHandler(async(req)=>querySourceCatalog(q(req))));
   app.post('/api/admin/sources/catalog/promote',adminHandler(async(req,reply,admin)=>orNotFound(req,reply,await promoteCatalogCandidate(body(req),actorOf(admin)))));
-  app.get('/api/admin/studio/questions/example',adminHandler(async(_req,reply)=>reply.header('Content-Disposition','attachment; filename="question-map.example.json"').type('application/json').send(readFileSync(new URL('../../../../industry/question-map.example.json',import.meta.url),'utf8'))));
+  app.get('/api/admin/studio/questions/example',adminHandler(async(_req,reply)=>reply.header('Content-Disposition','attachment; filename="question-map.example.json"').type('application/json').send(questionExamples())));
 }

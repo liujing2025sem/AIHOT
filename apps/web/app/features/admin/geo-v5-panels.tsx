@@ -1,4 +1,5 @@
 import { Link, useSearchParams } from 'react-router';
+import { ACTIVE_PACK } from '@aihot/site/pack';
 import { useEffect, useState, type FormEvent } from 'react';
 import type { Site } from '@aihot/contracts/geo-v4';
 import {
@@ -7,7 +8,7 @@ import {
 } from '@aihot/contracts/geo-v5';
 import { copyText } from '../../lib/clipboard';
 import { useAdminAction } from './action';
-import { geoApi, readGeo } from '../../lib/geo';
+import { geoApi, readGeo, urlFor } from '../../lib/geo';
 
 function Unknown() {
   return <span className="geo-unknown">UNKNOWN</span>;
@@ -60,7 +61,15 @@ const buckets = [
 const percent = (n: number | null) => n === null ? <Unknown /> : (n * 100).toFixed(1) + '%';
 const file = (type: string, text: string) => 'data:' + type + ';charset=utf-8,' + encodeURIComponent(text);
 
+const answerHref = (radar: CitationRadarResponse, q: { conceptId: string; engineId: string }) =>
+  urlFor({ site: radar.site, runId: radar.runId }, 'visibility') + '&' +
+  new URLSearchParams({ conceptId: q.conceptId, engineId: q.engineId }) + '#geo-answers';
+
 function RadarResults({ radar }: { radar: CitationRadarResponse }) {
+  const unverifiedSiteLinks = radar.unverifiedSiteLinks ?? [];
+  const onlyUnverifiedLinks = radar.ncAnswers > 0 && unverifiedSiteLinks.length > 0 &&
+    (radar.brandCoverage?.mentions ?? 0) === 0 && (radar.brandCoverage?.linkOnly.length ?? 0) === 0;
+  const importHref = urlFor({ site: radar.site, runId: radar.runId }, 'visibility', 'import');
   return <>
     <p>{radar.awaitingAnswers ? '等待原答' : '无品牌原答 ' + radar.ncAnswers + ' 条 · 引用 ' + radar.totalCitations + ' 次'}</p>
     {!radar.historicalClassification && <p className="geo-note">该期没有保存竞品档案，未分类来源暂不生成站外选题。</p>}
@@ -69,7 +78,29 @@ function RadarResults({ radar }: { radar: CitationRadarResponse }) {
         {label}<strong>{percent(radar.sourceBreakdown[key])}</strong>
       </div>)}
     </div>
-    {radar.totalCitations > 0 && <p className="geo-note">官网引用 · 全球 {radar.firstPartyBySite.global}　美国 {radar.firstPartyBySite.us}　欧洲 {radar.firstPartyBySite.eu}</p>}
+    {radar.totalCitations > 0 && ACTIVE_PACK.slot1Identity.ownedSites.length > 0 &&
+      <p className="geo-note">官网引用 · {ACTIVE_PACK.slot1Identity.ownedSites.map(s => `${s.label} ${radar.firstPartyBySite[s.geoKey]}`).join('　')}</p>}
+    {radar.brandCoverage && radar.ncAnswers > 0 && <>
+      <p>品牌自然提及 {radar.brandCoverage.mentions}/{radar.ncAnswers}（{percent(radar.brandCoverage.mentions / radar.ncAnswers)}）。未写品牌名的结构化引文单列，待核网址不计入引用或提名。</p>
+      {radar.brandCoverage.linkOnly.length > 0 && <details>
+        <summary>引了本站、没写品牌名的回答 · {radar.brandCoverage.linkOnly.length} 条</summary>
+        {radar.brandCoverage.linkOnly.map(q => <p key={q.engineId + ':' + q.conceptId}>
+          {q.engineId} · {q.prompt}　<Link to={answerHref(radar, q)}>核对原答</Link>
+        </p>)}
+      </details>}
+    </>}
+    {radar.ncAnswers > 0 && unverifiedSiteLinks.length > 0 && <details open={onlyUnverifiedLinks}>
+      <summary>仅有本站待核网址、未提品牌的回答 · {unverifiedSiteLinks.length} 条（待核实，未计入引用）</summary>
+      <p className="geo-note">这些网址暂不计入引用、提名或简报选题。先对照原答和网页正文，再通过监测导入补齐事实编号与原文摘录。</p>
+      {unverifiedSiteLinks.map(q => <article key={q.engineId + ':' + q.conceptId}>
+        <p>{q.engineId} · {q.prompt}</p>
+        {q.urls.map(href => <p key={href}><code>{href}</code></p>)}
+        <div className="geo-actions">
+          <Link to={answerHref(radar, q)}>核对原答与待核网址</Link>
+          <Link to={importHref}>打开监测导入补录引文</Link>
+        </div>
+      </article>)}
+    </details>}
     {radar.engineBreakdown.map(e => <details key={e.engineId}>
       <summary>{e.engineId} · 未点名实答 {e.ncObserved}/{e.ncPlanned} · 全部缺答 {e.missingSlots} · 引用 {e.ncObserved ? e.totalCitations : <Unknown />}</summary>
       {e.domains.map(d => <div key={d.domain}>
@@ -88,7 +119,7 @@ function RadarResults({ radar }: { radar: CitationRadarResponse }) {
     {radar.seedingTargets.length ? radar.seedingTargets.map(t =>
       <p key={t.engines.join() + ':' + t.rank}>{t.engines.join()} · 第 {t.day} 天 · <strong>{t.domain}</strong>　{t.action}</p>) : <p><Unknown /> 暂无站外引用目标</p>}
     <div className="geo-actions"><Copy text={radar.markdownBrief} label="复制 Markdown 简报" />
-      <a download="chipshow-brief.md" href={file('text/markdown', radar.markdownBrief)}>下载简报</a></div>
+      <a download={`${ACTIVE_PACK.packId}-brief.md`} href={file('text/markdown', radar.markdownBrief)}>下载简报</a></div>
   </>;
 }
 
@@ -151,9 +182,9 @@ export function GscPanel({ site, url }: { site: Site; url?: string }) {
         <label>页面语言<input name="locale" defaultValue="en" required /></label>
       </div>
       <label>页面 HTML<textarea name="html" rows={5} required /></label>
-      <details><summary>产品正文基线与道路 VMS</summary>
+      <details><summary>原页正文对照</summary>
         <label>原 body 内部 HTML<textarea name="baseline" /></label>
-        <label><input type="checkbox" name="vms" /> 道路 VMS 专题</label>
+        {ACTIVE_PACK.slot5Delivery.deliveryMode === 'wordpress_matrix' && <label><input type="checkbox" name="vms" /> 道路信息标志专题</label>}
       </details>
       <button className="geo-primary" disabled={busy}>运行离线预检</button>
     </form>

@@ -1,3 +1,4 @@
+import { ACTIVE_PACK } from '@aihot/site/pack';
 import { CHIPSHOW_SITES, chipshowSiteForHostname, site as siteSchema, siteRouting, type LocalizedPage, type StudioInterlockReview } from '@aihot/contracts/studio-interlock';
 import { touchesSharedTemplate } from './index.ts';
 
@@ -117,7 +118,7 @@ export function checkSiteRouting(review:StudioInterlockReview, articleLinks:stri
       || /^(?:127\.|\[::1\]$)/.test(url.hostname) || url.searchParams.has('preview');
   })) failures.push('PUBLIC_DRAFT_URL');
   // Only the original, sealed Ticket 01 review predates explicit scopes.
-  const legacy = questionId === 'CS-GEO-041' && site === 'GLOBAL' && !review.contentScope && !review.projectJurisdiction;
+  const legacy = questionId === ACTIVE_PACK.slot5Delivery.defaultRoutingQuestionId && site === 'GLOBAL' && !review.contentScope && !review.projectJurisdiction;
   if (!legacy && !relatedLinks.length && !hreflangPages.length) failures.push('RELATED_LINK_MISSING');
   if (!legacy && (!review.contentScope || !review.projectJurisdiction)) failures.push('PROJECT_SCOPE_MISSING');
   if (review.contentScope && review.contentScope !== 'GLOBAL' && review.contentScope !== site) failures.push('REGION_TEXT');

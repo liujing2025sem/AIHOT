@@ -1,3 +1,4 @@
+import { ACTIVE_PACK } from '@aihot/site/pack';
 import { z } from 'zod';
 import {
   commercialBasisSchema,
@@ -57,14 +58,7 @@ export type VerificationStatus = (typeof VERIFICATION_STATUSES)[number];
 export const SOURCE_TIERS = ['T1', 'T1_5', 'T2'] as const;
 export type SourceTier = (typeof SOURCE_TIERS)[number];
 
-export const D1_CANONICAL_CHIPSHOW_SERIES = [
-  'C-Smart',
-  'C-Slim',
-  'C-Shine Plus',
-  'C-Fit',
-  'C-Lite Plus',
-  'C-Alloy',
-] as const;
+export const D1_CANONICAL_CHIPSHOW_SERIES = ACTIVE_PACK.slot5Delivery.canonicalProductSeries;
 export type D1ChipshowSeries = (typeof D1_CANONICAL_CHIPSHOW_SERIES)[number];
 
 export const D6_UPSTREAM_INITIAL_CATEGORIES = [
@@ -117,9 +111,13 @@ export const UNIVERSAL_CORE_ENVELOPE_FIELDS = [
   'schema_version',
 ] as const;
 
-export const d5GeoTopicIdSchema = z.string().regex(/^CS-GEO-\d{3}$/);
+const topicIdRe = new RegExp(ACTIVE_PACK.slot1Identity.topicIdRegex);
+export const d5GeoTopicIdSchema = z.string().regex(topicIdRe);
 export const d1ConfigKeySchema = z.string().regex(/^CFG-[a-f0-9]{12}-T\d{2}$/);
-export const d1SeriesSchema = z.enum(D1_CANONICAL_CHIPSHOW_SERIES);
+export const d1SeriesSchema = z.string().refine(
+  (v): v is D1ChipshowSeries => (D1_CANONICAL_CHIPSHOW_SERIES as readonly string[]).includes(v),
+  'Unknown canonical product series',
+);
 export const extPayloadSchema = z.record(z.string(), z.unknown());
 
 export const universalCoreEnvelopeSchema = z.object({

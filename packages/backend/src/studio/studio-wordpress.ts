@@ -1,16 +1,16 @@
-import { independentWritingSite } from '@aihot/site/editorial-ownership';
+import { ACTIVE_PACK } from '@aihot/site/pack';
 import { sha256, shortHash } from '../lib/ids.ts';
 import { z } from 'zod';
 import { CATEGORIES } from '@aihot/industry/taxonomy';
 import { audit, Conflict } from '../audit.ts';
-import { config, credential } from '../config.ts';
+import { credential } from '../config.ts';
 import { sql, type Tx } from '../db.ts';
 import { lockStudioPublication } from './studio.ts';
 import { renderReviewedBody } from './studio-reviewed-html.ts';
 import { publicStudioTitle, studioUpgradeContext } from './studio-upgrade.ts';
 import { wpFigures, wpUpdateTarget, type PublishedFigure } from './studio-publishing-wordpress.ts';
 import type { PublicationIssue } from './studio-publishing-content.ts';
-import { requireStudioWordPressWrite, studioDeliveryCapabilities } from './studio-delivery.ts';
+import { requireStudioWordPressWrite, studioDeliveryCapabilities, wordPressDomain } from './studio-delivery.ts';
 import { WordPressError, wordpressClient, type WordPressSettings as Settings } from './studio-wordpress-client.ts';
 
 export { WordPressError, wordpressClient } from './studio-wordpress-client.ts';
@@ -49,24 +49,22 @@ function invalid(message: string): never {
 }
 export function wordpressSettings(requireDraftValve = true) {
   const delivery = studioDeliveryCapabilities();
-  if (requireDraftValve && !delivery.wordpressWritesAllowed) return { ready: false as const, message: delivery.message! };
-  if (requireDraftValve && !config.wpDraftPushEnabled) return { ready: false as const, message: 'WordPress 草稿推送尚未开启。' };
-  try {
-    const base = new URL(credential('integrations', 'WP_BASE_URL') ?? '');
-    const user = credential('integrations', 'WP_USER')?.trim();
-    const password = credential('integrations', 'WP_APP_PASSWORD')?.trim();
-    if (base.protocol === 'https:' && !base.username && !base.password && !base.search && !base.hash && user && !user.includes(':') && password) {
-      base.pathname = base.pathname.replace(/\/*$/, '/');
-      return { ready: true, base, user, password } satisfies Settings;
-    }
-  } catch {
-    // Configuration errors never echo URLs or credential values.
+  if (!delivery.readOnlyRecoveryAllowed || (requireDraftValve && !delivery.wordpressWritesAllowed)) {
+    return { ready: false as const, message: delivery.message! };
   }
-  return { ready: false as const, message: '请让维护人检查 WordPress 的 HTTPS 站点、用户名和应用密码配置。' };
+  if (requireDraftValve && !delivery.draftPushAllowed) return { ready: false as const, message: 'WordPress 草稿推送尚未开启。' };
+  const address = credential('integrations', 'WP_BASE_URL');
+  const base = address && URL.parse(address);
+  if (!base || !wordPressDomain(base)) return { ready: false as const, message: '请配置本行业包已授权的 WordPress HTTPS 站点。' };
+  const user = credential('integrations', 'WP_USER')?.trim();
+  const password = credential('integrations', 'WP_APP_PASSWORD')?.trim();
+  if (!user || user.includes(':') || !password) return { ready: false as const, message: '请让维护人检查 WordPress 用户名和应用密码配置。' };
+  base.pathname = base.pathname.replace(/\/*$/, '/');
+  return { ready: true, base, user, password } satisfies Settings;
 }
-export function requireWordPressSite(base: URL, site?: string) {
-  const host = base.hostname.replace(/^www\./, '');
-  if (site ? host !== site : host === independentWritingSite)
+export function requireWordPressSite(base: URL, site = ACTIVE_PACK.slot1Identity.primaryPublicationSite) {
+  const domain = wordPressDomain(base);
+  if (!domain || domain !== site)
     throw new Conflict('稿件写作站与 WordPress 目标站不一致，请核对站点后再推送。');
 }
 
@@ -106,7 +104,7 @@ export async function studioWordPressDetail(id: string, db: Tx | typeof sql = sq
   }
   return { ...state, currentSynced: state.currentSynced && receipt?.state === 'pushed' && receipt.version === versions.currentVersion,
     ready: delivery.draftPushAllowed, recoveryReady: !!receipt && (['pending', 'unknown'].includes(receipt.state) || receipt.state === 'pushed' && !receipt.expected),
-    message: delivery.message ?? (config.wpDraftPushEnabled ? null : 'WordPress 草稿推送尚未开启。'),
+    message: delivery.message ?? (delivery.draftPushAllowed ? null : 'WordPress 草稿推送尚未开启。'),
     receipt: receipt && receipt.state !== 'not_sent' ? receiptView(receipt, target, id) : null };
 }
 
@@ -263,7 +261,11 @@ export async function pushStudioWordPressDraft(id: string, raw: unknown, actor: 
       const before = await studioWordPressReceipt(id, tx);
       const request = wordpressClient(target);
       if (before && before.state !== 'not_sent' && before.site !== site) throw new Conflict('此稿已绑定另一 WordPress 站点，请让维护人核对站点配置。');
-      if (before && (recoverOnly || before.state === 'unknown' || before.state === 'pending')) {
+      if (before && before.state !== 'not_sent' && (recoverOnly || before.state === 'unknown' || before.state === 'pending')) {
+        const [owner] = await tx<{ site: string | null }[]>`
+          SELECT t.request#>>'{writing,site}' AS site FROM studio_tasks t JOIN studio_drafts d ON d.task_id=t.id WHERE d.id=${id}`;
+        // An old regional receipt may predate writing.site. Its exact installation owns this read only.
+        if (owner.site !== null) requireWordPressSite(target.base, owner.site);
         const knownId = 'postId' in before ? before.postId : undefined;
         let post;
         try {
@@ -282,6 +284,7 @@ export async function pushStudioWordPressDraft(id: string, raw: unknown, actor: 
           try {
             const publication = await lockStudioPublication(id, before.version, tx);
             if (publication && !publication.draft.figures?.length && !publication.packet.brief) {
+              requireWordPressSite(target.base, publication.target_site);
               const placement = await resolveWordPressPlacement(request, before);
               const ready = await preflight(request, publication, post.id);
               expected = { title: publicStudioTitle(publication.title), content_sha256: contentHash(ready.content),
@@ -304,7 +307,7 @@ export async function pushStudioWordPressDraft(id: string, raw: unknown, actor: 
       if (recoverOnly) return { kind: 'done' as const, result: before ? receiptView(before, target, id) : null };
       const publication = await lockStudioPublication(id, version, tx);
       if (!publication) return { kind: 'done' as const, result: null };
-      requireWordPressSite(target.base, publication.packet.writing?.site);
+      requireWordPressSite(target.base, publication.target_site);
       if (!before || before.state === 'not_sent') {
         const placement = await resolveWordPressPlacement(request, input);
         const reservation: Receipt = { ...receiptBase, state: 'pending' };
@@ -342,7 +345,7 @@ export async function pushStudioWordPressDraft(id: string, raw: unknown, actor: 
       let publication;
       try {
         publication = await lockStudioPublication(id, version, tx);
-        if (publication) requireWordPressSite(target.base, publication.packet.writing?.site);
+        if (publication) requireWordPressSite(target.base, publication.target_site);
       }
       catch (error) {
         if (!(error instanceof Conflict) && !(error instanceof Error && 'statusCode' in error && error.statusCode === 400)) throw error;

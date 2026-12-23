@@ -1,4 +1,7 @@
+import { geo } from '@aihot/industry/taxonomy';
 import { TenderNoticePanel } from '../../features/admin/tender-notice-panel';
+import { SITE } from '@aihot/site';
+import { ACTIVE_PACK } from '@aihot/site/pack';
 import { CustomerAssets } from '../../features/admin/customer-assets';
 import { useState, type ReactNode } from 'react';
 import { ArrowUpRight, Cable } from 'lucide-react';
@@ -16,27 +19,29 @@ import { GeoConversionKitCard } from '../../features/admin/geo-conversion-kit-ca
 import { GeoOutcomesPanel } from '../../features/admin/geo-outcomes-panel';
 import { InterlockPreflightPanel } from '../../features/admin/interlock-preflight-panel';
 import type { Route } from './+types/studio-seo-geo';
-import { paneNames, selectedGeoSite } from '../../lib/geo';
+import { geoToolUrl, paneNames, selectedGeoSite } from '../../lib/geo';
 import { GeoPanePage, GeoNavigation } from '../../features/admin/geo-v4-views';
 import { loadGeoOverview } from '../../lib/geo-v4.server';
 import { adminGet } from '../../lib/admin.server';
 import { useAdminAction } from '../../features/admin/action';
 import { AdminPage, Badge, Button, ButtonLink, Card, CopyActionButton, DataTable, Time } from '../../features/admin/ui';
 
+const { l3ParameterSlots, crmBaseline } = ACTIVE_PACK.slot2Strategy;
 const endpoint = '/api/admin/studio/seo-geo', imports = '/api/admin/studio/search-signals';
 const planning = '/admin/studio/planning';
 const disclosure = 'operator-disclosure mt-3 rounded-control bg-bg-sunk px-3 py-2 text-xs leading-6';
 const linkStyle = 'text-accent-ink underline underline-offset-2';
 type Command = ReturnType<typeof useAdminAction>;
-export const meta = () => [{ title: 'SEO 与 GEO 增长作战台 · Chipshow Studio' }];
+export const meta = () => [{ title: `SEO 与 GEO 增长作战台 · ${SITE.name}` }];
 export async function loader({ request }: Route.LoaderArgs) {
   const params = new URL(request.url).searchParams;
   const tab = params.get('view'), period = params.get('window');
   const view = tab === 'preflight' || tab === 'ops' || tab === 'outcomes' ? tab : 'discover';
   const pane = params.get('pane');
+  const site = selectedGeoSite(params);
+  if (!site) return {view:'unconfigured'} as const;
   if (pane && Object.hasOwn(paneNames, pane)) {
-    const site = selectedGeoSite(params);
-    return {view:'v4',pane:pane as keyof typeof paneNames,site,runId:params.get('runId'),first:await loadGeoOverview(request,site,params.get('runId'))} as const;
+    return {view:'v4',pane:pane as keyof typeof paneNames,site,first:await loadGeoOverview(request,site,params.get('runId'))} as const;
   }
   const window = period === '7d' || period === 'all' ? period : '30d';
   const query = new URLSearchParams({view, window});
@@ -85,12 +90,12 @@ export async function loader({ request }: Route.LoaderArgs) {
   return { view: 'discover' as const, funnel, gscPanel: board.gscPanel, semrushPanel: board.semrushPanel, laneNames: Object.fromEntries(CHIPSHOW_STRATEGIC_LANES.map(l => [l.key,l.shortLabel])) };
 }
 
-type PageData = Route.ComponentProps['loaderData'];
+type PageData = Exclude<Route.ComponentProps['loaderData'], { view: 'unconfigured' }>;
 function Funnel({board}: {board: NonNullable<PageData['funnel']>}) {
   const expert = useOperatorMode() === 'expert';
   const {demand, questions, recommendations: r, drafts, social} = board;
   const stages: {title: string; value: string; detail: ReactNode; to: string}[] = [
-    {title: '脱敏需求线索', value: `${demand.recordCount} 条提及`, detail: `${demand.roleCount}/4 类买家角色 · ${demand.groupCount} 组画像`, to: planning+'?tab=profiles'},
+    {title: '脱敏需求线索', value: `${demand.recordCount} 条提及`, detail: `${demand.roleCount} 类买家角色 · ${demand.groupCount} 组画像`, to: planning+'?tab=profiles'},
     {title: 'GEO 买家问题地图', value: `${questions.activeQuestions} 题启用`, detail: <>已绑旧页 {questions.boundExistingUrlCount} · <span className={questions.geoGapCount ? 'text-hot' : ''}>空白 GEO 缺口 {questions.geoGapCount}</span></>, to: planning+'?tab=questions'},
     {title: '周度选题推荐卡', value: `待处理 ${r.pendingCount}/${r.weeklyLimit ?? '未设(5–15)'}`, detail: `旧页升级机会 ${r.updateOpportunityCount}（完成 ${r.updatesCompletedCount}） · 采纳率 ${r.adoptionRate === null ? 'UNKNOWN' : Math.round(r.adoptionRate*100)+'%'}`, to: planning+'?tab=recommendations'},
     {title: '英文采编稿', value: `${drafts.approvedCount} 篇已批准`, detail: `待编 ${drafts.draftCount} · 待审 ${drafts.inReviewCount} · WP 影子草稿 ${drafts.wordpressShadowDeliveredCount}`, to: '/admin/studio?tab=drafts'},
@@ -112,12 +117,12 @@ function Connectors({data, command}: {data: Extract<PageData, {view: 'ops'}>; co
   return <section aria-label="数据连接与导入" className="rounded-panel bg-surface px-4 py-3 ring-1 ring-line">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <h2 className="text-sm font-semibold">数据连接与导入</h2>
-      {data.baselineSeedPresent
+      {geo.baseline && (data.baselineSeedPresent
         ? <Button size="sm" busy={command.busy} onClick={async () => {
           if (await command.run('POST', endpoint+'/withdraw-baseline', undefined, {success:'调研基线样本已撤回'})) setCounts(undefined);
         }}>撤回调研基线样本</Button>
         : <Button tone="primary" size="sm" busy={command.busy} disabled={data.occupied} onClick={seed}
-          title={data.occupied ? '已有业务数据时禁用空库演练样本，请直接导入真实 CSV' : undefined}>载入 Chipshow 调研基线样本（空库演练）</Button>}
+          title={data.occupied ? '已有业务数据时禁用空库演练样本，请直接导入真实 CSV' : undefined}>载入 {ACTIVE_PACK.brandName} 调研基线样本（空库演练）</Button>)}
     </div>
     <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{data.connectors.map(c => <div key={c.id}>
       <p className="mb-1 text-sm">{c.label}</p><Badge tone={c.state === 'pending_auth' ? 'warn' : 'info'}><span className="text-ink">{c.badgeText}</span></Badge>
@@ -178,7 +183,7 @@ function SignalActions({row, kind, command}: {row: SignalRow; kind: SignalKind; 
   </div>;
 }
 function PageCell({row, gap}: {row: SignalRow; gap?: boolean}) {
-  const label = row.ownership === 'own' ? 'Chipshow 自有页' : row.ownership === 'unknown' ? '归属未知'
+  const label = row.ownership === 'own' ? `${ACTIVE_PACK.brandName} 自有页` : row.ownership === 'unknown' ? '归属未知'
     : gap ? '竞品占优缺口 · 仅作线索不评价同行' : '外部页面';
   return <><p>{label}</p><a href={row.page} rel="noreferrer" target="_blank" className={'mt-1 block break-all text-xs '+linkStyle}>{row.page}</a></>;
 }
@@ -187,6 +192,8 @@ function Filter({active, children, onClick}: {active: boolean; children: ReactNo
 }
 const opportunityLabels = {striking_distance:'冲刺进前3机会', low_ctr:'高展示低点击', defend_top3:'守住前3', deep_rank:'跟踪排名'};
 function GscPanel({panel, command, laneNames}: {panel: SeoGeoBoardResponse['gscPanel']; command: Command; laneNames: Record<string,string>}) {
+  const [params] = useSearchParams();
+  const importsUrl = geoToolUrl(params, 'ops');
   const [filter, setFilter] = useState('全部');
   const rows = panel.rows.filter(r => filter === '全部' || (filter === '高展示低点击' ? r.lowCtrHighImpression : r.opportunityKind === 'striking_distance'));
   return <Card title="GSC 实测冲刺词" right={<Badge tone="ok"><span className="text-ok-ink">GSC 实测查询 · 独立口径</span></Badge>}>
@@ -194,7 +201,7 @@ function GscPanel({panel, command, laneNames}: {panel: SeoGeoBoardResponse['gscP
     <div className="my-3 flex flex-wrap gap-2">{['全部','冲刺前3 (#4–#20)','高展示低点击'].map(f =>
       <Filter key={f} active={f === filter} onClick={() => setFilter(f)}>{f}</Filter>)}</div>
     <DataTable<GscRow> mobileStack rows={rows} rowKey={r => r.id} empty={panel.totalRows === 0
-      ? <span className="inline-block text-sm leading-6 text-ink-2">{OPERATOR_STATUS_COPY.gscEmptyPrefix}<Link className={'font-medium ' + linkStyle} to="?view=ops">{OPERATOR_STATUS_COPY.gscEmptyLinkLabel}</Link></span>
+      ? <span className="inline-block text-sm leading-6 text-ink-2">{OPERATOR_STATUS_COPY.gscEmptyPrefix}<Link className={'font-medium ' + linkStyle} to={importsUrl}>{OPERATOR_STATUS_COPY.gscEmptyLinkLabel}</Link></span>
       : '当前筛选下没有 GSC 实测查询。'} columns={[
       {key:'query',label:'查询与机会',render:r => <><strong>{r.query}</strong><p className="mt-1"><Badge>{laneNames[r.lane]}</Badge></p>
         <p className="mt-1 text-xs text-accent-ink">{opportunityLabels[r.opportunityKind]}{r.lowCtrHighImpression && r.opportunityKind !== 'low_ctr' && ' · 高展示低点击'}</p></>},
@@ -203,7 +210,7 @@ function GscPanel({panel, command, laneNames}: {panel: SeoGeoBoardResponse['gscP
       {key:'period',label:'数据期',render:r => r.period ?? 'UNKNOWN'},
       {key:'actions',label:'采编操作',render:r => <SignalActions row={r} kind="gsc" command={command}/>},
     ]}/>
-    {!panel.totalRows && <Link className={'inline-block text-sm '+linkStyle} to="?view=ops">去导入最新 GSC/Semrush CSV →</Link>}
+    {!panel.totalRows && <Link className={'inline-block text-sm '+linkStyle} to={importsUrl}>去导入最新 GSC/Semrush CSV →</Link>}
   </Card>;
 }
 
@@ -306,13 +313,14 @@ function CostLines({bucket}: {bucket: CostBucket}) {
   </div>;
 }
 function ReceiptLedger({ledger, window}: {ledger: SeoGeoBoardResponse['receiptLedger']; window: string}) {
+  const [params] = useSearchParams();
   const expert = useOperatorMode() === 'expert';
   const {allStudio, draftLinkedStudio, orphanStudio, nonStudioPipeline} = ledger;
   const summaries: [string,CostBucket][] = [['Studio 全量计费回执',allStudio],['已挂接稿件回执',draftLinkedStudio],
     ['Studio 孤儿回执（未入任何单稿账本）',orphanStudio],['非 Studio 共用流水线回执',nonStudioPipeline]];
   return <Card title="全站费用与孤儿回执台账">
     <nav aria-label="回执时间范围" className="operator-tabs">{([['7d','7天'], ['30d','30天'], ['all','全部']] as const).map(([value,label]) =>
-      <Link key={value} to={'?view=ops&window='+value} preventScrollReset aria-current={window === value ? 'page' : undefined}>{label}</Link>)}</nav>
+      <Link key={value} to={geoToolUrl(params, 'ops', {window:value})} preventScrollReset aria-current={window === value ? 'page' : undefined}>{label}</Link>)}</nav>
     {allStudio.status === 'none' && <p className="studio-status-enter mb-3 text-sm font-semibold text-amber-ink">所选时段内无计费调用 · 离线 Agent 费用未入本账本（待核实）</p>}
     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{summaries.map(([name,b]) =>
       <div key={name} className="min-w-0 rounded-card border border-line p-3"><h3 className="mb-2 text-sm font-semibold">{name}</h3><CostLines bucket={b}/>
@@ -337,8 +345,12 @@ const views = [
 export default function SeoGeoBoard({loaderData: data}: Route.ComponentProps) {
   const command = useAdminAction();
   const [params] = useSearchParams();
-  const currentSite = params.get('site');
-  if (data.view==='v4')return <GeoPanePage key={data.site+data.pane+(data.runId ?? '')} site={data.site} pane={data.pane} first={data.first}/>;
+  const currentSite = selectedGeoSite(params);
+  if (data.view === 'unconfigured') return <AdminPage title="SEO 与 GEO 增长作战台">
+    <GeoNavigation />
+    <div className="geo-actions"><Link to="/admin/studio/pitch">整理买家问题</Link><Link to="/admin/workbench">返回工作台</Link></div>
+  </AdminPage>;
+  if (data.view==='v4')return <GeoPanePage key={data.site+data.pane+(data.first.runId ?? '')} site={data.site} pane={data.pane} first={data.first}/>;
   const selectedAudit = data.view === 'preflight'
     ? data.draftAudits.find(a => a.draftId === data.personas.selectedDraftPersonaInput?.draftId)
     : undefined;
@@ -348,7 +360,7 @@ export default function SeoGeoBoard({loaderData: data}: Route.ComponentProps) {
       <WorkflowStepper active={data.view === 'outcomes' ? 4 : data.view === 'preflight' ? 3 : 1}/>
       <Funnel board={data.funnel}/>
       <nav className="operator-tabs" aria-label="SEO 与 GEO 视图">{views.map(([view, label]) =>
-        <Link key={view} to={'?view='+view+(currentSite ? '&site='+encodeURIComponent(currentSite) : '')} aria-current={view === data.view ? 'page' : undefined} preventScrollReset>{label}</Link>)}</nav>
+        <Link key={view} to={geoToolUrl(params, view)} aria-current={view === data.view ? 'page' : undefined} preventScrollReset>{label}</Link>)}</nav>
       <div key={data.view} className="studio-view-enter grid min-w-0 grid-cols-1 gap-4">
         {data.view === 'discover' && <>
           <CommercialKnowledgePanel/>
@@ -357,10 +369,14 @@ export default function SeoGeoBoard({loaderData: data}: Route.ComponentProps) {
         </>}
         {data.view === 'preflight' && <>
           <AuditTable rows={data.draftAudits} selected={selectedAudit} rubric={data.rubric}
-            evidenceGap={data.conversionKit.conversionReadiness?.checks.find(c => c.applicable && !c.passed)?.labelZh}/>
-          <InterlockPreflightPanel key={data.personas.selectedDraftPersonaInput?.draftId+'@'+data.personas.selectedDraftPersonaInput?.version}
-            draft={data.personas.selectedDraftPersonaInput} sources={data.draftSources} command={command}/>
-          <GeoConversionKitCard {...data.conversionKit} selectedDraft={data.personas.selectedDraftPersonaInput} selectedAudit={selectedAudit}/>
+            evidenceGap={crmBaseline ? data.conversionKit.conversionReadiness?.checks.find(c => c.applicable && !c.passed)?.labelZh : undefined}/>
+          {geo.graphics.length > 0 && <InterlockPreflightPanel key={data.personas.selectedDraftPersonaInput?.draftId+'@'+data.personas.selectedDraftPersonaInput?.version}
+            draft={data.personas.selectedDraftPersonaInput} sources={data.draftSources} command={command}/>}
+          {crmBaseline ? <GeoConversionKitCard {...data.conversionKit} selectedDraft={data.personas.selectedDraftPersonaInput} selectedAudit={selectedAudit}/> :
+            <Card title="询盘入口与交付条件">
+              <ul className="list-inside list-disc">{l3ParameterSlots.conversionHooks.map(hook => <li key={hook}>{hook}</li>)}</ul>
+              <p className="mt-2 text-sm text-ink-3">{ACTIVE_PACK.slot2Strategy.l0BrandSoul.proofBoundary}</p>
+            </Card>}
           <BuyerPersonaPreflightCard board={data.personas} command={command}/>
           <CustomerAssets/>
           <TenderNoticePanel key={selectedAudit?.taskId} taskId={selectedAudit?.taskId} versions={data.conversionKit.projectMaterialCheck?.tenderNoticeVersions}/>
@@ -369,9 +385,9 @@ export default function SeoGeoBoard({loaderData: data}: Route.ComponentProps) {
               {label:'知识卡 '+card.id,success:remove?'已解除关联。':'已关联为内部参考，可在项目资料体检中回读。'});
           } : undefined}/>
         </>}
-        {data.view === 'outcomes' && <>
+        {data.view === 'outcomes' && currentSite && <>
           {data.unpublished && <p className="rounded-panel bg-surface p-4 text-sm">{data.unpublished.titleEn} · v{data.unpublished.version} · 本版未登记发布 · AI 引用未测 · 有效询盘未测</p>}
-          <GeoOutcomesPanel panel={data.outcomesPanel} draftOptions={data.draftOptions} command={command}/>
+          <GeoOutcomesPanel key={currentSite} initialSite={currentSite} panel={data.outcomesPanel} draftOptions={data.draftOptions} command={command}/>
         </>}
         {data.view === 'ops' && <>
           <Connectors data={data} command={command}/>

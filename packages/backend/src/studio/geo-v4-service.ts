@@ -1,6 +1,7 @@
+import { ACTIVE_PACK, packSiteByGeoKey } from '@aihot/site/pack';
+import { productionSite } from '@aihot/contracts/chipshow-sites';
 import { z } from 'zod';
 import { geoPageKey } from '@aihot/contracts/geo-url';
-import { CHIPSHOW_SITES } from '@aihot/contracts/chipshow-sites';
 import {
   auditRecord,
   belongsToSite,
@@ -15,6 +16,7 @@ import {
   type liveAudit,
 } from '@aihot/contracts/geo-v4';
 import { config } from '../config.ts';
+import { studioDeliveryValves } from './studio-delivery.ts';
 import type { Sql } from '../db.ts';
 import { geoEvidence, geoFacts } from './geo-evidence.ts';
 import { markdownBody } from '../content/markdown.ts';
@@ -119,6 +121,7 @@ function deriveOverview(
       clicks: context?.outcomes.pageClicks ?? [],
     },
   });
+  const { studioDeliveryMode, wpDraftPushEnabled } = studioDeliveryValves();
   return {
     site,
     asOf,
@@ -127,8 +130,8 @@ function deriveOverview(
     newer: !context,
     schedule: { status, revision: state?.config.revision ?? 0, version: plan?.version ?? null, dueAt },
     valves: {
-      studioDeliveryMode: config.studioDeliveryMode,
-      wpDraftPushEnabled: config.wpDraftPushEnabled,
+      studioDeliveryMode,
+      wpDraftPushEnabled,
       collectEnabled: config.collectEnabled,
     },
     flow,
@@ -183,6 +186,7 @@ export async function createAudit(
     capture: Audit['capture'] = null,
     observedAt = asOf;
   if (live) {
+    if (!productionSite(input.targetUrl)) throw new GeoProblem(422, '预部署站点仅支持离线体检');
     origin = 'CONTROLLED_FETCH';
     try {
       ({ html, capture } = await read(site, input.targetUrl));
@@ -229,8 +233,8 @@ export async function createAudit(
 }
 export async function contentCheck(db: Sql, site: Site, input: z.infer<typeof checkWrite>) {
   return db.begin('isolation level repeatable read read only', async (tx) => {
-    const truth = await geoEvidence(tx, site);
     const { config } = await readSiteState(tx, site);
+    const truth = await geoEvidence(tx, site);
     const { bindingStates: _, ...policy } = checkContent(
       input,
       { facts: truth.facts, independent: new Set() },
@@ -241,12 +245,14 @@ export async function contentCheck(db: Sql, site: Site, input: z.infer<typeof ch
   });
 }
 export async function contentGenerate(db: Sql, site: Site, input: z.infer<typeof generateWrite>) {
+  const owner = packSiteByGeoKey(site);
+  if (!owner) throw new GeoProblem(422, '当前行业未配置此站点');
   return db.begin('isolation level repeatable read read only', async (tx) => {
     const facts = await geoFacts(tx, site),
       panel = await readGeoOutcomeProjection(tx, site);
-    const owner = Object.values(CHIPSHOW_SITES).find((s) => s.geoKey === site)!;
+    const url = 'https://' + owner.canonicalHost + '/';
     return generateContent(input, site, { facts, independent: new Set() }, [
-      { url: 'https://' + owner.canonicalHost + '/', title: 'Chipshow' },
+      ...(productionSite(url) ? [{ url, title: ACTIVE_PACK.brandName }] : []),
       ...panel.outcomes
         .filter((o) => o.publicationState === 'published_verified')
         .map((o) => ({ url: o.publishedUrl, title: o.draftTitleEn ?? o.publishedUrl })),

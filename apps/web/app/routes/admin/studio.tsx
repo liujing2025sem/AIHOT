@@ -1,3 +1,7 @@
+import { SourceDates, SourceLink, type MaterialSource } from '../../features/admin/material-source';
+import { ACTIVE_PACK } from '@aihot/site/pack';
+import { editorialOwnedDomains } from '@aihot/site/editorial-ownership';
+import { SITE } from '@aihot/site';
 import { useEffect, useRef, useState } from 'react';
 import { Form, Link, useNavigate, useRevalidator, useSearchParams } from 'react-router';
 import type { Route } from './+types/studio';
@@ -8,7 +12,7 @@ import { DirectPublish, usePublishingSettings } from '../../features/admin/publi
 import { useDelivery } from '../../features/admin/delivery';
 import { CATEGORIES } from '@aihot/industry/taxonomy';
 import type { BriefSelectionInspection } from '@aihot/contracts/studio-handoff';
-import { ArrowRight, BookOpenText, ExternalLink, FileCheck2, Newspaper, SlidersHorizontal, X } from 'lucide-react';
+import { ArrowRight, BookOpenText, FileCheck2, Newspaper, SlidersHorizontal, X } from 'lucide-react';
 import { Checkbox } from '../../components/ui/primitives/checkbox';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../../components/ui/primitives/dialog';
 import { studioPageLabels } from '../../features/admin/navigation';
@@ -16,7 +20,7 @@ import { OPERATOR_STATUS_COPY } from '../../features/admin/operator-status-copy'
 
 type ExtractionState = 'ok' | 'partial' | 'unconfirmed' | 'skipped' | 'conflict' | 'unsupported' | 'failed';
 type Editorial = { decision: 'KEEP' | 'SKIP' | 'HOLD'; reason_zh: string; task_id?: string };
-type Material = { id: string; revision?: number; title: string; url: string; source_name: string; published_at: string | null; publication_time: string | null; discovered_at: string; body_status: string; body_length: number | null; body_text?: string | null; analysis?: { category: string | null; item_type: string | null; reason_zh: string | null } | null; editorial?: Editorial | null; last_extraction: { state: ExtractionState; notice: string; at: string } | null };
+type Material = MaterialSource & { id: string; revision?: number; title: string; discovered_at: string; body_status: string; body_length: number | null; body_text?: string | null; analysis?: { category: string | null; item_type: string | null; reason_zh: string | null } | null; editorial?: Editorial | null; last_extraction: { state: ExtractionState; notice: string; at: string } | null };
 type Extraction = { state: ExtractionState; notice: string; changes: { body: boolean; date: boolean }; material: Material };
 type BatchResult = { id: string; title: string; result: Extraction | null };
 type Draft = { id: string; title_zh: string; title_en: string; status: string; updated_at: string; version: number };
@@ -65,12 +69,6 @@ const duplicateBasisLabels: Record<string, string> = { event_id: '已有事件�
 const healthLabels: Record<string, string> = { ok: '正常', degraded: '不稳定', failing: '采集失败', paused: '已暂停', unknown: '待检查' };
 const fetchLabels: Record<string, string> = { ok: '采集完成', failed: '采集失败', error: '采集失败', running: '采集中', skipped: '已齐', partial: '部分完成', aborted: '已中断' };
 const bodyReady = (a: Material) => a.body_status === 'ok' && (a.body_length ?? a.body_text?.length ?? 0) > 0;
-function PublicationDate({ material: a }: { material: Material }) {
-  if (!a.published_at) return <Badge tone="warn">发布日期待核</Badge>;
-  const value = a.publication_time;
-  if (value && /^\d{4}-\d{2}-\d{2}$/.test(value)) return <time dateTime={value}>{value}（原文仅日期）</time>;
-  return <><Time at={a.published_at} />{!value && <span>（原始精度未知）</span>}</>;
-}
 export async function loader({ request }: Route.LoaderArgs) {
   const url=new URL(request.url);
   const [overview,reviewMetrics,planning]=await Promise.all([
@@ -80,7 +78,7 @@ export async function loader({ request }: Route.LoaderArgs) {
   ]);
   return {...overview,reviewMetrics,planningMetrics:planning?.metrics??null};
 }
-export const meta = () => [{ title: '新闻材料 · Chipshow Studio' }];
+export const meta = () => [{ title: `新闻材料 · ${SITE.name}` }];
 export default function Studio({ loaderData: data }: Route.ComponentProps) {
   const [sp, setSp] = useSearchParams();
   const delivery = useDelivery();
@@ -108,7 +106,12 @@ export default function Studio({ loaderData: data }: Route.ComponentProps) {
   const extractingRef = useRef(false);
   const stopRef = useRef(false);
   const busy = actionBusy || extracting || !!generationStep;
-  const targetValid = !target.trim() || /^https:\/\/(www\.)?(chipshow\.com|chipshowledusa\.com|chipshow\.eu|unishineled\.com)(\/|$)/.test(target.trim());
+  const targetValid = !target.trim() || (() => {
+    const parsed = URL.parse(target.trim());
+    if (!parsed || parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.port) return false;
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+    return editorialOwnedDomains.includes(host);
+  })();
   const missingBodies = selected.filter(a => !bodyReady(a)).length;
   const page = studioPageLabels[tab] ?? studioPageLabels.materials;
   const nextDraft = data.drafts.find(d => d.status === 'in_review') ?? data.drafts.find(d => d.status === 'draft');
@@ -123,7 +126,7 @@ export default function Studio({ loaderData: data }: Route.ComponentProps) {
   const generationHold = missingBodies ? `还缺 ${missingBodies} 条完整正文，请先补齐或移除。`
     : inspectionHold ? inspectionHold
     : !data.generation.ready ? data.generation.reason || '写作模型尚未就绪，请检查模型连接。'
-    : !isBriefSelection && !targetValid ? '目标页面须为允许的 Chipshow 站点 HTTPS 地址。'
+    : !isBriefSelection && !targetValid ? `目标页面须为允许的 ${ACTIVE_PACK.brandName} 站点 HTTPS 地址。`
     : busy ? generationStep || '正在处理当前操作，请稍候。' : null;
   useEffect(() => {
     setSelected(items => items.map(a => data.rows.find(row => row.id === a.id) ?? a));
@@ -254,12 +257,12 @@ export default function Studio({ loaderData: data }: Route.ComponentProps) {
         <Button type="submit">筛选</Button>
       </Form>
       <p className="mb-3 text-sm leading-6 text-ink-3">先看已有分类和选题理由，再选材料。选中后可逐条成稿，或合成一期短讯。</p>
-      <div className={'grid gap-4 xl:grid-cols-2 ' + (selected.length ? 'sm:pb-40' : '')}>
+      <div className={'grid gap-4 xl:grid-cols-2 ' + (selected.length ? 'pb-48 sm:pb-40' : '')}>
         {data.rows.map(a => {
           const checked = selected.some(item => item.id === a.id);
           return <article key={a.id} className={'group min-w-0 rounded-panel border bg-surface p-5 ' + (checked ? 'border-accent' : 'border-line')}>
             <div className="mb-2 flex items-start justify-between gap-3">
-              <div className="min-w-0 pt-2 text-xs leading-5 text-ink-3"><p className="break-words font-medium">{a.source_name}</p><div className="mt-1 flex flex-wrap gap-1"><PublicationDate material={a}/></div></div>
+              <div className="min-w-0 pt-2 text-xs leading-5 text-ink-3"><p className="break-words font-medium">{a.source_name}</p><div className="mt-1 flex flex-wrap gap-1"><SourceDates material={a}/></div></div>
               <label htmlFor={'select-material-' + a.id} className="inline-flex min-h-12 shrink-0 cursor-pointer items-center gap-2 rounded-control px-2 text-xs font-medium text-ink-2">
                 <Checkbox id={'select-material-' + a.id} className="size-6" aria-label={'选择 ' + a.title} disabled={busy || selected.length >= 12 && !checked} checked={checked} onCheckedChange={value => setSelected(items => value === true ? items.length < 12 && !items.some(item => item.id === a.id) ? [...items, a] : items : items.filter(item => item.id !== a.id))}/>
                 <span>选择</span>
@@ -268,7 +271,7 @@ export default function Studio({ loaderData: data }: Route.ComponentProps) {
             <h2><Link to={'/admin/studio/materials/' + a.id} className="break-words text-[15px] font-semibold leading-6 text-ink hover:text-accent">{a.title}</Link></h2>
             <MaterialAssessment material={a}/>
             {checked && currentInspection?.materials.find(item => item.article_id === a.id)?.issues.map(issue => <p key={issue.code} className="mt-2 rounded-control bg-amber-soft px-3 py-2 text-xs leading-5 text-amber-ink">{issue.message_zh} 建议：{issue.action_zh}</p>)}
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-line-soft pt-3"><Badge tone={bodyReady(a) ? 'ok' : 'warn'}>{bodyReady(a) ? '正文可读' : '缺少正文'}</Badge><a className="inline-flex min-h-10 items-center gap-1 text-xs text-accent" href={a.url} target="_blank" rel="noreferrer">查看原文<ExternalLink className="size-3" aria-hidden="true"/></a></div>
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-line-soft pt-3"><div className="flex flex-wrap items-center gap-1.5"><Badge tone={bodyReady(a) ? 'ok' : 'warn'}>{bodyReady(a) ? '正文可读' : '缺少正文'}</Badge><Badge tone={a.editorial_verified_at ? 'ok' : 'muted'}>{a.editorial_verified_at ? '原文已核验' : '原文待核'}</Badge></div><SourceLink url={a.url} label="查看原文"/></div>
             {a.last_extraction && <p className="mt-2 break-words text-xs leading-5 text-ink-3">最近补齐：{extractionLabels[a.last_extraction.state]} · {a.last_extraction.notice}</p>}
           </article>;
         })}
@@ -288,7 +291,7 @@ export default function Studio({ loaderData: data }: Route.ComponentProps) {
         {!binding && currentInspection && <div className="rounded-control bg-bg-sunk p-3 text-sm" role="status"><p>初步识别 {currentInspection.counts.independent_events} 个事件，{currentInspection.counts.eligible_independent_events} 个符合短讯选材条件。</p>{currentInspection.duplicates.map(group => <p key={group.article_ids.join('|')} className="mt-2 text-xs leading-5 text-amber-ink">同一事件线索：{group.article_ids.map(id => currentInspection.materials.find(item => item.article_id === id)?.title ?? id).join(' / ')}。依据：{group.matched_by.map(basis => duplicateBasisLabels[basis] ?? basis).join('、')}。请核对后只保留一条。</p>)}</div>}
         <ul className="max-h-64 divide-y divide-line overflow-y-auto">{selected.map(a => {const checkedMaterial = currentInspection?.materials.find(item => item.article_id === a.id);return <li key={a.id} className="flex items-start gap-2 py-3 text-sm"><span className="min-w-0 flex-1 break-words">{a.title}<span className="mt-1 block text-xs text-ink-4">{checkedMaterial?.date_basis === 'observed_version' ? '依据新版本观察时间' : checkedMaterial?.window_days ? `新闻时效窗口 ${checkedMaterial.window_days} 天` : bodyReady(a) ? '正文可读' : '缺少正文'}</span>{checkedMaterial?.issues.map(issue => <span key={issue.code} className="mt-1 block text-xs leading-5 text-amber-ink">{issue.message_zh} 建议：{issue.action_zh}</span>)}{checkedMaterial?.issues.some(issue => ['missing_date','invalid_date','future_date','invalid_url'].includes(issue.code)) && <Link to={`/admin/studio/materials/${a.id}`} className="mt-1 inline-block text-xs text-accent">打开材料详情核对</Link>}</span><Button size="sm" tone="ghost" disabled={busy} aria-label={'移除 ' + a.title} onClick={() => setSelected(items => items.filter(item => item.id !== a.id))}>移除</Button></li>;})}</ul>
         <Button disabled={busy || !selected.length} onClick={() => { setOptionsOpen(false); void extract(); }}>{extracting ? '正在补齐…' : '补齐所选正文 / 日期'}</Button>
-        {!binding && !isBriefSelection && <><label htmlFor="material-target-url" className="block text-sm text-ink-2">目标页面（选填）<Input id="material-target-url" value={target} onChange={e => setTarget(e.target.value)} placeholder="https://www.chipshow.com/..." className="mt-2"/></label><label htmlFor="material-page-type" className="block text-sm text-ink-2">内容类型<Input id="material-page-type" value={pageType} onChange={e => setPageType(e.target.value)} className="mt-2"/></label><DirectPublish settings={publishingSettings} materialIds={selected.map(a => a.id)} disabled={busy || !data.generation.ready || missingBodies > 0} onQueued={() => {setSelected([]); setOptionsOpen(false); switchTab('tasks');}}/><p className="text-xs leading-5 text-ink-4">{delivery.wordpressWritesAllowed ? '直接上线沿用当前设置。' : '成稿后继续审稿。'}</p></>}
+        {!binding && !isBriefSelection && <><label htmlFor="material-target-url" className="block text-sm text-ink-2">目标页面（选填）<Input id="material-target-url" value={target} onChange={e => setTarget(e.target.value)} placeholder={ACTIVE_PACK.slot1Identity.primaryCanonicalOrigin ? '填写本站的 HTTPS 页面地址' : '本站尚未配置域名'} disabled={!editorialOwnedDomains.length} className="mt-2"/></label><label htmlFor="material-page-type" className="block text-sm text-ink-2">内容类型<Input id="material-page-type" value={pageType} onChange={e => setPageType(e.target.value)} className="mt-2"/></label><DirectPublish settings={publishingSettings} materialIds={selected.map(a => a.id)} disabled={busy || !data.generation.ready || missingBodies > 0} onQueued={() => {setSelected([]); setOptionsOpen(false); switchTab('tasks');}}/><p className="text-xs leading-5 text-ink-4">{delivery.wordpressWritesAllowed ? '直接上线沿用当前设置。' : '成稿后继续审稿。'}</p></>}
         {!binding && <Button disabled={busy || !selected.length || missingBodies > 0 || (!isBriefSelection && !targetValid)} onClick={async () => {await create(false); setOptionsOpen(false);}}>另存为 Agent 文件任务</Button>}
       </DialogContent></Dialog>
     </>}

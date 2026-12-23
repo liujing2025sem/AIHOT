@@ -106,6 +106,7 @@ export async function wpVerify(request: Request, base: URL, id: number, payload:
     expected === undefined || (saved?.length === expected.length && expected.every(term => saved.includes(term)));
   if (actual.status !== payload.status ||
     (payload.title !== undefined && actual.title.raw.replace(/\r\n?/g, '\n') !== payload.title.replace(/\r\n?/g, '\n')) ||
+    (payload.excerpt !== undefined && actual.excerpt?.raw.replace(/\r\n?/g, '\n') !== payload.excerpt.replace(/\r\n?/g, '\n')) ||
     (payload.content !== undefined && !sameWordPressHtml(actual.content.raw, payload.content)) ||
     !sameTerms(payload.categories, actual.categories) || !sameTerms(payload.tags, actual.tags) ||
     (payload.featured_media !== undefined && actual.featured_media !== payload.featured_media) ||

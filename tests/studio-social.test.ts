@@ -1,3 +1,4 @@
+import { verifyPage } from './studio-material-fixture.ts';
 import { tag } from './setup.ts';
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
@@ -7,7 +8,7 @@ import { deriveStudioSocial, listStudioSocial, saveStudioSocial, reviewStudioSoc
 
 after(closeDb);
 const suffix = tag(), actor = `test:social:${suffix}`, sourceId = `social-source-${suffix}`;
-const sourceBody = 'The manufacturer describes LED display operating conditions. The display installation checklist covers mounting and maintenance access.';
+const sourceBody = 'The manufacturer describes LED display operating conditions. The display installation checklist covers mounting and maintenance access. Brightness is 5000 nits.';
 before(async () => {
   await sql`INSERT INTO sources (id, name, kind, enabled) VALUES (${sourceId}, 'Synthetic LED Manufacturer', 'web_list', false)`;
 });
@@ -15,13 +16,15 @@ async function blog(approve = true) {
   const article = `social-article-${tag()}`;
   await sql`INSERT INTO articles (id, source_id, identity_key, url, title, discovered_at, timeline_at, published_at, body_status, body_text)
     VALUES (${article}, ${sourceId}, ${article}, ${`https://maker.example.test/${article}`}, 'LED display operating conditions', now(), now(), now(), 'ok', ${sourceBody})`;
+  await verifyPage(article);
   const task = await createStudioTask({ article_ids: [article] }, actor);
   const packet = (await exportStudioTask(task.id))!.request;
   const binding = packet.articles[0].binding;
   const draft = { source: binding, title_zh: '显示屏安装条件', review_zh: '据原厂介绍，显示屏安装前应核对结构和维护空间。',
     title_en: 'LED display operating conditions', body_en: `According to the manufacturer, the display installation checklist covers mounting and maintenance access.\n\nOriginal source: ${binding.url}`,
     meta_description_en: 'Manufacturer guidance for display installation.', keyword_hypothesis: 'LED display conditions',
-    evidence: [{ claim: 'The manufacturer describes display conditions.', quote: 'The manufacturer describes LED display operating conditions.' }], questions_zh: [] };
+    evidence: [{ claim: 'The manufacturer describes display conditions.', quote: 'The manufacturer describes LED display operating conditions.' },
+      {claim:'Brightness', quote:'Brightness is 5000 nits.'}], questions_zh: [] };
   await receiveStudioTask(task.id, { task_id: task.id, run_id: `social-run-${tag()}`, producer: { agent_id: 'synthetic-social-test', model: null, input_files: ['synthetic-request.json'] },
     decisions: [{ article_id: article, decision: 'KEEP', reason_zh: '合成显示屏安装资料' }], drafts: [draft] }, actor);
   const [stored] = await sql`SELECT id FROM studio_drafts WHERE task_id = ${task.id}`;
@@ -59,6 +62,8 @@ test('only approved Blogs derive independent Chinese/English social drafts; Blog
   assert.ok(output.text.includes(zh.document.blog_url));
   assert.ok(output.text.includes(zh.document.source.url));
   assert.ok(output.text.includes(zh.document.source.published_at));
+  assert.ok(output.text.includes(zh.document.source.editorial_verified_at));
+  assert.match(output.text, /采编核验/);
   assert.ok(output.characterCount > 0 && output.wordCount > 0);
   assert.equal((await listStudioSocial(row.id)).find(post => post.id === en.id)!.status, 'draft');
   const english = (await exportStudioDraft(row.id, 'md'))!;
@@ -74,6 +79,7 @@ test('post edits clear approval, require current per-issue WARN confirmations, p
   post = (await saveStudioSocial(post.id, { version: post.version, title: post.document.title,
     body: 'According to the manufacturer, brightness is 5000 nits.', blog_url: post.document.blog_url }, actor))!;
   assert.equal(post.status, 'draft');
+  assert.equal(post.gate.blocked, false);
   assert.equal(post.reviewed_at, null);
   assert.deepEqual(post.confirmations, []);
   await assert.rejects(exportStudioSocial(post.id), /独立审核/);
@@ -82,6 +88,9 @@ test('post edits clear approval, require current per-issue WARN confirmations, p
   post = (await reviewStudioSocial(post.id, { version: post.version, action: 'approve', confirmations: confirmations(post) }, actor))!;
   assert.ok((await exportStudioSocial(post.id))!.body.includes(post.document.blog_url), 'backlink survives an edited body without the link');
   await assert.rejects(saveStudioSocial(post.id, { version: post.version - 1, title: post.document.title, body: 'A stale edit.', blog_url: post.document.blog_url }, actor), /刷新/);
+  post = (await saveStudioSocial(post.id, { version: post.version, title: post.document.title,
+    body: 'According to the manufacturer, brightness is 7500 nits.', blog_url: post.document.blog_url }, actor))!;
+  assert.ok(post.gate.findings.some(f => f.ruleId === 'P3' && f.severity === 'BLOCK'));
   post = (await saveStudioSocial(post.id, { version: post.version, title: post.document.title, body: 'This is the best display.', blog_url: post.document.blog_url }, actor))!;
   assert.ok(post.gate.blocked);
   await assert.rejects(reviewStudioSocial(post.id, { version: post.version, action: 'approve', confirmations: post.issues.items.map(issue => ({ issueId: issue.id, fingerprint: issue.fingerprint })) }, actor), /否决项/);

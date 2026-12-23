@@ -4,7 +4,8 @@ import {
   pitchPath, type Material, coverageLabels, type CoverageStatus, type Fact, type Subquestion, opLabels,
   type Edit, type V2, type Prep, type PitchRow, type Run, muted, warning
 } from './studio-pitch-model';
-import { httpUrl, SourceLink } from './studio-pitch-intake';
+import { publicPitchUrl } from '@aihot/contracts/studio-pitch';
+import { SourceLink } from './material-source';
 
 export const readable = (material: Material) => !material.body_status || material.body_status === 'ok';
 export const disclosure = 'cursor-pointer break-words text-sm font-medium text-accent';
@@ -42,7 +43,7 @@ function EvidenceList({ entries, v2 }: { entries: (string | Partial<Fact>)[]; v2
 
 function EvidenceLookup({ pitch, question, run, busy }: { pitch: PitchRow; question: Subquestion; run: Run; busy: boolean }) {
   const [url, setUrl] = useState('');
-  const valid = !url.trim() || !!httpUrl(url.trim());
+  const valid = !url.trim() || !!publicPitchUrl(url.trim());
   return <form className="space-y-2" onSubmit={async e => {
     e.preventDefault();
     if (busy || !valid) return;

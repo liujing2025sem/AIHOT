@@ -27,7 +27,7 @@ test('software tutorial questions require first-party evidence; profiles do not 
   assert.equal(questionSchema.safeParse({...example,company_facts:'由询盘推断的能力'}).success,false);
 });
 test('question-map example is a proposed planning list with no asserted existing pages',()=>{
-  const seed=JSON.parse(readFileSync(new URL('../industry/question-map.example.json',import.meta.url),'utf8'));
+  const seed=JSON.parse(readFileSync(new URL('../packs/chipshow/industry/question-map.example.json',import.meta.url),'utf8'));
   assert.equal(seed.questions.length,36);
   for(const input of seed.questions){const q=questionSchema.parse(input);assert.equal(q.existing_url,'');assert.ok(q.demand_evidence.every(e=>e.type==='grill-example'));assert.ok(q.question_en);assert.ok(q.keywords_en.length>0);assert.deepEqual(new Set(q.keywords),new Set([...q.keywords_zh,...q.keywords_en]));}
 });
@@ -210,7 +210,7 @@ test('research honors a closed collection valve without external requests',async
   const old=process.env.COLLECT_ENABLED;process.env.COLLECT_ENABLED='false';
   try{
     const result=await discoverPitchEvidence([{id:'q1',zh:'问题',en:'Question',terms:['test topic']}],async()=>{throw new Error('must not import');},async()=>{throw new Error('must not search');});
-    assert.equal(result.report.state,'unavailable');assert.deepEqual(result.report.queries,[]);assert.match(result.report.failures[0].reason,/未启用/);
+    assert.equal(result.report.state,'disabled');assert.deepEqual(result.report.queries,[]);assert.deepEqual(result.report.failures,[]);
   }finally{if(old===undefined)delete process.env.COLLECT_ENABLED;else process.env.COLLECT_ENABLED=old;}
 });
 

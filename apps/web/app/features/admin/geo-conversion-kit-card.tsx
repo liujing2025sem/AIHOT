@@ -90,6 +90,7 @@ export function GeoConversionKitCard({
   const rfiBlock = rfiClarificationBlockEn ?? readiness?.rfiClarificationBlockEn ?? buildRfiClarificationBlockEn({ check: bidCheck });
 
   const crm = CHIPSHOW_CRM_WIN_BASELINE;
+  if (!crm) throw new Error('当前行业未配置商业转化依据');
   const jsonLdText = selectedAudit?.schemaCopyable ? JSON.stringify(selectedAudit.jsonLd, null, 2) : '';
   const tierMeta = TIER_LABELS[bidCheck.tier];
 

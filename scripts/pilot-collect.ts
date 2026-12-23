@@ -1,6 +1,7 @@
 // Explicit local-only collection exercise, without a worker or model execution.
 // Usage: node --env-file=.env scripts/pilot-collect.ts <receipt.json>
-import { readFileSync, writeFileSync } from 'node:fs';
+import { seedPilotSources } from './seed.ts';
+import { writeFileSync } from 'node:fs';
 import { config } from '@aihot/backend/config';
 import { sql, closeDb } from '@aihot/backend/db';
 import { collectSource } from '@aihot/backend/sources/collect';
@@ -8,16 +9,9 @@ import { stopBoss } from '@aihot/backend/jobs/queue';
 const db = new URL(config.databaseUrl);
 if (!['127.0.0.1','localhost'].includes(db.hostname) || !db.pathname.endsWith('_test')) throw Error('Use the isolated local pilot *_test database');
 if (config.modelCallsEnabled) throw Error('This collection exercise does not run models');
-const ids = ['web-macroblock-news','web-kinglight-news','web-nationstar-product-news'];
-const seed = JSON.parse(readFileSync(new URL('../industry/sources.json',import.meta.url),'utf8'));
 const results: unknown[] = [];
 try {
-  for (const id of ids) {
-    const source = seed.sources.find((s: {id:string}) => s.id === id);
-    await sql`INSERT INTO sources (id,name,kind,config,tier,first_party,owner_entity_id,participation_mode,interval_minutes,enabled,site_fulltext,syndicate_fulltext)
-      VALUES (${id},${source.name},${source.kind},${sql.json(source.config)},${source.tier},true,${source.owner_entity_id},'editorial',360,false,false,false)
-      ON CONFLICT (id) DO NOTHING`;
-  }
+  const ids = await seedPilotSources();
   // No scheduler is started. A source remains disabled before and after the manual run.
   for (let round=1;round<=2;round++) {
     for (const id of ids) {

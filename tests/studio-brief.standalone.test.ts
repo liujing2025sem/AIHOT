@@ -2,12 +2,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { packetSchema, sha256, validateResponse, responseFormat, instructions, type Packet, type Response } from '../scripts/editorial-pilot-lib.ts';
-import { briefGenerationSchema, buildBriefResponse, briefDraftSegments, evaluateBriefDraft } from '../packages/backend/src/studio/studio-brief-content.ts';
+import { briefGenerationSchema, buildBriefResponse, briefDraftSegments, evaluateBriefDraft, syncBriefSources } from '../packages/backend/src/studio/studio-brief-content.ts';
 import type { BriefMaterial } from '../packages/backend/src/studio/studio-materials.ts';
 import { composeStudioBrief, selectBriefEvents } from '../packages/backend/src/studio/studio-brief.ts';
 import { assessBriefMaterials } from '../packages/backend/src/studio/studio-brief-inspection.ts';
 import type { GateReport } from '@aihot/contracts/studio-handoff';
 import { evaluateDraft } from '../packages/backend/src/studio/editorial-gate.ts';
+import { preparePublicationCopy } from '../packages/backend/src/studio/studio-publishing-content.ts';
+import { buildStudioDocx } from '../packages/backend/src/studio/studio-docx.ts';
+import { unzipSync, strFromU8 } from 'fflate';
 import { config } from '../packages/backend/src/config.ts';
 
 const at = '2026-11-09T00:00:00.000Z';
@@ -43,6 +46,126 @@ test('five or twelve independent sources become exactly one review draft, never 
     assert.doesNotMatch(received.drafts[0].body_en, /\.cs-brief\s*\{|<style|<script|\[UPDATE\]/);
     assert.equal(briefDraftSegments(received.drafts[0]).length, n);
   }
+});
+
+test('brief footers preserve a CMS direct link, original date, observed version and verification as separate facts',()=>{
+  const {packet,generated,response}=fixture();
+  const first=packet.articles[0].binding, second=packet.articles[1].binding;
+  first.url='https://example.com/product/detail.html?catid=2&id=49#features';
+  first.editorial_verified_at='2026-11-08T19:12:33Z';
+  const [a,b]=packet.brief!.events;
+  a.date_basis='observed_version';
+  a.observed_version_at='2026-11-06T11:00:00Z';
+  b.date_basis='observed_version';
+  b.observed_version_at='2026-11-05T12:00:00Z';
+  b.publication_time=second.published_at=null;
+  const issue=buildBriefResponse(packet,generated,response.producer,'brief-verified');
+  const draft=issue.drafts[0];
+  assert.match(draft.body_en,/catid=2&amp;id=49#features/);
+  assert.match(draft.body_en,/Original source date: 2026-11-03; new version observed: 2026-11-06T11:00:00Z · Editorial verification: 2026-11-08T19:12:33Z/);
+  assert.match(draft.body_en,/Original source date: not provided; new version observed: 2026-11-05T12:00:00Z · Editorial verification: pending/);
+  assert.doesNotMatch(draft.body_en,/Editorial verification: 2026-11-09/);
+  assert.doesNotThrow(()=>validateResponse(packet,issue));
+  const docx=unzipSync(buildStudioDocx(draft.body_en));
+  assert.match(strFromU8(docx['word/document.xml']),/Editorial verification: 2026-11-08T19:12:33Z/);
+  assert.match(strFromU8(docx['word/_rels/document.xml.rels']),/detail.html\?catid=2&amp;id=49#features/);
+  const changed=structuredClone(issue);
+  changed.drafts[0].brief!.items[1].sources[0].editorial_verified_at=at;
+  assert.throws(()=>validateResponse(packet,changed),/来源版本/);
+  draft.body_en=draft.body_en.replace(first.editorial_verified_at,at);
+  assert.throws(()=>validateResponse(packet,issue),/核验时间/);
+});
+
+test('sync keeps edited copy and event order while updating primary and additional sources by identity', () => {
+  const { packet, generated, response } = fixture(6);
+  const extra = generated.items.pop()!;
+  generated.items[1].article_ids.push(extra.primary_article_id);
+  generated.items[1].evidence.push(...extra.evidence);
+  generated.items.reverse();
+  packet.articles[1].binding.editorial_verified_at = '2026-11-08T18:00:00Z';
+  const secondary = packet.articles[5].binding, observed = packet.brief!.events[5];
+  secondary.url = 'https://example.com/product/detail.html?id=49&utm_source=feed&catid=2#features';
+  observed.date_basis = 'observed_version';
+  observed.observed_version_at = '2026-11-06T11:00:00Z';
+  observed.publication_time = secondary.published_at = null;
+  const issue = buildBriefResponse(packet, generated, response.producer, 'brief-sync');
+  const draft = validateResponse(packet, issue).drafts[0];
+  draft.body_en = draft.body_en.replace('Maker 2 says', '<em>According to Maker 2</em>,')
+    .replace('catid=2&amp;id=49#features', 'id=49&amp;utm_source=feed&amp;catid=2#features')
+    .replace('2026-11-03 · Editorial verification: pending', '2026-11-03')
+    .replace('2026-11-06T11:00:00Z · Editorial verification: pending', '2026-11-06T11:00:00Z');
+  draft.review_zh += '\n编辑已核对扫描条件。';
+  assert.throws(() => validateResponse(packet, { ...issue, drafts: [draft] }), /核验时间/);
+  const original = structuredClone(draft), current = structuredClone(packet);
+  current.articles[4].binding.editorial_verified_at = '2026-11-10T01:00:00Z';
+  current.articles[1].binding.editorial_verified_at = '2026-11-10T02:00:00Z';
+  current.articles[5].binding.editorial_verified_at = '2026-11-10T03:00:00Z';
+  current.articles[0].binding.editorial_verified_at = '2026-11-10T04:00:00Z';
+  const before = structuredClone(current);
+  const synced = syncBriefSources(draft, current);
+  const expected = buildBriefResponse(current, generated, response.producer, 'brief-sync').drafts[0];
+  assert.deepEqual(synced, { ...expected, review_zh: draft.review_zh,
+    body_en: expected.body_en.replace('Maker 2 says', '<em>According to Maker 2</em>,') });
+  assert.match(synced.body_en, /catid=2&amp;id=49#features"[^>]*>Additional source<\/a> · Original source date: not provided; new version observed: 2026-11-06T11:00:00Z · Editorial verification: 2026-11-10T03:00:00Z/);
+  assert.doesNotThrow(() => validateResponse(current, { ...issue, drafts: [synced] }));
+  assert.deepEqual(syncBriefSources(synced, current), synced);
+  assert.deepEqual(draft, original);
+  assert.deepEqual(current, before);
+});
+
+test('sync rejects version drift, displaced sources, false dates and damaged brief structure', () => {
+  const { packet, response } = fixture();
+  const draft = validateResponse(packet, response).drafts[0];
+  const current = structuredClone(packet);
+  current.articles[0].binding.editorial_verified_at = at;
+  for (const change of [{ revision: 2 }, { content_sha256: '0'.repeat(64) }, { published_at: null }, { url: 'https://example.com/other' }]) {
+    const changed = structuredClone(current);
+    Object.assign(changed.articles[2].binding, change);
+    assert.throws(() => syncBriefSources(draft, changed), /来源版本/);
+  }
+  assert.throws(() => syncBriefSources({ ...draft, source: packet.articles[1].binding }, current), /主身份/);
+  assert.throws(() => syncBriefSources(draft, { ...current, brief: undefined }), /选材快照/);
+  const reordered = structuredClone(draft);
+  const [, second, third] = reordered.brief!.items;
+  [second.sources, third.sources] = [third.sources, second.sources];
+  assert.throws(() => syncBriefSources(reordered, current), /原文链接/);
+  const edit = (body_en: string) => syncBriefSources({ ...draft, body_en }, current);
+  assert.throws(() => edit(draft.body_en.replace('driver-2', 'driver-3')), /原文链接/);
+  assert.throws(() => edit(draft.body_en.replace('2026-11-03', '2026-11-04')), /原文日期/);
+  assert.throws(() => edit(draft.body_en.replace('pending', at)), /核验时间/);
+  assert.throws(() => edit(draft.body_en.replace('pending</p>', 'pending')), /段落边界/);
+  assert.throws(() => edit(draft.body_en.replace(/<li[^>]*>.*?<\/li>/, '')), /结构/);
+  assert.throws(() => edit(draft.body_en.replace(/<p class="cs-brief-source">.*?<\/p>/, '')), /信源数量/);
+});
+
+test('an additional brief source cannot use a landing page, replace the anchor or falsify its clock',()=>{
+  const {packet,generated,response}=fixture();
+  const source=packet.articles[2].binding;
+  const build=()=>buildBriefResponse(packet,generated,response.producer,'brief-bad-link');
+  for(const url of ['https://example.com/','https://example.com/news','https://vertexaisearch.cloud.google.com/grounding-api-redirect/test']) {
+    source.url=url;
+    assert.throws(build,/HOMEPAGE_NOT_SOURCE|PROXY_REDIRECT_URL_FORBIDDEN/);
+  }
+  source.url='https://example.com/driver-3';
+  const swapped=structuredClone(response);
+  swapped.drafts[0].body_en=swapped.drafts[0].body_en.replace('>Original source</a>','></a>Original source');
+  assert.throws(()=>validateResponse(packet,swapped),/原文链接/);
+  packet.brief!.events[2].publication_time='2026-11-05';
+  assert.throws(build,/calendar date changed/);
+});
+
+test('site copy and corrections keep every brief event with its own evidence and source clock',()=>{
+  const {packet,response}=fixture();
+  const draft=response.drafts[0];
+  const copy=preparePublicationCopy({draft,packet});
+  assert.ok(copy.html.includes('In 5 seconds'));
+  assert.equal((copy.html.match(/class="cs-brief-source"/g)??[]).length,5);
+  assert.equal((copy.html.match(/Editorial verification: pending/g)??[]).length,5);
+  assert.equal(copy.issues.some(i=>i.code==='editorial_block'),false);
+  const correction=(body_en:string)=>preparePublicationCopy({draft:{...draft,body_en},packet,correction:true,html:true});
+  assert.doesNotThrow(()=>correction(copy.html));
+  assert.throws(()=>correction(copy.html.replace('https://example.com/driver-4','https://example.com/')),/原文链接|HOMEPAGE_NOT_SOURCE/);
+  assert.throws(()=>correction(copy.html.replace('Editorial verification: pending','Editorial verification: 2026-11-09T00:00:00Z')),/核验时间/);
 });
 
 test('brief membership cannot weaken legacy per-source draft count or source evidence', () => {
@@ -145,6 +268,21 @@ test('14/30 windows, already-published items and undated references are real pre
   assert.throws(() => selectBriefEvents(twenty, ids, at), /14 天/);
   const stale = structuredClone(materials); stale[0].published_at = '2026-09-01';
   assert.throws(() => selectBriefEvents(stale, ids, at), { message: `“${stale[0].title.slice(0, 45)}”：已超过这类新闻的 30 天时效窗口。` });
+
+  // Exact 14/15d project_market and 30/31d upstream_update boundaries.
+  const proj14 = structuredClone(materials);
+  proj14[0].title = 'Maker announces a stadium installation';
+  proj14[0].published_at = '2026-10-26T00:00:00.000Z';
+  assert.equal(selectBriefEvents(proj14, ids, at).length, 5);
+  const proj15 = structuredClone(proj14);
+  proj15[0].published_at = '2026-10-25T00:00:00.000Z';
+  assert.throws(() => selectBriefEvents(proj15, ids, at), /14 天/);
+  const up30 = structuredClone(materials);
+  up30[0].published_at = '2026-10-10T00:00:00.000Z';
+  assert.equal(selectBriefEvents(up30, ids, at).length, 5);
+  const up31 = structuredClone(up30);
+  up31[0].published_at = '2026-10-09T00:00:00.000Z';
+  assert.throws(() => selectBriefEvents(up31, ids, at), /30 天/);
 });
 
 test('a proven new software version retains unknown publication date and can follow an older same-URL version', () => {
@@ -195,6 +333,10 @@ test('event gates use only that event sources and preserve full-document and sou
     ] };
   });
   assert.equal(calls.length, 9);
+  for(const call of calls) for(const article of call.articles) {
+    const exact=packet.articles.find(a=>a.binding.article_id===article.binding.article_id)!;
+    assert.equal(article.body_text,exact.body_text,'the signed source body must not include other articles or extra newlines');
+  }
   const scopedCalls = calls.slice(0, -1);
   assert.ok(scopedCalls.every(call => call.articles.length === 1));
   for (let i = 0; i < 5; i++) assert.ok(scopedCalls.some(call => call.articles[0].binding.article_id === packet.articles[i].binding.article_id));

@@ -1,3 +1,4 @@
+import { ACTIVE_PACK } from '@aihot/site/pack';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
@@ -10,6 +11,7 @@ import type { Sql, Tx } from '../db.ts';
 import { sha256, stableJson } from '../lib/ids.ts';
 import {
   auditRecord,
+  geoSite,
   belongsToSite,
   configRecord,
   indexRecord,
@@ -45,7 +47,7 @@ const emptyConfig = (): Config => ({
   schemaVersion: 1,
   revision: 0,
   plan: null,
-  brand: { aliases: ['Chipshow'], competitors: [], narratives: [] },
+  brand: { aliases: [ACTIVE_PACK.brandName], competitors: [], narratives: [] },
   lastRequest: null,
   updatedAt: null,
 });
@@ -66,12 +68,14 @@ export function decode<T>(schema: z.ZodType<T>, value: unknown, latest: number =
   return data.data;
 }
 export async function withSiteTx<T>(db: Sql, site: Site, fn: (tx: Tx) => Promise<T>): Promise<T> {
+  geoSite.parse(site);
   return db.begin(async (tx) => {
     await tx`SELECT pg_advisory_xact_lock(${NS_GEO_V4}::integer, hashtext(${site}))`;
     return fn(tx);
   }) as Promise<T>;
 }
 export async function readSiteState(tx: Tx, site: Site): Promise<SiteState> {
+  geoSite.parse(site);
   const configuration = key('config', site),
     indexKey = key('index', site),
     keys = [configuration, indexKey];
@@ -116,12 +120,13 @@ function siteFromHost(raw: string | undefined): Site | null {
 }
 
 export function assertDraftBelongsToSite(site: Site, row: DraftParent, expectedVersion?: number) {
+  geoSite.parse(site);
   const request = decode(taskRequest, row.taskRequest);
   const writing = request.writing;
   const declaredSite = siteFromHost(writing?.site);
   const targetSite = siteFromHost(writing?.target_url);
-  if (writing?.site && !declaredSite) throw new GeoProblem(409, '父稿属于非 Chipshow 站点');
-  if (writing?.target_url && !targetSite) throw new GeoProblem(409, '父稿目标地址不属于 Chipshow 站点');
+  if (writing?.site && !declaredSite) throw new GeoProblem(409, ACTIVE_PACK.slot4Editorial.auditNonBrandParentErrorZh);
+  if (writing?.target_url && !targetSite) throw new GeoProblem(409, ACTIVE_PACK.slot4Editorial.auditNonBrandUrlErrorZh);
   if (declaredSite && targetSite && declaredSite !== targetSite)
     throw new GeoProblem(409, '父稿站点与目标地址不一致');
   const oldPages = [writing?.target_url, request.pitch?.existing_url, request.editorial_plan?.existing_url].flatMap(raw => raw ? [raw] : []);
@@ -181,6 +186,7 @@ export async function editConfig(
 export async function updateConfig(
   db: Sql, site: Site, input: z.infer<typeof configWrite>, actor: string, asOf: string,
 ) {
+  if (input.plan.targets.some(t => !belongsToSite(t.url, site))) throw new GeoProblem(422, '网址不属于当前站点，或属于独立的语言站');
   const { config } = await editConfig(db, site, input, actor, asOf, async (current, tx) => {
     const { plan, brand, unlocks = [] } = input;
     const same = current.plan?.version === plan.version;
@@ -294,7 +300,7 @@ export function prepareRun(
   const run: Run = {
     schemaVersion: input.answers.some(a => a.links !== undefined) ? RUN_SCHEMA_VERSION : SCHEMA_VERSION,
     id: input.requestId, site, createdAt: asOf, plan,
-    aliases: [...new Set(['Chipshow', ...brand.aliases])], competitors: brand.competitors, input,
+    aliases: [...new Set([ACTIVE_PACK.brandName, ...brand.aliases])], competitors: brand.competitors, input,
     ...(report ? { report } : {}),
   };
   return { run, hash, replayed: false };

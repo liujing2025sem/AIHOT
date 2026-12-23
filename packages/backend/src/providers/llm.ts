@@ -2,6 +2,7 @@
 // deployment names in LLM_BASE_URL / LLM_API_KEY / LLM_MODEL, and every capability uses it unless the
 // site, an environment variable or the admin's model page picks one of the site's named presets
 // (site/models.ts).
+import { ACTIVE_PACK } from "@aihot/site/pack";
 import type { z } from "zod";
 import type { ModelPreset } from "@aihot/contracts/site-config";
 import { PRESETS } from "@aihot/site/models";
@@ -124,7 +125,7 @@ function isConnectFailure(error: unknown): boolean {
   return ["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "UND_ERR_CONNECT_TIMEOUT", "CERT_HAS_EXPIRED"].includes(code ?? "");
 }
 
-const USER_AGENT = 'chipshow-studio/0.1';
+const USER_AGENT = ACTIVE_PACK.slot1Identity.organization.crawlerUserAgent;
 function transportHeaders<S extends z.ZodType>(opts: ChatJsonOptions<S>, spec: ModelSpec, baseUrl: string): Record<string, string> {
   if (opts.sessionId !== undefined && !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(opts.sessionId)) throw new ModelUnavailableError('Invalid sessionId');
   const url = new URL(baseUrl);

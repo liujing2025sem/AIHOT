@@ -1,3 +1,4 @@
+import { ACTIVE_PACK } from '@aihot/site/pack';
 import { readFileSync } from 'node:fs';
 import { escapeUTF8 as escape } from 'entities';
 
@@ -29,7 +30,7 @@ export function energySvg(costLine:string) {
 export function salesPdf(heading:string, sections:readonly {heading:string; lines:string[]}[]) {
   const literal = (s:string) => s.replaceAll('–','-').replaceAll('×','x').replaceAll('·','/').replace(/[()\\]/g,'\\$&');
   const line = (s:string, y:number, size:number) => `BT /F1 ${size} Tf 44 ${y} Td (${literal(s)}) Tj ET\n`;
-  let stream = '0.10 0.23 0.24 rg\n' + line('CHIPSHOW    /    PROJECT ENGINEERING',745,12) + line(heading,690,24);
+  let stream = '0.10 0.23 0.24 rg\n' + line(ACTIVE_PACK.slot1Identity.pdfHeaderText,745,12) + line(heading,690,24);
   let y = 630;
   for (const section of sections) {
     stream += line(section.heading,y,17);

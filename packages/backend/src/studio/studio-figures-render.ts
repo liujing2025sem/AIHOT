@@ -1,3 +1,4 @@
+import { ACTIVE_PACK } from '@aihot/site/pack';
 import { load } from 'cheerio';
 import sharp from 'sharp';
 
@@ -186,7 +187,7 @@ export function renderDeterministicFigure(layout: FigureLayout, alt: string, rep
   const { width: w, height: h } = DETERMINISTIC_FIGURE_SIZE;
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" role="img" aria-labelledby="figure-title" font-family="Segoe UI, Arial, sans-serif">`
     + `<title id="figure-title">${xml(alt)}</title><g transform="scale(${w / width})">` + rect(0, 0, width, height, paper) + content
-    + text(1136, 628, 'CHIPSHOW', 14, muted, 'end', 'letter-spacing="3"') + '</g></svg>';
+    + text(1136, 628, ACTIVE_PACK.slot1Identity.brandFooterWatermark, 14, muted, 'end', 'letter-spacing="3"') + '</g></svg>';
 }
 
 /** Rasterize the deterministic SVG without launching a browser. */

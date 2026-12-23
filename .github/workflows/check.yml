@@ -5,7 +5,7 @@ name: Check
 
 on:
   push:
-    branches: [main]
+    branches: [main, ci/v6-20261223]
   pull_request:
   workflow_dispatch:
 
@@ -46,15 +46,21 @@ jobs:
 
       - name: Install
         run: npm ci --no-audit --no-fund
-      - name: Online migration safety
-        # New migrations against the PR base: deployed ones unchanged, no whole-table rewrite or blocking index in a release.
+      - name: Compare release with its previous revision
         env:
-          MIGRATION_BASE: ${{ github.event.pull_request.base.sha || github.sha }}
-        run: node scripts/check-migrations.ts --base "$MIGRATION_BASE"
-      - name: Production file sizes
-        env:
-          SIZE_BASE: ${{ github.event.pull_request.base.sha || github.event.before || github.sha }}
-        run: npm run check:size -- --base "$SIZE_BASE"
+          CHANGE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          base="$CHANGE_BASE"
+          if [[ -z "$base" || "$base" =~ ^0+$ ]]; then
+            base="$(git rev-parse HEAD^)"
+          fi
+          node scripts/check-migrations.ts --base "$base"
+          npm run check:size -- --base "$base"
+      - name: Verify the industry projection and dependencies
+        run: |
+          node scripts/aihot-pack.ts validate --all
+          node scripts/aihot-pack.ts verify-sync
+          npm run check:architecture
       - name: PostgreSQL backup tools
         # 恢复测试需要与 PostgreSQL 17 服务匹配的客户端，不能依赖 runner 的默认版本。
         run: |
@@ -131,7 +137,8 @@ jobs:
           docker compose ps
           docker compose run --rm --no-deps --entrypoint node setup scripts/smoke.ts --base http://web:3000
           docker compose run --rm --no-deps --entrypoint node setup --input-type=module -e "import { buildFigure } from './packages/backend/src/studio/studio-figures.ts'; const f=await buildFigure({template:'layer-stack',params:{columns:['MiP']},alt_en:'',caption_en:''},[]); if(!f.usable||!f.png.length)throw Error(f.notes.join(';')); console.log('Production image render:',f.score.total,'points,',f.png.length,'bytes');"
-          docker compose exec -T db psql -U aihot -d aihot -Atc "select count(*) from sources" | grep -qx "$(node -p "require('./industry/sources.json').sources.length")"
+          expected="$(docker compose run --rm -T --no-deps --entrypoint node setup --input-type=module -e "import {sourceConfig} from '@aihot/backend/industry';console.log(sourceConfig.sources.length)")"
+          docker compose exec -T db psql -U aihot -d aihot -Atc "select count(*) from sources" | grep -Fxq "$expected"
       - name: Logs
         if: failure()
         run: docker compose logs --tail 80

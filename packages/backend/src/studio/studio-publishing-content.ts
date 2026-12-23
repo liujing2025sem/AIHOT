@@ -1,17 +1,20 @@
+import { ACTIVE_PACK } from '@aihot/site/pack';
 import { assertPublicEnglish } from '@aihot/site/editorial';
-import { publicHtmlText } from './studio-reviewed-html.ts';
+import { publicHtmlText, renderedCopyText } from './studio-reviewed-html.ts';
 import { isIP } from 'node:net';
 import { load } from 'cheerio';
 import { marked } from 'marked';
 import sanitizeHtml from 'sanitize-html';
 import { ENTITIES } from '@aihot/industry/taxonomy';
-import type { Packet, EditorialDraft, Finding } from '@aihot/contracts/studio-handoff';
+import { sameSourceBinding, type Packet, type EditorialDraft, type Finding } from '@aihot/contracts/studio-handoff';
+import { scanDecodedPii } from '@aihot/contracts/provenance';
 import { config } from '../config.ts';
 import { isBlockedAddress } from '../lib/url.ts';
 import { evaluateDraft } from './editorial-gate.ts';
+import { editorialProvenanceFindings, evaluateDraftProvenance } from '../editorial/provenance.ts';
 import { companyFactRules } from './studio-company-facts.ts';
 import { redactPitch } from './studio-pitch-evidence.ts';
-import { publicationStatus } from './studio-publication.ts';
+import { publicationStatus, sourceReference } from './studio-publication.ts';
 
 export type PublicationIssue = { code: string; message: string };
 const words = (text: string) => [...text.matchAll(/[a-zA-Z]+(?:['’-][a-zA-Z]+)*/g)];
@@ -115,7 +118,7 @@ function copiedSpans(text: string, windows: Set<string>) {
 }
 
 function attributable(text: string, findings: Finding[], draft: EditorialDraft, packet: Packet) {
-  if (findings.some(f => /明确否定|明确禁止|不能人工放行|尚无对应工程确认|没有获得工程确认|不能署名/.test(f.reason))) return null;
+  if (findings.some(f => /^P[1-5]$/.test(f.ruleId) || /明确否定|明确禁止|不能人工放行|尚无对应工程确认|没有获得工程确认|不能署名/.test(f.reason))) return null;
   if (/\b(?:we|our|us)\b/i.test(text)) return null;
   const normalized = comparable(text).replace(/[.!?]+$/, '');
   const tokens = [...new Set(words(normalized).map(m => m[0]).filter(w => w.length >= 4))];
@@ -139,8 +142,22 @@ function attributable(text: string, findings: Finding[], draft: EditorialDraft, 
 type Part = { start: number; end: number; text: string };
 type Edit = { start: number; end: number; value: string };
 
-function htmlText(html: string, keepImages: boolean) {
+// Sentence edits cannot reach attributes. Preserve a public link if only its token needs removal.
+function publicAttribute(attr: string, value: string) {
+  if (sensitive(value)) return null;
+  const hits = scanDecodedPii(value);
+  if (!hits.length) return value;
+  if (attr !== 'href' || hits.some(hit => hit.kind !== 'SECRET_QUERY_TOKEN')) return null;
+  const link = URL.parse(value);
+  if (!link) return null;
+  for (const key of [...link.searchParams.keys()]) if (key.toLowerCase() === 'token') link.searchParams.delete(key);
+  return scanDecodedPii(link.href).length ? null : link.href;
+}
+
+function htmlText(html: string, keepImages: boolean, regenerateSource: boolean) {
   const $ = load(sanitizeHtml(html, purifier), {}, false);
+  // A generated citation is not retained article copy and cannot raise the 60% threshold.
+  if (regenerateSource) $('p.cs-editorial-source').remove();
   const nodes: (Part & { set: (value: string) => void })[] = [];
   let text = '';
   const newline = () => { if (text && !text.endsWith('\n')) text += '\n'; };
@@ -164,13 +181,16 @@ function htmlText(html: string, keepImages: boolean) {
   let removedSensitive = false;
   $('*').each((_i, el) => {
     if (!('attribs' in el)) return;
-    for (const [attr, value] of Object.entries(el.attribs)) if (sensitive(value)) {
+    for (const [attr, value] of Object.entries(el.attribs)) {
+      const cleaned = publicAttribute(attr, value);
+      if (cleaned === value) continue;
       removedSensitive = true;
-      if (el.name === 'img' && attr === 'src') $(el).remove();
+      if (cleaned !== null) $(el).attr(attr, cleaned);
+      else if (el.name === 'img' && attr === 'src') $(el).remove();
       else $(el).removeAttr(attr);
     }
   });
-  return { text, removedImages, removedSensitive, apply(edits: Edit[]) {
+  return { text, visible: publicHtmlText($), removedImages, removedSensitive, apply(edits: Edit[]) {
     for (const node of nodes) {
       let value = node.text;
       for (const edit of edits.toReversed()) {
@@ -193,6 +213,7 @@ export function preparePublicationCopy(input: {
 }) {
   const { draft, packet } = input;
   const rules = companyFactRules().rules;
+  const signOffPattern = new RegExp(ACTIVE_PACK.slot4Editorial.engineeringSignOffPattern, 'i');
   const notes = new Map<string, PublicationIssue>();
   const note = (code: string, message: string) => notes.set(code, { code, message });
   const sourceNames = packet.articles.map(a => a.source_name.trim().replace(/\s+(?:Product\s+)?News$/i, '')).filter(Boolean);
@@ -205,13 +226,38 @@ export function preparePublicationCopy(input: {
   const sources = packet.articles.filter(a => !ownHost || new URL(a.binding.url).hostname.replace(/^www\./, '') !== ownHost);
   const windows = sourceWindows(sources);
   const rendered = input.html ? draft.body_en : marked.parse(draft.body_en, { async: false });
-  const body = htmlText(rendered, !!input.correction);
+  const regenerateSource = !draft.brief && !input.existingUrl;
+  const body = htmlText(rendered, !!input.correction, regenerateSource);
+  // Check the original visible words before sentence removal can erase a wrong brand or title.
+  assertPublicEnglish({ ...draft, body_en: body.visible }, packet.writing?.site, renderedCopyText);
   if (body.removedImages) note('original_image', '已移除未核验的原始图片。');
   if (body.removedSensitive) note('secret', '已移除密钥或内部地址。');
-  const plain = { ...draft, body_en: body.text };
-  const gate = input.correction ? [] : evaluateDraft(
-    { ...packet, ...(packet.pitch ? { pitch: { ...packet.pitch, fragments_plan: undefined } } : {}) }, plain,
-  ).findings.filter(f => f.severity === 'BLOCK' && /^D(?:[1-9]|10)$/.test(f.ruleId));
+  const scopedPacket = { ...packet, ...(packet.pitch ? { pitch: { ...packet.pitch, fragments_plan: undefined } } : {}) };
+  // A brief needs its event structure. Flattening it loses evidence boundaries and removes its summary.
+  const checkBrief = (copy: EditorialDraft) => {
+    const block = evaluateDraft(scopedPacket,copy,{reviewLanguage:'en'}).findings.find(f=>f.severity==='BLOCK');
+    if (block) throw new Error(block.reason);
+  };
+  let gate: Finding[] = [];
+  if (draft.brief) {
+    checkBrief(draft);
+  } else {
+    const invalid = evaluateDraftProvenance(scopedPacket, draft, { reviewLanguage: 'en' }).findings
+      .find(f => f.severity === 'BLOCK' && (f.ruleId === 'P1' || f.field === 'targetSite'));
+    if (invalid) throw new Error(`[${invalid.code}] ${invalid.reasonZh} ${invalid.repairZh}`);
+    const original = packet.articles.find(a => a.binding.article_id === draft.source.article_id)?.binding;
+    if (!original || !sameSourceBinding(original, draft.source)) {
+      throw new Error('来源版本、原文地址或核验时间与原件不一致，请重新核对。');
+    }
+    const plain = { ...draft, body_en: body.text };
+    const findings = input.correction
+      ? editorialProvenanceFindings(scopedPacket,plain,{reviewLanguage:'en'})
+      : evaluateDraft(scopedPacket,plain,{reviewLanguage:'en'}).findings;
+    // Redacted contact evidence deliberately has no original offsets. Locate it per sentence below.
+    gate = findings.filter(f => f.severity === 'BLOCK' && !(f.ruleId === 'P5' && f.quote.startsWith('[REDACTED_PII:')));
+    const sourceError = gate.find(f=>f.ruleId==='P1');
+    if (sourceError) throw new Error(sourceError.reason);
+  }
 
   function edit(text: string, field: 'body_en' | 'title_en' | 'meta_description_en') {
     const copies = copiedSpans(text, windows);
@@ -225,7 +271,7 @@ export function preparePublicationCopy(input: {
       const risk = companyRisk(value, sourceNames);
       const copied = copies.some(copy => overlap(span, copy));
       const privateValue = sensitive(value) || keys.some(key => overlap(span, key));
-      const unsigned = fakeEngineer && /(?:reviewed|approved|verified|validated|signed off)\s+by\s+(?:the\s+)?(?:Chipshow\s+)?engineering(?:\s+team)?|齐普工程(?:团队|师)(?:审核|审阅|确认)/i.test(value);
+      const unsigned = fakeEngineer && signOffPattern.test(value);
       const unconfirmed = !input.correction && (withheld.some(n => hasTerm(value, n)) ||
         noConfirm.some(r => comparable(value).includes(comparable(r.match))));
       const hits = gate.filter(f => f.field === field && overlap(span, f));
@@ -243,6 +289,12 @@ export function preparePublicationCopy(input: {
         continue;
       }
       const cleaned = redactContact(value);
+      if (scanDecodedPii(cleaned).length) {
+        note('privacy', '已移除仍含隐私信息的句子。');
+        changes.push({ ...span, value: '' });
+        removed += value.replace(/\s/g, '').length;
+        continue;
+      }
       const start = span.start + span.text.indexOf(value);
       if (cleaned !== value) {
         note('privacy', '已替换个人联系方式或姓名。');
@@ -264,7 +316,8 @@ export function preparePublicationCopy(input: {
   let title = flatten(draft.title_en, 'title_en');
   let description = flatten(draft.meta_description_en, 'meta_description_en');
   const edited = edit(body.text, 'body_en');
-  const { html, visible } = body.apply(edited.changes);
+  const cleaned = body.apply(edited.changes);
+  let html = cleaned.html;
   const characters = body.text.replace(/\s/g, '').length;
   const retained = characters ? Math.max(0, 1 - edited.removed / characters) : 0;
   const news = publicationStatus(draft);
@@ -273,6 +326,19 @@ export function preparePublicationCopy(input: {
     if (description && !/^unconfirmed report[.:]/i.test(description)) description = 'Unconfirmed report. ' + description;
   }
   if (!title && html) title = 'Industry update';
-  assertPublicEnglish({ title_en: title, meta_description_en: description, body_en: visible }, packet.writing?.site);
+  assertPublicEnglish({ title_en: title, meta_description_en: description, body_en: cleaned.visible }, packet.writing?.site);
+  if (draft.brief) {
+    checkBrief({ ...draft, title_en:title, meta_description_en:description, body_en:html });
+  } else if (html && regenerateSource) {
+    // Live upgrades are exact reviewed patches. For articles regenerate the source instead of trusting edited HTML.
+    const { url, date, verification } = sourceReference(draft.source);
+    if (sensitive(url) || scanDecodedPii(url).length) throw new Error('信源链接含个人信息、密钥或内部地址，禁止公开。');
+    const $ = load(html, {}, false);
+    const footer = $('<p class="cs-editorial-source"></p>');
+    footer.append($('<a rel="noopener">Original source</a>').attr('href',url));
+    footer.append($('<span></span>').text(` · Original source date: ${date.label} · ${verification}`));
+    $.root().append(footer);
+    html = $.html();
+  }
   return { title, description, html, retained, issues: [...notes.values()] };
 }

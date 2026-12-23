@@ -1,6 +1,7 @@
 import { Suspense, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { RingMark, Wordmark } from '@aihot/site/brand/Logo.tsx';
 import { SITE } from '@aihot/site';
+import { ACTIVE_PACK } from '@aihot/site/pack';
 import { Await, Link, Outlet, useLocation, useNavigation, type ShouldRevalidateFunction } from 'react-router';
 import { Activity, BookOpenText, ChevronDown, ChevronRight, Files, House, Layers3, ListChecks, LogOut, Menu, Newspaper, PanelLeftClose, PanelLeftOpen, Rss, ScanSearch, Settings2, Share2, ShieldCheck, SlidersHorizontal, Unplug, X, type LucideIcon } from 'lucide-react';
 import type { Route } from './+types/layout';
@@ -97,7 +98,7 @@ export default function AdminLayout({ loaderData }: Route.ComponentProps) {
       <aside id="studio-sidebar" ref={sidebar} className="studio-sidebar" popover={mobile ? 'auto' : undefined}
         role={mobile ? 'dialog' : undefined} aria-label="工作台导航">
         <div className="studio-brand">
-          <Link to="/admin/workbench" aria-label="Chipshow 工作台" onClick={closeNavigation}>
+          <Link to="/admin/workbench" aria-label={`${ACTIVE_PACK.brandName} 工作台`} onClick={closeNavigation}>
             <RingMark className="size-8 text-accent"/>{!compact && <Wordmark size={23}/>}
           </Link>
           <button type="button" className="lg:hidden" popoverTarget="studio-sidebar" popoverTargetAction="hide" aria-label="关闭导航"><X/></button>

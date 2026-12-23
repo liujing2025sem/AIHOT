@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { z } from 'zod';
-import { ruleIds, type Rule, type Site } from '@aihot/contracts/geo-v4';
+import { ACTIVE_PACK } from '@aihot/site/pack';
+import { ruleIds, runRecord, type Rule, type Site } from '@aihot/contracts/geo-v4';
+import { citationRadarResponse } from '@aihot/contracts/geo-v5';
 import { buildCitationRadar, citationRadarInputSchema } from '@aihot/backend/studio/geo-citation-radar';
+import { projectCitationRadar } from '@aihot/backend/studio/geo-v5-service';
 import {
   buildFourPartRemediations, fourPartRemediationsInputSchema,
 } from '@aihot/backend/studio/geo-audit-remediator';
@@ -78,7 +81,198 @@ test('gap requires a cited rival without Chipshow in the NC answer or its citati
     conceptId: 'gap', engineId: 'chatgpt', prompt: 'How many cabinets fit gap?', competitors: ['Rival'],
   }]);
   assert.ok(!result.seedingTargets.some(t => t.domain.endsWith('rival.test')));
+  assert.equal(result.brandCoverage.mentions,2);
+  assert.equal(result.ncAnswers,5);
+  assert.deepEqual(result.brandCoverage.linkOnly.map(g => g.conceptId),['ours']);
+  const mixed = buildCitationRadar({site:'global',aliases,competitors,observations:[
+    answer('cited-only',[globalPage,globalPage+'?utm_source=x']),
+    {...answer('named-with-link',[globalPage]), text:'Chip Show is listed.'},
+    {...answer('links-only',[]),links:[globalPage]},
+    answer('regional',[euPage]), {...answer('branded',[globalPage]),track:'BC'},
+  ]});
+  assert.equal(mixed.brandCoverage.mentions,1);
+  assert.deepEqual(mixed.brandCoverage.linkOnly.map(g => g.conceptId),['cited-only']);
+  assert.deepEqual(mixed.unverifiedSiteLinks,[{
+    conceptId:'links-only', engineId:'chatgpt', prompt:'How many cabinets fit links-only?', urls:[globalPage],
+  }]);
+  assert.equal(mixed.ncAnswers,4);
   assert.equal(buildCitationRadar({ site: 'global', aliases, competitors, observations: [answer('other', [rival, euPage])] }).gapPrompts.length, 1);
+});
+
+test('structured citations and unverified answers.links stay strictly separate without duplication, brief leakage, or erased rival stats', () => {
+  const rival = 'https://help.rival.test/board';
+  const reddit = 'https://www.reddit.com/r/led/comments/1/guide';
+  const structured = (url: string, factId: string, quote: string) => ({ url, factId, quote });
+  const run = runRecord.parse({
+    schemaVersion: 2,
+    site: 'global',
+    id: 'run-links-separation',
+    createdAt: time,
+    plan: {
+      version: 1,
+      cadenceDays: 7,
+      engines: ['chatgpt', 'gemini'],
+      targets: [],
+      concepts: [
+        { conceptId: 'both', topic: 'fit', track: 'NC', prompt: 'How to size a stadium cabinet frame?', rankEligible: true, factIds: [] },
+        { conceptId: 'links-only', topic: 'power', track: 'NC', prompt: 'How to plan display breaker capacity?', rankEligible: true, factIds: [] },
+        { conceptId: 'rival-and-link', topic: 'thermal', track: 'NC', prompt: 'How to dissipate cabinet heat outdoors?', rankEligible: true, factIds: [] },
+        { conceptId: 'named-and-link', topic: 'service', track: 'NC', prompt: 'How to plan front service clearance?', rankEligible: true, factIds: [] },
+        { conceptId: 'third-party-and-link', topic: 'rigging', track: 'NC', prompt: 'How to inspect rigging load paths?', rankEligible: true, factIds: [] },
+        { conceptId: 'branded-link', topic: 'brand', track: 'BC', prompt: 'Does Chipshow support front service?', rankEligible: false, factIds: [] },
+      ],
+    },
+    aliases,
+    competitors: [{ name: 'Rival', domains: ['rival.test'], aliases: [] }],
+    input: {
+      requestId: '20123456-7890-4123-8123-123456789099',
+      planVersion: 1,
+      windowStart: '2026-12-01T00:00:00Z',
+      windowEnd: time,
+      auditIds: [],
+      supersedesRunId: null,
+      answers: [
+        {
+          conceptId: 'both', engineId: 'chatgpt', observedAt: time, text: 'Compare structural cabinet sizes.',
+          rank: 'NONE', claims: [],
+          citations: [structured(globalPage, 'PM-F01', '640 × 480 mm')],
+          links: [globalPage, globalPage + '?utm_source=dup', 'https://www.chipshow.com/extra/'],
+        },
+        {
+          conceptId: 'both', engineId: 'gemini', observedAt: time, text: 'Compare structural cabinet sizes.',
+          rank: 'NONE', claims: [], citations: [],
+          links: [globalPage, globalPage.replace('www.', '') + '?utm_source=ai#sec', 'https://WWW.Chipshow.com/standard-billboard-dimensions-guide/?utm_medium=referral'],
+        },
+        {
+          conceptId: 'links-only', engineId: 'chatgpt', observedAt: time, text: 'Plan dedicated circuits per cabinet row.',
+          rank: 'NONE', claims: [], citations: [],
+          links: [globalPage, euPage, usPage, 'https://www.chipshow.com/de/produkte/', 'https://media.chipshow.com/spec',
+            'https://www.chipshow.com/4edaa026/a', 'https://www.chipshow.com/csm-sitemap.xml', 'https://notchipshow.com/'],
+        },
+        {
+          conceptId: 'rival-and-link', engineId: 'chatgpt', observedAt: time, text: 'Check thermal margins before enclosure sealing.',
+          rank: 'NONE', claims: [],
+          citations: [structured(rival, 'R-01', 'Rival thermal guide')],
+          links: [globalPage],
+        },
+        {
+          conceptId: 'named-and-link', engineId: 'chatgpt', observedAt: time, text: 'Chip Show lists front-access clearance rules.',
+          rank: 'NONE', claims: [], citations: [],
+          links: [globalPage],
+        },
+        {
+          conceptId: 'third-party-and-link', engineId: 'chatgpt', observedAt: time, text: 'Review rigging inspection checklists.',
+          rank: 'NONE', claims: [],
+          citations: [structured(reddit, 'T-01', 'Community rigging checklist')],
+          links: [globalPage],
+        },
+        {
+          conceptId: 'branded-link', engineId: 'chatgpt', observedAt: time, text: 'Check front-access hardware.',
+          rank: 'NONE', claims: [], citations: [],
+          links: [globalPage],
+        },
+      ],
+    },
+  });
+
+  const projected = citationRadarResponse.parse(projectCitationRadar('global', run));
+  assert.equal(projected.ncAnswers, 6);
+  assert.equal(projected.totalCitations, 3);
+  assert.deepEqual(projected.firstPartyBySite, { global: 1, us: 0, eu: 0 });
+  assert.deepEqual(projected.competitorCitations, [{ name: 'Rival', count: 1, urls: [rival] }]);
+  assert.deepEqual(projected.brandCoverage, {
+    mentions: 1,
+    linkOnly: [{ conceptId: 'both', engineId: 'chatgpt', prompt: 'How to size a stadium cabinet frame?' }],
+  });
+  assert.deepEqual(projected.unverifiedSiteLinks, [
+    { conceptId: 'links-only', engineId: 'chatgpt', prompt: 'How to plan display breaker capacity?', urls: [globalPage] },
+    { conceptId: 'rival-and-link', engineId: 'chatgpt', prompt: 'How to dissipate cabinet heat outdoors?', urls: [globalPage] },
+    { conceptId: 'third-party-and-link', engineId: 'chatgpt', prompt: 'How to inspect rigging load paths?', urls: [globalPage] },
+    { conceptId: 'both', engineId: 'gemini', prompt: 'How to size a stadium cabinet frame?', urls: [globalPage] },
+  ]);
+  assert.deepEqual(projected.gapPrompts, [{
+    conceptId: 'rival-and-link', engineId: 'chatgpt', prompt: 'How to dissipate cabinet heat outdoors?', competitors: ['Rival'],
+  }]);
+  assert.equal(projected.domains.length, 1);
+  assert.equal(projected.domains[0].domain, 'reddit.com');
+  assert.equal(projected.seedingTargets.length, 1);
+  assert.equal(projected.seedingTargets[0].domain, 'reddit.com');
+  assert.ok(!projected.markdownBrief.includes('How to plan display breaker capacity?'));
+  assert.ok(projected.markdownBrief.includes('How to size a stadium cabinet frame?'));
+  assert.ok(projected.markdownBrief.includes('How to dissipate cabinet heat outdoors?'));
+
+  // Only an unbranded unverified link: zero citations, null shares, empty linkOnly, absent from brief.
+  const onlyLinksRun = runRecord.parse({
+    ...run,
+    id: 'run-only-unverified-links',
+    plan: { ...run.plan, engines: ['chatgpt'], concepts: [run.plan.concepts[1]] },
+    input: {
+      ...run.input,
+      requestId: '20123456-7890-4123-8123-123456789098',
+      answers: [run.input.answers[2]],
+    },
+  });
+  const onlyLinks = citationRadarResponse.parse(projectCitationRadar('global', onlyLinksRun));
+  assert.equal(onlyLinks.awaitingAnswers, false);
+  assert.equal(onlyLinks.ncAnswers, 1);
+  assert.equal(onlyLinks.totalCitations, 0);
+  assert.deepEqual(onlyLinks.firstPartyBySite, { global: 0, us: 0, eu: 0 });
+  assert.deepEqual(onlyLinks.sourceBreakdown, {
+    firstPartyChipshow: null, competitor: null, brandSeededOffsite: null, unverifiedOffsite: null,
+  });
+  assert.deepEqual(onlyLinks.brandCoverage, { mentions: 0, linkOnly: [] });
+  assert.deepEqual(onlyLinks.unverifiedSiteLinks, [{
+    conceptId: 'links-only', engineId: 'chatgpt', prompt: 'How to plan display breaker capacity?', urls: [globalPage],
+  }]);
+  assert.deepEqual(onlyLinks.seedingTargets, []);
+  assert.ok(!onlyLinks.markdownBrief.includes('How to plan display breaker capacity?'));
+
+  // Direct buildCitationRadar also normalizes trailing-dot hostnames in links and deduplicates them.
+  const trailingDot = buildCitationRadar({ site: 'global', aliases, competitors, observations: [
+    { ...answer('fqdn-link', []), links: ['https://WWW.Chipshow.com./standard-billboard-dimensions-guide/', globalPage + '?utm_source=ai'] },
+  ] });
+  assert.deepEqual(trailingDot.brandCoverage, { mentions: 0, linkOnly: [] });
+  assert.deepEqual(trailingDot.unverifiedSiteLinks, [{
+    conceptId: 'fqdn-link', engineId: 'chatgpt', prompt: 'How many cabinets fit fqdn-link?',
+    urls: ['https://WWW.Chipshow.com/standard-billboard-dimensions-guide/'],
+  }]);
+});
+
+test('empty or other sites never leak unverified links and historical radar responses stay schema-compatible', t => {
+  // Different regional site never claims global/eu links or citations.
+  const otherSite = buildCitationRadar({ site: 'us', aliases, competitors, observations: [
+    { ...answer('cross-site', [globalPage, euPage]), links: [globalPage, euPage] },
+  ] });
+  assert.deepEqual(otherSite.brandCoverage, { mentions: 0, linkOnly: [] });
+  assert.deepEqual(otherSite.unverifiedSiteLinks, []);
+
+  // Unconfigured empty ownedSites pack must not claim any URL as owned, linkOnly or unverifiedSiteLinks.
+  t.mock.property(ACTIVE_PACK.slot1Identity, 'ownedSites', []);
+  const unconfigured = buildCitationRadar({ site: 'global', aliases, competitors, observations: [
+    { ...answer('empty-pack', [globalPage]), links: [globalPage] },
+  ] });
+  assert.deepEqual(unconfigured.brandCoverage, { mentions: 0, linkOnly: [] });
+  assert.deepEqual(unconfigured.unverifiedSiteLinks, []);
+  t.mock.reset();
+
+  // Historical response compatibility: payloads without brandCoverage or without unverifiedSiteLinks still parse.
+  const legacyBase = {
+    site: 'global', runId: 'legacy-run', asOf: time, awaitingAnswers: false, ncAnswers: 1, totalCitations: 0,
+    historicalClassification: true,
+    sourceBreakdown: { firstPartyChipshow: null, competitor: null, brandSeededOffsite: null, unverifiedOffsite: null },
+    firstPartyBySite: { global: 0, us: 0, eu: 0 }, competitorCitations: [], engineBreakdown: [], domains: [],
+    gapPrompts: [], seedingTargets: [], markdownBrief: 'Brief',
+  };
+  assert.ok(citationRadarResponse.safeParse(legacyBase).success);
+  assert.ok(citationRadarResponse.safeParse({ ...legacyBase, brandCoverage: { mentions: 0, linkOnly: [] } }).success);
+  assert.equal(citationRadarResponse.safeParse({
+    ...legacyBase,
+    unverifiedSiteLinks: [{ conceptId: 'a', engineId: 'chatgpt', prompt: 'Q?', urls: [] }],
+  }).success, false);
+  assert.equal(citationRadarResponse.safeParse({
+    ...legacyBase,
+    unverifiedSiteLinks: [{ conceptId: 'a', engineId: 'chatgpt', prompt: 'Q?', urls: [globalPage], cited: true }],
+  }).success, false);
 });
 
 test('channel classification uses host boundaries, with a stable seven-day priority queue and no input mutation', () => {
@@ -127,8 +321,10 @@ test('radar accepts an old empty alias list and citation ports accepted by store
 
 test('radar rejects unsafe links, duplicate slots, unknown fields and invalid limits at the boundary', () => {
   const base = { site: 'global', aliases, competitors, observations: [answer('A', [])] } as const;
-  for (const url of ['invalid', 'file:///local', 'https://user@trade.test/a', 'https://trade.test/?token=example'])
+  for (const url of ['invalid', 'file:///local', 'https://user@trade.test/a', 'https://trade.test/?token=example']) {
     assert.equal(citationRadarInputSchema.safeParse({ ...base, observations: [answer('A', [url])] }).success, false);
+    assert.equal(citationRadarInputSchema.safeParse({ ...base, observations: [{ ...answer('A', []), links: [url] }] }).success, false);
+  }
   for (const change of [{ observations: [answer('A', []), answer('A', [])] }, { topLimit: 0 }, { approved: true }])
     assert.equal(citationRadarInputSchema.safeParse({ ...base, ...change }).success, false);
 });

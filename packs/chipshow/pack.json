@@ -1,0 +1,703 @@
+{
+  "schemaVersion": "aihot-industry-pack/1",
+  "packId": "chipshow",
+  "displayName": "Chipshow 齐普光电 · 商用 LED 商显 GEO 采编包",
+  "brandName": "Chipshow",
+  "brandNameUpper": "CHIPSHOW",
+  "brandNameZh": "齐普",
+  "industryLabel": "商用 LED 商显",
+  "industryLabelEn": "Commercial LED Display",
+  "subject": "LED 商显",
+  "defaultLocale": "zh-CN",
+  "slot1Identity": {
+    "organization": {
+      "name": "Chipshow",
+      "url": "https://www.chipshow.com",
+      "shortSlug": "chipshow-studio",
+      "crawlerUserAgent": "chipshow-studio/0.1",
+      "exportPrefix": "chipshow-geo-v5-",
+      "analyticsFolder": "CHIPSHOW_ANALYTICS"
+    },
+    "ownedSites": [
+      {
+        "releaseKey": "GLOBAL",
+        "geoKey": "global",
+        "ownedDomain": "chipshow.com",
+        "canonicalHost": "www.chipshow.com",
+        "label": "Chipshow Global",
+        "marketBasisZh": "全球站只写通用选型与可复算参数，地区规范、许可及库存交对应站点。"
+      },
+      {
+        "releaseKey": "US",
+        "geoKey": "us",
+        "ownedDomain": "chipshowledusa.com",
+        "canonicalHost": "www.chipshowledusa.com",
+        "label": "Chipshow US",
+        "marketBasisZh": "美国站按 120/208/240/277V 60Hz 区分场地供电与型号输入，逐项核对 UL 48、FCC 证据。"
+      },
+      {
+        "releaseKey": "EU",
+        "geoKey": "eu",
+        "ownedDomain": "chipshow.eu",
+        "canonicalHost": "chipshow.eu",
+        "label": "Chipshow EU",
+        "marketBasisZh": "欧盟商显 DOOH 按 230/400V 50Hz 核对 CE、EN 55032，排除道路 VMS 标准。UK 单列。"
+      }
+    ],
+    "independentWritingSites": ["unishineled.com"],
+    "primaryPublicationSite": "chipshow.com",
+    "primaryCanonicalOrigin": "https://www.chipshow.com",
+    "defaultPlaceholderGuideUrl": "https://www.chipshow.com/guides/pending-slug/",
+    "defaultBlogBaseUrl": "https://www.chipshow.com/blog/",
+    "topicIdPrefix": "CS-GEO",
+    "topicIdRegex": "^CS-GEO-\\d{3}$",
+    "workspaceIdentity": {
+      "workspaceId": 255,
+      "workspace": "Chipshow Global LED Display",
+      "brand": "Chipshow",
+      "domain": "chipshow.com",
+      "market": "global",
+      "samplingMarket": "US"
+    },
+    "brandThemeHeaderBrand": "CHIPSHOW",
+    "brandFooterWatermark": "CHIPSHOW",
+    "brandEngineeringCredit": "Chipshow",
+    "pdfHeaderText": "CHIPSHOW    /    PROJECT ENGINEERING",
+    "baselineSeedFingerprints": {
+      "inquiry": "chipshow-seo-geo-baseline-v2:inquiry",
+      "semrush": "chipshow-seo-geo-baseline-v2:semrush"
+    },
+    "writingPolicyDefaults": {
+      "policyName": "chipshow-writing-rules",
+      "defaultRuntimeDir": ".data/runtime-policies/chipshow-writing-rules-v2.1-candidate"
+    },
+    "writingProfileIds": {
+      "owned": "chipshow-three-site-writing",
+      "independent": "unishine-independent-writing"
+    },
+    "brandFolderMap": {
+      "owned": "chipshow",
+      "independent": "unishine"
+    },
+    "domInjectSelector": "[data-geo-inject], [data-aihot-inject], .chipshow-geo-strip, .geo-injected-banner",
+    "euNonWwwBlock": {
+      "pattern": "www\\.chipshow\\.eu",
+      "errorMessage": "EU canonical URL must use non-www chipshow.eu"
+    },
+    "canonicalOwnedHttps": {
+      "pattern": "^https:\\/\\/(?:www\\.)?chipshow(?:ledusa)?\\.(?:com|eu)\\/.+",
+      "errorMessage": "Canonical Chipshow HTTPS URL required"
+    }
+  },
+  "slot2Strategy": {
+    "l0BrandSoul": {
+      "positioning": "面向北美、欧洲与全球商显集成商的高可靠商用 LED 显示制造商，聚焦 5–30㎡ 中小工程选型、CAD 排布协同与美/荷本地仓交付。",
+      "differentiators": [
+        "美/荷本地现货仓支撑常规现货系列快速调拨（须以实时库存核查为准）",
+        "工程化 CAD 排布与荷载分离协同",
+        "北美 UL 48 / FCC 与欧盟 CE / EN 55032 分站点合规隔离"
+      ],
+      "proofBoundary": "所有亮度、功耗、交期、库存与认证表述均须锚定已批准型号规格书、一手上游文档或工程签批记录，禁止将部件参数写成整屏实测。"
+    },
+    "l1BuyerPainMap": {
+      "primaryBuyers": [
+        "北美户外招牌与商显集成商",
+        "欧盟商显与道路交通分销商",
+        "中非/拉美户外 DOOH 工程总包商",
+        "市政交通与舞台租赁系统集成商"
+      ],
+      "searchIaDimensions": ["应用场景", "安装方式", "点间距与箱体尺寸", "法域电气标准"],
+      "topBuyerQuestions": [
+        "How many C-MAX-A cabinets cover a 4K UHD picture?",
+        "Which brightness fits a US or EU outdoor LED display?",
+        "Does NovaStar MX40 Pro support Low Latency and Genlock simultaneously?",
+        "How to estimate annual electricity cost and breaker sizing for commercial outdoor LED signs?"
+      ]
+    },
+    "l2EvidenceAndRedlines": {
+      "zeroPiiRequired": true,
+      "internalBrandLeakPattern": {
+        "source": "\\b(?:aihot|unishine|unishineled|hemao|hemaotextiles|zhufu|zhufulogistics|zfgjwl)\\b|禾茂|祝福物流",
+        "flags": "i"
+      },
+      "independentBrandLeakPattern": {
+        "source": "\\b(?:aihot|hemao|hemaotextiles|zhufu|zhufulogistics|zfgjwl|chipshow|chipshowledusa)\\b|禾茂|祝福物流|齐普",
+        "flags": "i"
+      },
+      "competitorLeakPattern": {
+        "source": "\\b(?:unishine|unishineled|absen|unilumin|daktronics|samsung|lg\\b|roe\\s*visual|ledx|leyard|liantronics|barco|sony|planar|aihot|hemao|mingpu)\\b",
+        "flags": "i"
+      },
+      "quarantinedTermsPattern": {
+        "source": "\\bUS10009589B2\\b|明普|禾茂",
+        "flags": "i"
+      },
+      "camosSecretPathPattern": {
+        "source": "data[\\\\/]business|\\bDMK\\b|\\bHM\\b|禾茂|和茂|\\bHEMAO\\b|pipeline|内部(?:事实|档案|客户|业务|订单)|C-Pad-M|\\b9304\\b|旧定位|废止|撤销|失效|DEPRECATED|DRAFT|历史档案",
+        "flags": "i"
+      },
+      "bomClaimRiskPattern": {
+        "source": "\\b(?:standard\\s+bom|default\\s+equipped\\s+across\\s+all\\s+chipshow|built\\s+into\\s+every\\s+chipshow)\\b",
+        "flags": "i"
+      },
+      "complianceRedlines": [
+        {
+          "id": "CS-REDLINE-01",
+          "code": "ENGINEERING_SIGNOFF_UNVERIFIED",
+          "severity": "BLOCK",
+          "pattern": "Reviewed\\s+by\\s+Chipshow\\s+Engineering\\s+Team|齐普工程(?:团队|师)(?:审核|审阅|确认)",
+          "flags": "iu",
+          "reasonZh": "未经工程确认记录不得署名为齐普工程团队已审。",
+          "rewriteSuggestionZh": "移除工程团队署名，或先绑定服务端已签核的工程回复记录。",
+          "appliesTo": ["all"]
+        },
+        {
+          "id": "CS-REDLINE-02",
+          "code": "UNVERIFIED_ABSOLUTE_CLAIM",
+          "severity": "BLOCK",
+          "pattern": "\\b(?:best\\s+in\\s+the\\s+world|number\\s+one\\s+manufacturer|beats\\s+all\\s+competitors|100%\\s+guaranteed|#1\\s+led\\s+manufacturer)\\b",
+          "flags": "i",
+          "reasonZh": "禁止未经第三方独立评测支撑的绝对化最高级宣传断言。",
+          "rewriteSuggestionZh": "改写为带测试条件、型号范围和公开标准出处的客观规格陈述。",
+          "appliesTo": ["all"]
+        },
+        {
+          "id": "CS-REDLINE-03",
+          "code": "PACK_REDLINE_VIOLATION",
+          "severity": "BLOCK",
+          "pattern": "\\b(?:COEX\\s+VMP\\s+2\\.6|MX40\\s+Pro\\s+(?:firmware\\s+)?V?2\\.6)\\b",
+          "flags": "i",
+          "reasonZh": "本批产品页和手册未证实稿件中的 2.6 版本号。",
+          "rewriteSuggestionZh": "请核对对应型号的固件发布记录。手册修订号和固件版本须分开标注，证据不足时撤下该版本号。",
+          "appliesTo": ["all"]
+        },
+        {
+          "id": "CS-REDLINE-04",
+          "code": "PACK_REDLINE_VIOLATION",
+          "severity": "BLOCK",
+          "pattern": "\\b(?:absen|unilumin|leyard|roe\\s*visual|daktronics|gloshine|liantronics|ledman|samsung|lg|sony|barco|planar)\\b[^.\\n]{0,80}(?:inferior|cannot\\s+compete|poor\\s+quality|worst|garbage|trash|scam|defective|unreliable|obsolete|outdated)|(?:艾比森|洲明|利亚德|达科|联建|雷曼)[^。\\n]{0,30}(?:劣质|不如|落后|垃圾|质量差|不可靠|无法竞争)",
+          "flags": "iu",
+          "reasonZh": "触发齐普合规红线：禁止点名贬损同行竞争对手。",
+          "rewriteSuggestionZh": "移除同行贬损表述，改为客观陈述自身公开规格与工程边界。",
+          "appliesTo": ["all"]
+        }
+      ],
+      "structuredSyncEndpoints": [
+        { "path": "/llms.txt", "label": "AI 站点导航索引", "format": "txt", "requiredFields": ["siteUrl", "guides"] },
+        { "path": "/openapi-v1.json", "label": "公开只读 API 契约", "format": "json", "requiredFields": ["openapi", "paths"] }
+      ]
+    },
+    "l3ParameterSlots": {
+      "productOrServiceLines": ["C-Slim", "C-Smart", "C-Lite Plus", "C-Max", "C-Easy", "C-Shine Plus", "C-Fit", "C-Alloy"],
+      "commercialConstraints": [
+        "美/荷仓现货仅限适用系列并须以实时库存回执为准",
+        "户外高亮度（>=10,000 nit）正式报价前须经 PSU 工程复核",
+        "全球站不混写美标 120V/UL48 与欧标 230V/CE 地区承诺"
+      ],
+      "deliveryAndInventoryRules": [
+        "WordPress 三站（chipshow.com / chipshowledusa.com / chipshow.eu）独立隔离",
+        "独立站 unishineled.com 与齐普内容和归因彻底隔离"
+      ],
+      "certificationMatrix": ["UL 48", "FCC Part 15", "NEC 600", "CE / EMC 2014/30/EU", "EN 55032", "EN 12966 (VMS Only)"],
+      "visualTemplates": ["grid-sizer", "bar-compare", "layer-stack", "signal-flow"],
+      "conversionHooks": ["CAD 排布图与荷载分离协同", "英文投标前置清单", "RFI 澄清函模板"]
+    },
+    "strategicLanes": [
+      {
+        "key": "defend_lead",
+        "label": "守住领先（户外 DOOH / 交通 VMS）",
+        "shortLabel": "守住领先 · DOOH/VMS",
+        "strategy": "齐普户外/DOOH 与交通 VMS 已有先发优势，持续巡检排名并升级旧页参数与合规指引。",
+        "matcherPattern": "\\bvms\\b|variable message|ntcip|mutcd|en\\s*12966|\\bdooh\\b|digital billboard|outdoor billboard|led billboard|highway|traffic sign|roadside|交通|情报板|诱导屏|户外广告牌|户外大屏"
+      },
+      {
+        "key": "direct_tutorial",
+        "label": "正面攻坚（控制软件实机教程：NovaStar / Colorlight / Linsn / Huidu）",
+        "shortLabel": "正面攻坚 · 控制实机教程",
+        "strategy": "仅凭工程多品牌实机截图、软件版本、步骤与报错复现正面竞争；无实机材料一律 HOLD。",
+        "matcherPattern": "novastar|viplex|novalct|vnnox|colorlight|ledvision|linsn|ledstudio|huidu|hdplayer|rcfg|controller|receiving card|sending card|控制卡|控制软件|实机|教程|固件|firmware"
+      },
+      {
+        "key": "blue_ocean",
+        "label": "抢占蓝海（电费试算 / 亮度法规 / 海运装柜 / 防雷水损）",
+        "shortLabel": "抢占蓝海 · 电费/法规/装柜",
+        "strategy": "竞品尚未占位的真实采购痛点：美欧商业电价试算、夜间调光法规、40HQ 装柜与防雷水损防护。",
+        "matcherPattern": "operating costs?|annual costs?|electricity|power consumption|\\bkwh\\b|tariff|watt|brightness regulation|luminance|night dimming|oaaa|ile plg|container|40hq|20gp|sea freight|shipping|packing|surge|lightning|water damage|waterproof|\\bip6[5678]\\b|solar|wide voltage|电费|用电|功耗|电价|运营成本|亮度法规|装柜|海运|防雷|浪涌|水损|宽电压"
+      },
+      {
+        "key": "component_selection",
+        "label": "通用选型与器件（COB / MiP / 电源驱动）",
+        "shortLabel": "通用选型 · COB/MiP/电源",
+        "strategy": "围绕灯珠封装（COB/MiP/SMD）、驱动 IC 与宽压电源原厂规格建立可引用选型矩阵。",
+        "matcherPattern": ""
+      }
+    ],
+    "defaultGeoPersonas": [
+      {
+        "id": "us-sign-integrator",
+        "nameZh": "北美户外招牌集成商",
+        "roleLabel": "集成商与安装商",
+        "regionLabel": "北美 (US / Canada)",
+        "operatingContextEn": "Regional sign builder installing pole/monument and storefront LED signs where municipal zoning caps night luminance, and buyers compare 5-year kWh operating bills before approving submittals.",
+        "budgetAndTariffEn": "Illustrative benchmark (verify local project tariff before quoting): $0.14–0.22/kWh and $140/hr for installation labor. Verify the local labor quote.",
+        "complianceStandards": ["UL 48", "FCC Part 15", "NEC 600", "Municipal night-dimming ordinance"],
+        "mandatoryConditions": [
+          { "id": "power-kwh", "label": "峰值与日均功耗 / 年度 kWh 电费拆分", "terms": ["kwh", "w/m2", "w/m²", "average power", "power draw", "power consumption"] },
+          { "id": "night-dimming", "label": "市政夜间自动调光与亮度上限 (nits)", "terms": ["night dimming", "ambient sensor", "500 nits", "dimming schedule"] },
+          { "id": "ul-fcc-circuit", "label": "UL 48 / FCC 合规与宽压配电回路 (100-240 VAC)", "terms": ["ul 48", "ul48", "fcc part 15", "100-240 vac", "120v", "240v", "branch breaker"] },
+          { "id": "front-service", "label": "前维护检修空间与免拆箱更换条件", "terms": ["front-service clearance", "front service", "front-service", "front maintenance", "module replacement"] }
+        ],
+        "fanOutPromptsEn": [
+          "Assuming $0.18/kWh, what annual bill should I budget for this sign with dusk dimming?",
+          "Which UL 48 listing covers this assembly, and what input data does our electrician need to size each branch breaker?",
+          "Without a rear walkway, how much front-service clearance do we need to swap a module?"
+        ]
+      },
+      {
+        "id": "eu-av-distributor",
+        "nameZh": "欧盟商显与交通分销商",
+        "roleLabel": "分销商与代理商",
+        "regionLabel": "欧盟与英国 (EU / UK)",
+        "operatingContextEn": "European B2B display distributor supplying commercial indoor/outdoor and roadside projects across member states with high commercial electricity tariffs, strict EMC/eco-design documentation checks, and multi-batch spare module matching requirements.",
+        "budgetAndTariffEn": "Illustrative benchmark (verify local project tariff before quoting): EUR 0.22–0.35/kWh; standby and average power documentation scrutinized in tender dossiers.",
+        "complianceStandards": ["CE / EMC 2014/30/EU", "EN 12966", "EU 2019/2021 Eco-design", "RoHS"],
+        "mandatoryConditions": [
+          { "id": "eu-compliance", "label": "CE / EMC / EN 12966 合规文件与适用范围", "terms": ["ce marking", "ce declaration", "en 12966", "2014/30/eu", "eu 2019/2021", "rohs"] },
+          { "id": "tariff-standby", "label": "平均功耗与待机/节能运行数据", "terms": ["average power", "standby power", "w/m2", "w/m²", "kwh"] },
+          { "id": "batch-spares", "label": "备品模组批次一致性与校准条件", "terms": ["spare module", "spare modules", "batch calibration", "color calibration"] },
+          { "id": "ingress-thermal", "label": "防护等级 (IP65+) 与工作温区说明", "terms": ["ip65", "ip66", "-20°c", "thermal derating"] }
+        ],
+        "fanOutPromptsEn": [
+          "Which declarations and EN 12966 test reports apply to the roadside configuration in our tender?",
+          "How did you measure standby and average power for our annual energy schedule?",
+          "Can replacement modules from a later batch match the installed calibration and preserve the cabinet seal?"
+        ]
+      },
+      {
+        "id": "latam-mea-contractor",
+        "nameZh": "中非拉美工程总包商",
+        "roleLabel": "工程总包与终端业主",
+        "regionLabel": "中非与拉美 (MEA / LATAM)",
+        "operatingContextEn": "Turnkey outdoor DOOH contractor deploying highway and commercial facade screens exposed to grid voltage sag, 45°C+ solar heat load, coastal salt mist or tropical rainstorms, and 40HQ sea-freight volume constraints.",
+        "budgetAndTariffEn": "Total landed cost driven by 40HQ container packing efficiency, surge/water-damage failure prevention, and field power stability.",
+        "complianceStandards": ["IP65 / IP66 Sealing", "IEC Surge Protection", "100-240 VAC Wide Voltage", "40HQ Sea-Freight Packing"],
+        "mandatoryConditions": [
+          { "id": "wide-voltage-surge", "label": "宽电压输入 (100-240 VAC) 与防雷浪涌保护", "terms": ["wide-voltage input", "wide voltage input", "100-240 vac", "surge protection", "lightning protection"] },
+          { "id": "thermal-derating", "label": "高温 (45°C+) 散热降额与持续亮度工况", "terms": ["45°c", "50°c", "55°c", "thermal derating"] },
+          { "id": "water-salt", "label": "防水密封 (IP65+) 与盐雾/水损防护", "terms": ["ip65", "ip66", "ip67", "water damage", "salt mist", "salt spray"] },
+          { "id": "container-packing", "label": "箱体尺寸重量与 40HQ 海运装柜核算", "terms": ["40hq", "20gp", "kg/cabinet", "cabinet weight", "shipping weight"] }
+        ],
+        "fanOutPromptsEn": [
+          "How does the supply recover after a voltage sag and which surge protection is included?",
+          "What sustained luminance and sealing tests cover a salt-exposed facade at 45°C ambient?",
+          "How many crated cabinets and spare modules fit into a 40HQ within its payload limit?"
+        ]
+      },
+      {
+        "id": "rental-vms-specialist",
+        "nameZh": "租赁与市政交通工程商",
+        "roleLabel": "租赁演艺与市政交通",
+        "regionLabel": "全球市政交通与舞台租赁",
+        "operatingContextEn": "Traffic systems integrator and staging engineer specifying roadside variable message signs or fast-lock rental cabinets where NTCIP controller compatibility, camera scan-line elimination, and rapid field diagnostics determine acceptance.",
+        "budgetAndTariffEn": "Acceptance tied to highway/event uptime SLAs, fast-lock rigging time, and controller firmware interoperability.",
+        "complianceStandards": ["NTCIP 1203", "NEMA TS 4", "EN 12966", "IEC 62471 Photobiological Safety"],
+        "mandatoryConditions": [
+          { "id": "vms-protocol", "label": "NTCIP 1203 / NEMA TS 4 或主控协议兼容", "terms": ["ntcip 1203", "nema ts 4", "en 12966", "receiving card"] },
+          { "id": "optical-camera", "label": "日间可视亮度 (cd/m² / nits) 或高刷抗摩尔/扫线", "terms": ["cd/m2", "cd/m²", "3840hz", "3840 hz", "refresh rate", "scan line"] },
+          { "id": "cabinet-tolerance", "label": "箱体快锁公差、密封或现场快速排障步骤", "terms": ["fast-lock tolerance", "module replacement", "ip65", "troubleshooting step"] }
+        ],
+        "fanOutPromptsEn": [
+          "Which NTCIP 1203 objects can the roadside controller read back during acceptance?",
+          "Which refresh and shutter settings were used to check for scan lines on camera?",
+          "How do we isolate a failed receiving card after locking adjacent cabinets together?"
+        ]
+      }
+    ],
+    "crmBaseline": {
+      "evidenceIdentity": "FIRST_PARTY_MEASURED",
+      "asOf": "2026-11-24",
+      "sourceRef": "crm_win_baseline_20261124.json",
+      "queryBasisZh": "脱敏 CRM 历史结构快照（三项分母独立统计，禁止混用同一分母；仅用于内容优先级参考，增量转化效果须以发布后询盘回流实测为准）",
+      "wonDealsTotal": 1367,
+      "overseasWonDeals": 1093,
+      "domesticChinaWonDeals": 274,
+      "smbSweetSpotMaxSqm": 30,
+      "smbSweetSpotCount": 1077,
+      "smbSweetSpotSharePct": 78.79,
+      "goldenBand5To15SqmCount": 496,
+      "goldenBand5To15SqmSharePct": 36.28,
+      "cadAndSizingSupportedWonCount": 85,
+      "cadAndSizingSupportedWonDenominator": 106,
+      "cadAndSizingShareOfSupportedWonPct": 80.19,
+      "localStockOrdersCount": 1640,
+      "businessOrdersTotal": 4338,
+      "localStockSharePct": 37.81,
+      "usWarehouseOrderRefs": 843,
+      "nlEuWarehouseOrderRefs": 797,
+      "localStockSeries": ["C-Slim", "C-Smart", "C-Lite Plus", "C-Max", "C-Easy"],
+      "novQualifiedInquiriesTotal": 87,
+      "novUncapturedCrmLeakageCount": 31,
+      "novUncapturedGradeACount": 15,
+      "denominators": [
+        {
+          "id": "smb_sweet_spot",
+          "labelZh": "<=30㎡ 中小工程",
+          "numerator": 1077,
+          "denominator": 1367,
+          "denominatorLabelZh": "笔真实赢单",
+          "sharePct": 78.79,
+          "summaryZh": "1,077 / 1,367 笔真实赢单 (78.79%)",
+          "usageZh": "优先展示 5–30㎡ 中小项目尺寸与配置算例"
+        },
+        {
+          "id": "cad_layout_support",
+          "labelZh": "CAD 排布与选型支持",
+          "numerator": 85,
+          "denominator": 106,
+          "denominatorLabelZh": "笔已填技术支持赢单",
+          "sharePct": 80.19,
+          "summaryZh": "85 / 106 笔已填技术支持赢单 (80.19%)",
+          "usageZh": "提供工程接口清单与图纸协同入口"
+        },
+        {
+          "id": "local_warehouse_stock",
+          "labelZh": "美/荷本地现货仓调拨",
+          "numerator": 1640,
+          "denominator": 4338,
+          "denominatorLabelZh": "笔业务订单",
+          "sharePct": 37.81,
+          "summaryZh": "1,640 / 4,338 笔业务订单 (37.81%)",
+          "usageZh": "仅在适用现货系列与区域标注库存核查提示"
+        }
+      ]
+    },
+    "baselineSeedSamples": {
+      "semrushSeedQuery": "novastar vx1000 manual",
+      "semrushSeedQuestionZh": "NovaStar VX1000 实机调试怎样复现配置步骤？",
+      "semrushTopicQuery": "cob led display"
+    }
+  },
+  "slot3Sources": {
+    "categories": [
+      { "key": "components-ics", "label": "Components & ICs", "section": "Components & ICs", "description": "LED 芯片、封装（SMD/COB/MiP）、驱动 IC、电源与器件可靠性" },
+      { "key": "control-software", "label": "Control & Software", "section": "Control & Software", "description": "发送/接收卡、视频处理器、控制系统、软件与固件" },
+      { "key": "displays-projects", "label": "Displays & Projects", "section": "Displays & Projects", "description": "商用整屏、箱体、体育场馆、虚拟拍摄与交通项目" },
+      { "key": "industry", "label": "Market & DOOH", "section": "Market & DOOH", "description": "行业经营、财报、政策标准、展会与数字户外广告" },
+      { "key": "consumer-near-eye", "label": "Consumer & Near-eye", "section": "Consumer & Near-eye", "description": "消费级直显、AR/VR 与近眼显示" }
+    ],
+    "editorialSourceIds": [
+      "web-macroblock-news", "web-kinglight-news", "web-nationstar-product-news",
+      "web-meanwell-new-products", "web-colorlight-news", "web-oaaa-news", "web-chipone-news",
+      "web-czcl-news", "web-g-energy-news", "web-huidu-news", "web-novastar-news", "rss-ledinside-news",
+      "web-huidu-hdplayer", "web-colorlight-software", "web-colorlight-ledvision", "web-colorlight-firmware",
+      "rss-led-search-components", "rss-led-search-micro-led", "rss-led-search-control",
+      "rss-led-search-projects", "rss-led-search-virtual-production", "rss-led-search-dooh",
+      "rss-led-search-consumer", "rss-led-search-near-eye"
+    ],
+    "editorialVersionSourceIds": [
+      "web-huidu-hdplayer", "web-colorlight-software", "web-colorlight-ledvision", "web-colorlight-firmware"
+    ],
+    "registeredCmsQueryKeys": {
+      "www.novastar.tech": {
+        "allowedPaths": ["/product/detail.html", "/download/data.html"],
+        "requiredKeys": ["catid"],
+        "uniqueKeys": ["catid", "id", "typeid"]
+      },
+      "novastar.tech": {
+        "allowedPaths": ["/product/detail.html", "/download/data.html"],
+        "requiredKeys": ["catid"],
+        "uniqueKeys": ["catid", "id", "typeid"]
+      }
+    },
+    "verifiedPrimarySources": [
+      {
+        "id": "novastar-mx40-pro-manual-v150",
+        "publisher": "NovaStar",
+        "title": "MX40 Pro LED Display Controller User Manual V1.5.0",
+        "url": "https://oss.novastar.tech/uploads/2025/09/MX40-Pro-LED-Display-Controller-User-Manual-V1.5.0.pdf#page=30",
+        "source_published_at": "2025-09-30",
+        "editorial_verified_at": "2026-12-23T10:38:25Z",
+        "http_status": 200,
+        "content_sha256": "592444fbce1d783eb1f15d9e1998df649fe8cbd6d5c9a7123b0cdab6b6ea0569",
+        "anchor_quote": "When low latency is enabled, the sync source cannot be set to Genlock.",
+        "evidence_scope": "This manual describes the low latency and Genlock settings. It does not identify the firmware installed on a particular controller.",
+        "topic_tags": [
+          "control-software",
+          "COEX",
+          "MX40 Pro"
+        ],
+        "freshness_class": "evergreen_spec"
+      },
+      {
+        "id": "novastar-mx40-pro-product-detail",
+        "publisher": "NovaStar",
+        "title": "NovaStar MX40 Pro product comparison and downloads",
+        "url": "https://www.novastar.tech/product/detail.html?catid=2&id=49",
+        "source_published_at": "UNKNOWN",
+        "editorial_verified_at": "2026-12-23T10:38:27Z",
+        "http_status": 200,
+        "content_sha256": "a1d1daf144e731e8fa9ae930a14653350585afb5f209f094e2f36522e0b1b7f4",
+        "anchor_quote": "MX40 Pro V1.5.1 Specification V1.5.0 User Manual V1.5.0 Firmware 1.5.0",
+        "evidence_scope": "The download list identifies the files available for this model. Confirm the installed firmware before choosing an update.",
+        "topic_tags": [
+          "control-software",
+          "COEX",
+          "MX40 Pro"
+        ],
+        "freshness_class": "evergreen_spec"
+      },
+      {
+        "id": "nationstar-mip0404-20240506",
+        "publisher": "Nationstar",
+        "title": "看！国星光电MIP产品长这样",
+        "url": "https://www.nationstar.com/home/content/3184",
+        "source_published_at": "2024-05-06",
+        "editorial_verified_at": "2026-12-23T10:38:29Z",
+        "http_status": 200,
+        "content_sha256": "08e5b45b690f56871c1664ec78211fb8246b08d6d428a63c348ded312fd5e8e7",
+        "anchor_quote": "图中显示的是国星光电可实现量产的最小器件MIP0404",
+        "evidence_scope": "This announcement describes component production at the time of publication. Check current availability and the module design separately.",
+        "topic_tags": [
+          "components-ics",
+          "MiP",
+          "MIP0404"
+        ],
+        "freshness_class": "historical_reference"
+      },
+      {
+        "id": "nationstar-mip0404-en-20240506",
+        "publisher": "Nationstar",
+        "title": "Look! This is what NATIONSTAR's MIP products look like",
+        "url": "https://www.nationstar.com/nationstar/content/2041328745236709378",
+        "source_published_at": "2024-05-06",
+        "editorial_verified_at": "2026-12-23T10:38:30Z",
+        "http_status": 200,
+        "content_sha256": "813b3be13a7e0e4fcd27c44411c06c5ced9cc7972cff1c6cc0234346d301895f",
+        "anchor_quote": "The picture shows NATIONSTAR's mass-producible smallest device, the MIP0404",
+        "evidence_scope": "This article documents the component shown at the event. It does not establish the specifications of a finished display.",
+        "topic_tags": [
+          "components-ics",
+          "MiP",
+          "MIP0404"
+        ],
+        "freshness_class": "historical_reference"
+      }
+    ],
+    "knownVendorBrandsPattern": "^(?:Chipshow|NATIONSTAR|Macroblock|Colorlight|NovaStar|Huidu|Linsn|Mean Well|Kinglight|Absen|Unilumin|Leyard|LED(?:VISION|Studio)|NovaLCT|ViPlex|HDPlayer|UL|CE|RoHS|IP6[5-8]|SMD|COB|MiP|DOOH|VMS|NTCIP|PWM|HDR|RGB|EMC|EMI|PSU|LED|LCD|OLED)$"
+  },
+  "slot4Editorial": {
+    "editorialDirection": {
+      "version": "chipshow-blog/2026-11-03",
+      "publication_site": "chipshow.com",
+      "placement": "blog",
+      "public_language": "en",
+      "review_language": "zh",
+      "directions": [
+        "driver IC", "LED packages", "display cabinets", "power supplies",
+        "control systems", "display applications", "standards and industry data"
+      ],
+      "daily_digest": true,
+      "allow_unconfirmed": true,
+      "canonical_path": null,
+      "directionTextZh": "# 当前有效编辑方向（用户决定：2026-11-01）\n发布在 chipshow.com 的 Blog 内容体系；具体栏目和永久链接待当前CMS映射，不编造canonical或另建资讯域名。\nBlog英文对外，中文Blog稿仅内部审稿；两版绑定同一原文版本。中文社媒和中文视频可公开，但须在独立字段、独立状态中另审另导出，不能混进Blog。P0只增加社媒，视频和下载中心P1。行业资讯覆盖IC、灯珠/封装、箱体/维护结构、电源、控制系统、应用与行业数据；户外用电只是首个试产专题，不能限制其他方向。\n行业资讯可因自身阅读价值入选；未匹配既有采购问题不能单独作为淘汰理由，不强加采购追问、产品入口或CTA。\n保留独立资讯、每日合并页、事件更新、专题、比较和追踪表。事件追踪变化，稿件可组合多个事件与长期资料；无固定每日八条或仅三类索引的限制。\n尚未证实的消息允许报道：news_status写unconfirmed，标题、摘要、正文均保留Unconfirmed report / Reportedly等限定，列原信源与原日期；日期未知如实标明，发现日期不是发布日期。后续确认、否认或更正保留原记录。\n厂商自述写According to [source]；参数属于原厂及其条件，不迁移成Chipshow产品事实。同行短讯只报事实、不评价；技术文和教程不点名比较同行，上游部件品牌可点名。标据传不能豁免BLOCK或未经授权的图片、客户资料与商务承诺。\n控制软件教程必须以工程实机截图、软件版本、实际步骤和报错处理为依据；缺工程资料HOLD，模型只能整理和翻译，不补写菜单、参数或操作步骤。客户画像只作为聚合的读者需求定向，不当事实来源，不给模型单条询盘。公司能力继续以已批准公司资料为准。\nGEO内容按部件/技术、应用场景、读者问题和实际观察的竞争内容缺口关联；这些是可扩展线索，不是硬性准入门槛。"
+    },
+    "subjectHintPattern": "显示|商显|户外|固装|租赁|交通|直显|灯珠|封装|箱体|驱动|电源|控制系统|\\b(?:display|signage|outdoor|fixed installation|rental|traffic|direct.view|driver IC|LED packag|cabinet|power suppl|control system)\\b",
+    "subjectHintMissingMessageZh": "未识别LED商显、IC、灯珠、箱体、电源或控制系统主题线索；仅为词面提示，未挂既有采购问题不等于无阅读价值。",
+    "recommendationHintZh": "LED商显主题线索，尚未挂接已有问题，需确认客户影响。",
+    "engineeringSignOffPhrase": "Reviewed by Chipshow Engineering Team",
+    "engineeringSignOffPattern": "(?:reviewed|approved|verified|validated|signed off)\\s+by\\s+(?:the\\s+)?(?:Chipshow\\s+)?engineering(?:\\s+team)?|齐普工程(?:团队|师)(?:审核|审阅|确认)",
+    "draftPromptContextEn": "LED display",
+    "briefPromptTitleEn": "LED Display Brief",
+    "briefTemplateTitleEn": "TEMPLATE ONLY: one reviewed LED Display Brief",
+    "personaRoleplayContextEn": "Role-play the following procurement buyer reviewing an LED display draft.",
+    "fluffLeadPattern": "^(?:in today['’]?s|in the fast-paced|in recent years|led displays have revolutionized|welcome to|when it comes to|as we all know)\\b",
+    "offsiteTopicBriefHeader": "# Chipshow · Off-site topic brief",
+    "offsiteDisclosureBullet": "- Link the source, model, test conditions and limitations. Disclose the Chipshow affiliation.",
+    "llmsTitlePrefix": "# Chipshow",
+    "llmsDefaultGuideTitle": "Chipshow Commercial LED Engineering Guide",
+    "llmsDefaultGuideSummary": "Engineering sizing, compliance, and submittal checklist for commercial LED displays.",
+    "auditIdentityTitleZh": "仅使用已确认的 Chipshow 身份。",
+    "auditOgSiteNameMeta": "<meta property=\"og:site_name\" content=\"Chipshow\">",
+    "auditTitleHeadingPattern": "^#\\s+.*chipshow",
+    "auditNonBrandParentErrorZh": "父稿属于非 Chipshow 站点",
+    "auditNonBrandUrlErrorZh": "父稿目标地址不属于 Chipshow 站点",
+    "auditDiscontinuedSkuGuidanceZh": "移除停产型号，核实 C-Carbon 或 C-Slim 的替代关系。",
+    "figureBarCaptionSuffix": " across the selected LED display models",
+    "figureBarAltPrefix": "Horizontal bar chart comparing a common metric across the selected LED display models",
+    "figureGridCreditSuffix": "Calculated by Chipshow for planning; verify the model drawing.",
+    "pitchPageLabel": "Chipshow page",
+    "socialSiteErrorZh": "Blog URL 须为对应 Chipshow 站点的实际非根路径，不可编造未发布地址。",
+    "liveSentinelSiteErrorEn": "Expected one of the three English Chipshow sites",
+    "ownedUrlErrorEn": "Published URL must belong to chipshow.com, chipshowledusa.com, or chipshow.eu",
+    "benchmarkOnlyDetailZh": "仅绑定了 BENCHMARK_ONLY 竞品对标参考，不能作为 Chipshow 自身能力实证，请补充我方/权威结构化出处。",
+    "stockNotApplicableDetailZh": "本项目/稿件未涉及美/荷仓常规现货系列（C-Slim / C-Smart / C-Lite Plus / C-Max / C-Easy），不适用项不计入扣分。",
+    "bidTeamRoles": {
+      "en_12966_roadway_vms": {
+        "zh": "Chipshow 合规工程团队 + 欧洲本地交通集成商",
+        "en": "Chipshow Compliance Engineering + Local EU Traffic Integrator"
+      },
+      "ul_48_ul_8750_fcc": {
+        "zh": "Chipshow 认证合规团队 + 北美持牌安装商",
+        "en": "Chipshow Certification Desk + Local NA Sign Installer / AHJ Liaison"
+      },
+      "ce_emc_lvd_erp_ukca": {
+        "zh": "业主/总包电气工程师 + Chipshow 合规团队",
+        "en": "Owner / GC Electrical Engineer + Chipshow Compliance Engineering"
+      },
+      "ntcip_1203_nema_ts4": {
+        "zh": "交通集成商控制系统工程师 + Chipshow 控制系统团队",
+        "en": "ITS Control Integrator + Chipshow Control Systems Engineering"
+      },
+      "local_warehouse_spot_stock": {
+        "zh": "Chipshow 美/荷仓调度与供应链团队",
+        "en": "Chipshow US/EU Warehouse Logistics & Supply Desk"
+      }
+    },
+    "bidNextStepTemplate": "Next step: Share the project reference, tender clauses, acknowledged addenda, and site interface details through the Chipshow engineering desk so missing project-specific documents can be confirmed before formal bid submittal.",
+    "kbSyncLabels": {
+      "cmaxCabinet": "C-MAX-A 箱体与刷新",
+      "cmaxWeight": "C-MAX-A 安装净重",
+      "cslimPower": "C-Slim 箱体与功率",
+      "cslimBrightness": "C-Slim 亮度选项",
+      "csmartScope": "C-Smart 应用范围"
+    },
+    "controllerVersionCheck": {
+      "pattern": "^COEX [\\w.-]+(?: [\\w.-]+){0,3} v\\d+(?:\\.\\d+)+$",
+      "errorZh": "请选择带实机版本的 COEX 控制器资料",
+      "portCardLabel": "COEX 端口分配"
+    },
+    "engineeringVisionBadge": "Chipshow",
+    "energyBudgetHeading": "Commercial LED Electricity and Night-Dimming Budget",
+    "topicMatchers": [
+      { "key": "ic", "pattern": "驱动|\\b(?:driver IC|driver chip|MBI\\d|MBS\\d)" },
+      { "key": "cabinet", "pattern": "箱体|维护结构|\\b(?:cabinet|front maintenance|rear maintenance|chassis)\\b" },
+      { "key": "led-package", "pattern": "灯珠|封装|\\b(?:LED packag\\w*|MiP|COB|SMD)\\b" },
+      { "key": "power", "pattern": "电源|\\bpower suppl\\w*" },
+      { "key": "control", "pattern": "控制系统|\\b(?:controller|control system|receiving card)\\b" },
+      { "key": "standards", "pattern": "法规|标准|\\b(?:regulation|standard|directive)\\b" },
+      { "key": "application", "pattern": "商显|显示|\\b(?:display|signage)\\b" }
+    ],
+    "handoffInstructionsZh": {
+      "briefHeading": "# LED 短讯合集接棒",
+      "draftHeading": "# LED 商显采编接棒试验",
+      "readerAudience": "LED 商显屏运营和海外采购人员",
+      "noBrandContext": "行业新闻 / 无品牌目标页 / 原厂新闻短稿。未指派公司站点，不默认生成 Chipshow 或 Unishine 页面。",
+      "brandBoundaryNote": "其他品牌的证据不能迁移。",
+      "noAdoptionNote": "不能暗示 Chipshow 已采用或已有节能/排名/AI引用效果。",
+      "pitchSignOffNote": "工程师确已回复时才可写Reviewed by Chipshow Engineering Team，不公开个人姓名。"
+    }
+  },
+  "slot5Delivery": {
+    "deliveryMode": "wordpress_matrix",
+    "warehouseStockSeries": ["C-Slim", "C-Smart", "C-Lite Plus", "C-Max", "C-Easy"],
+    "stockSeriesExcludeSuffix": { "C-Max": "-A" },
+    "canonicalProductSeries": ["C-Smart", "C-Slim", "C-Shine Plus", "C-Fit", "C-Lite Plus", "C-Alloy"],
+    "defaultRoutingQuestionId": "CS-GEO-041",
+    "campaigns": {
+      "cmax4k": {
+        "questionId": "CS-GEO-072",
+        "routeKind": "cmax-4k",
+        "topicMismatchError": "CMAX_TOPIC_MISMATCH",
+        "title": "How many C-MAX-A cabinets cover a 4K UHD picture?",
+        "previewUrl": "https://www.chipshow.com/guides/c-max-a-4k-cabinet-layout/",
+        "publicModelName": "C-MAX-A P1.25 (COB)",
+        "modelShortName": "C-MAX-A P1.25",
+        "controller": "novastar",
+        "salesTitle": "C-MAX-A P1.25 · 4K wall specification",
+        "inquiryFilename": "cmax-project-inquiry.json",
+        "explodedCadSource": "t03-cmax-4k-exploded-cad.jpg",
+        "explodedCadAsset": "assets/cmax-4k-exploded-cad.jpg",
+        "cabinetRenderSource": "t03_r4_cmax_640x480_blender_front_exploded.png",
+        "cabinetRenderAsset": "assets/cmax-640x480-cabinet.png",
+        "wallGlbAsset": "cabinet_640x480_wall.glb",
+        "catalog": {
+          "catalogVersion": "2026q2-f85bf032dee4",
+          "productId": "d1-fixed-3c8f80a13b57d97c7c28",
+          "approvalStatus": "approved_for_studio",
+          "envDomain": "indoor",
+          "kitId": "cabinet_640x480",
+          "wMm": 640,
+          "hMm": 480,
+          "dMm": 48,
+          "pitchUm": [1250],
+          "markets": ["US", "EU"],
+          "nitsRange": [500, 500]
+        }
+      },
+      "outdoorCslim": {
+        "questionIdPrefix": "CS-GEO-051-",
+        "usQuestionId": "CS-GEO-051-US",
+        "euQuestionId": "CS-GEO-051-EU",
+        "routeKind": "outdoor-cslim",
+        "publicModelName": "C-Slim P6.67",
+        "seriesShortName": "C-Slim",
+        "guidePath": "/guides/c-slim-outdoor-brightness/",
+        "explodedCadSource": "t04-cslim-exploded-cad.jpg",
+        "explodedCadAsset": "cslim-exploded-cad.jpg",
+        "rearRenderSource": "t04_r4_cslim_960x960_blender_rear.png",
+        "rearRenderAsset": "cslim-960x960-rear.png",
+        "rearCaption": "Blender rendering · C-Slim 960×960 mm rear casting."
+      }
+    },
+    "aiStudioDemo": {
+      "headlineZh": "齐普光电 · 控制器同步设置核对",
+      "sublineZh": "核对手册中的运行限制，分清产品页、手册修订版与设备固件。",
+      "stageLabelZh": "全球、美国、欧洲三站",
+      "geoBeforeAfter": {
+        "pageTitle": "MX40 Pro synchronization settings",
+        "targetUrl": "/guides/mx40-pro-low-latency-genlock-boundary/",
+        "beforeSnippet": "Our controller offers advanced synchronization and flexible latency settings. Contact us for more details.",
+        "inquiryPrompt": "Which controller, installed firmware and synchronization source will your project use?",
+        "beforeIssues": [
+          "没有回答两个选项能否同时使用",
+          "没有指向具体手册，也没有询问现有设置"
+        ],
+        "afterHighlights": [
+          "首段给出特定工作模式的限制",
+          "核对手册原文，询问现场固件和同步源"
+        ],
+        "answerFirstSnippet": "When low latency is enabled on the MX40 Pro, the sync source cannot be set to Genlock. Check the installed firmware and the required sync source before choosing a configuration. The revision printed on the user manual identifies the document, not the firmware running on a controller.",
+        "structuredBlockJson": {
+          "@context": "https://schema.org",
+          "@type": "TechArticle",
+          "headline": "MX40 Pro synchronization settings"
+        }
+      },
+      "poisonDemoIds": [
+        "P-01",
+        "P-02",
+        "P-03",
+        "P-04",
+        "P-05",
+        "P-06"
+      ],
+      "svgSpec": {
+        "id": "chipshow-controller-checks",
+        "title": "同步设置核对单",
+        "subtitle": "把原文限制与项目配置分开确认",
+        "metrics": [
+          {
+            "label": "设备",
+            "value": "MX40 Pro",
+            "note": "先核实项目控制器型号"
+          },
+          {
+            "label": "工作模式",
+            "value": "Low Latency",
+            "note": "确认低延迟模式是否开启"
+          },
+          {
+            "label": "同步源",
+            "value": "Genlock",
+            "note": "低延迟开启时不能选择该同步源"
+          },
+          {
+            "label": "版本",
+            "value": "设备固件待核",
+            "note": "手册版本不能充当设备版本"
+          }
+        ]
+      }
+    }
+  }
+}

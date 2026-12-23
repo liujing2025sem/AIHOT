@@ -1,6 +1,7 @@
+import { ACTIVE_PACK } from '@aihot/site/pack';
 import { zipSync, strToU8 } from 'fflate';
 import type { FlowResult, Overview, Run, Site } from '@aihot/contracts/geo-v4';
-import { reportColumns, workspaceIdentity, type GeoCopilotQuery, type GeoCopilotResult, type GeoCopilotCard, type GeoExportDataset, type GeoExportQuery } from '@aihot/contracts/geo-v5';
+import { reportColumns, reportSite, workspaceIdentity, type GeoCopilotQuery, type GeoCopilotResult, type GeoCopilotCard, type GeoExportDataset, type GeoExportQuery } from '@aihot/contracts/geo-v5';
 import { GeoProblem, readDraftContext } from './geo-v4-store.ts';
 import { readConfig, readReport } from './geo-v4-service.ts';
 import type { Sql } from '../db.ts';
@@ -142,7 +143,7 @@ export function buildGeoExport(run: Run, flow: FlowResult, board: Overview, quer
   const sheets = sheetsFor(run, flow, board, query);
   const body = query.format === 'csv' ? renderGeoExportCsv(sheets) : renderGeoExportXlsx(sheets);
   return {
-    filename: `chipshow-geo-v5-${board.site}-${run.id}.${query.format}`,
+    filename: `${ACTIVE_PACK.slot1Identity.organization.exportPrefix}${board.site}-${run.id}.${query.format}`,
     contentType: query.format === 'csv' ? 'text/csv; charset=utf-8' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     body,
     sheets,
@@ -150,8 +151,8 @@ export function buildGeoExport(run: Run, flow: FlowResult, board: Overview, quer
 }
 
 export async function reportTemplate(db: Sql, site: Site, format: 'csv' | 'xlsx' | 'json') {
-  const { market, workspaceId, domain, samplingMarket } = workspaceIdentity;
-  if (site !== market) throw new GeoProblem(422, '工作间 255 只属于全球站');
+  const { workspaceId, domain, samplingMarket } = workspaceIdentity;
+  if (site !== reportSite) throw new GeoProblem(422, '该站点未绑定单一采样国家的监测工作间');
   const { plan } = await readConfig(db, site);
   if (!plan?.concepts.length || !plan.engines.length) throw new GeoProblem(409, '请先保存问题和监测模型');
   const rows = plan.concepts.flatMap(c => plan.engines.map(engine =>

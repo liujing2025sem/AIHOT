@@ -1,0 +1,421 @@
+{
+  "schemaVersion": "aihot-industry-pack/1",
+  "packId": "b2b-universal",
+  "displayName": "通用 B2B 建站 GEO 基线包（Playbook L0–L3 × Innflows 四中心）",
+  "brandName": "B2B Universal",
+  "brandNameUpper": "B2B UNIVERSAL",
+  "brandNameZh": "通用 B2B 样板",
+  "industryLabel": "通用 B2B 工业制造与跨境贸易",
+  "industryLabelEn": "Universal B2B Manufacturing & Cross-Border Trade",
+  "subject": "B2B 建站 GEO",
+  "defaultLocale": "zh-CN",
+  "slot1Identity": {
+    "organization": {
+      "name": "B2B Universal GEO Baseline",
+      "url": "https://www.b2b-universal.example",
+      "shortSlug": "b2b-universal",
+      "crawlerUserAgent": "aihot-universal-geo/0.1",
+      "exportPrefix": "b2b-universal-geo-",
+      "analyticsFolder": "B2B_UNIVERSAL_GEO"
+    },
+    "ownedSites": [],
+    "independentWritingSites": [],
+    "primaryPublicationSite": null,
+    "primaryCanonicalOrigin": null,
+    "defaultPlaceholderGuideUrl": "https://www.b2b-universal.example/guides/buyer-specification-checklist/",
+    "defaultBlogBaseUrl": "https://www.b2b-universal.example/guides/",
+    "topicIdPrefix": "B2B-GEO",
+    "topicIdRegex": "^B2B-GEO-\\d{3}$",
+    "workspaceIdentity": {
+      "workspaceId": 900,
+      "workspace": "B2B Universal Website GEO Baseline",
+      "brand": "B2B Universal",
+      "domain": "b2b-universal.example",
+      "market": "global",
+      "samplingMarket": "GLOBAL"
+    },
+    "brandThemeHeaderBrand": "B2B GEO",
+    "brandFooterWatermark": "B2B UNIVERSAL GEO BASELINE",
+    "brandEngineeringCredit": "Verified Technical Desk",
+    "pdfHeaderText": "B2B UNIVERSAL    /    EVIDENCE-FIRST GEO SPECIFICATION",
+    "baselineSeedFingerprints": {
+      "inquiry": "b2b-universal-v1:inquiry",
+      "semrush": "b2b-universal-v1:semrush"
+    },
+    "writingPolicyDefaults": {
+      "policyName": "b2b-universal-geo-rules",
+      "defaultRuntimeDir": ".data/runtime-policies/b2b-universal-v1"
+    },
+    "writingProfileIds": {
+      "owned": "b2b-universal-geo-writing",
+      "independent": "b2b-universal-neutral"
+    },
+    "brandFolderMap": {
+      "owned": "universal",
+      "independent": "universal-neutral"
+    },
+    "domInjectSelector": "[data-geo-inject]",
+    "euNonWwwBlock": null,
+    "canonicalOwnedHttps": {
+      "pattern": "^https:\\/\\/[a-z0-9.-]+\\/.+",
+      "errorMessage": "Canonical HTTPS content URL required"
+    }
+  },
+  "slot2Strategy": {
+    "l0BrandSoul": {
+      "positioning": "面向所有 B2B 出海工厂、供应链服务商与技术制造企业的零内核代码行业基线包：复用同一防幻觉采编、双时效校验、建站 GEO 体检与 4 维归因引擎，仅需填入 5 槽业务配置即可上线新行业。",
+      "differentiators": [
+        "L0（单企实例）→ L1（通用商业机制）→ L2（跨行业元规则）→ L3（行业参数槽）四层清晰解耦",
+        "Innflows 四中心闭环：真实买家意图采集 → 官网 GEO 体检 → 防幻觉采编工坊 → 净毛利归因复测",
+        "0 行内核代码即可接入新垂直行业，默认开启 Zero-PII、双时效分离与一手来源强制锚定"
+      ],
+      "proofBoundary": "本基线包不预设任何具体品牌、产品参数或历史财报数据；所有公开数值、标准认证与交付承诺必须由具体行业包填写经核验的一手证据后方可放行。"
+    },
+    "l1BuyerPainMap": {
+      "primaryBuyers": [
+        "B2B 研发与技术选型工程师",
+        "跨境采购与供应链评估负责人",
+        "质量合规与法规审核岗",
+        "企业老板与项目终审决策人"
+      ],
+      "searchIaDimensions": [
+        "采购任务 (Job-to-be-Done)",
+        "技术规格与边界 (Spec & Boundary)",
+        "合规标准 (Compliance)",
+        "交付与验证 (Delivery & Trial)"
+      ],
+      "topBuyerQuestions": [
+        "What verifiable specification boundaries and operating limits determine supplier qualification?",
+        "Which primary standards or official test methods apply to this B2B buyer scenario?",
+        "How can buyers compare two supplier quotes on an identical scope and currency basis?",
+        "What evidence proves delivery reliability without relying on unverified superlatives?"
+      ]
+    },
+    "l2EvidenceAndRedlines": {
+      "zeroPiiRequired": true,
+      "internalBrandLeakPattern": {
+        "source": "\\b(?:aihot|chipshow|chipshowledusa|c-?slim|c-?max|unishine|unishineled|novastar|nationstar|hemao|hemaotextiles|zhufu|zhufulogistics|zfgjwl)\\b|齐普|国星|诺瓦|禾茂|祝福物流",
+        "flags": "i"
+      },
+      "independentBrandLeakPattern": {
+        "source": "\\b(?:aihot|chipshow|unishine|unishineled|hemao|hemaotextiles|zhufu|zhufulogistics|zfgjwl)\\b|齐普|禾茂|祝福物流",
+        "flags": "i"
+      },
+      "competitorLeakPattern": {
+        "source": "\\b(?:unverified_competitor_slur)\\b",
+        "flags": "i"
+      },
+      "quarantinedTermsPattern": {
+        "source": "DEPRECATED_INTERNAL_PLACEHOLDER",
+        "flags": "i"
+      },
+      "camosSecretPathPattern": {
+        "source": "内部底表|客户隐私名单|DEPRECATED|DRAFT",
+        "flags": "i"
+      },
+      "bomClaimRiskPattern": {
+        "source": "\\b(?:100%\\s+guaranteed\\s+zero\\s+defect|best\\s+in\\s+the\\s+world|#1\\s+supplier\\s+globally)\\b",
+        "flags": "i"
+      },
+      "complianceRedlines": [
+        {
+          "id": "UNI-REDLINE-01",
+          "code": "UNVERIFIED_ABSOLUTE_CLAIM",
+          "severity": "BLOCK",
+          "pattern": "全球第一|100%\\s*零缺陷|绝对零事故|无条件保证|\\b(?:world['’]?s\\s+#1|100%\\s+zero\\s+defect|unconditional\\s+guarantee|best\\s+in\\s+the\\s+world)\\b",
+          "flags": "iu",
+          "reasonZh": "触发通用 B2B 合规红线：禁止无第三方独立证据支撑的绝对化或最高级断言。",
+          "rewriteSuggestionZh": "改写为带适用条件、测试边界与一手参考出处的客观表述。",
+          "appliesTo": [
+            "all"
+          ]
+        }
+      ],
+      "structuredSyncEndpoints": [
+        {
+          "path": "/llms.txt",
+          "label": "通用站点 GEO 索引",
+          "format": "txt",
+          "requiredFields": [
+            "guides",
+            "boundaries"
+          ]
+        }
+      ]
+    },
+    "l3ParameterSlots": {
+      "productOrServiceLines": [
+        "Core B2B Offer A (Configure per tenant)",
+        "Core B2B Service B (Configure per tenant)"
+      ],
+      "commercialConstraints": [
+        "缺失关键询价条件时先输出最多 3 个澄清追问，严禁在条件不全时拍脑袋报总价",
+        "所有公开参数、交期、库存与认证必须绑定可复核来源与核验日期"
+      ],
+      "deliveryAndInventoryRules": [
+        "范围变更触发未覆盖成本暂停门禁（Meta-Rule R01），由对应成本责任人核准后再放行"
+      ],
+      "certificationMatrix": [
+        "Configure jurisdiction-specific primary standards per industry pack"
+      ],
+      "visualTemplates": [
+        "spec-comparison-matrix",
+        "process-boundary-diagram",
+        "rfq-gap-checklist"
+      ],
+      "conversionHooks": [
+        "Answer-First 首段直答",
+        "低摩擦带上下文询盘表单",
+        "同口径规格与报价自查清单"
+      ]
+    },
+    "strategicLanes": [
+      {
+        "key": "buyer_education",
+        "label": "买家选型教育与边界问答（捕获搜索需求）",
+        "shortLabel": "选型教育 · 边界问答",
+        "strategy": "围绕真实买家自然语言问题编写 Answer-First 直答页，把模糊搜索收敛到具体选型边界。",
+        "matcherPattern": "how\\s+to|vs\\b|comparison|guide|checklist|selection|选型|对比|指南"
+      },
+      {
+        "key": "compliance_and_evidence",
+        "label": "一手标准与合规证据中心",
+        "shortLabel": "合规标准 · 一手证据",
+        "strategy": "以可点击官方直链与双时效卡片建立跨国 B2B 信任，拒绝二手洗稿与裸域名。",
+        "matcherPattern": "standard|compliance|certification|regulation|iso|ul|ce|imdg|合规|标准|认证"
+      },
+      {
+        "key": "rfq_conversion",
+        "label": "高意向询价与同口径对照页",
+        "shortLabel": "询价对照 · 高意向转化",
+        "strategy": "用 3 项必填低摩擦表单继承页面上下文，把 AI 搜索流量导向可执行询盘。",
+        "matcherPattern": ""
+      }
+    ],
+    "defaultGeoPersonas": [
+      {
+        "id": "b2b-technical-evaluator",
+        "nameZh": "B2B 跨国技术选型与采购评估者",
+        "roleLabel": "技术评估与采购负责人",
+        "regionLabel": "全球 B2B 市场",
+        "operatingContextEn": "Cross-border B2B buyer evaluating industrial suppliers via search and AI assistants who requires primary-source specification boundaries, transparent scope splits, and verifiable compliance citations before issuing an RFQ.",
+        "budgetAndTariffEn": "Prioritizes total landed risk reduction and verifiable evidence over lowest headline price.",
+        "complianceStandards": [
+          "Primary Source Citations",
+          "Dual Freshness Separation",
+          "Zero Unverified Superlatives"
+        ],
+        "mandatoryConditions": [
+          {
+            "id": "answer-first",
+            "label": "首段直接给出带适用条件的工程结论",
+            "terms": [
+              "boundary",
+              "condition",
+              "verify",
+              "specification"
+            ]
+          },
+          {
+            "id": "source-proof",
+            "label": "提供可点击一手标准或文档直链",
+            "terms": [
+              "https://",
+              "source",
+              "standard",
+              "checklist"
+            ]
+          }
+        ],
+        "fanOutPromptsEn": [
+          "What specification boundaries and verification steps should a buyer confirm before requesting a formal B2B quote?",
+          "Which primary source documents back the stated performance limits and operating conditions?"
+        ]
+      }
+    ],
+    "crmBaseline": null,
+    "baselineSeedSamples": {
+      "semrushSeedQuery": "b2b supplier specification checklist geo",
+      "semrushSeedQuestionZh": "跨国 B2B 买家在 AI 搜索中怎样核验供应商的技术边界与一手来源？",
+      "semrushTopicQuery": "b2b website geo answer-first architecture"
+    }
+  },
+  "slot3Sources": {
+    "categories": [
+      {
+        "key": "buyer-guides",
+        "label": "Buyer Guides",
+        "section": "Selection & Comparison Guides",
+        "description": "面向学习型与评估型买家的 Answer-First 选型与对比指南"
+      },
+      {
+        "key": "standards-evidence",
+        "label": "Standards & Evidence",
+        "section": "Primary Standards & Compliance",
+        "description": "官方标准、法规与可点击一手文档依据"
+      },
+      {
+        "key": "rfq-conversion",
+        "label": "RFQ & Scope Checklists",
+        "section": "RFQ & Conversion Playbooks",
+        "description": "低摩擦上下文询盘与同口径报价核查模板"
+      }
+    ],
+    "editorialSourceIds": [],
+    "editorialVersionSourceIds": [],
+    "registeredCmsQueryKeys": {},
+    "verifiedPrimarySources": [],
+    "knownVendorBrandsPattern": "^(?:ISO|IEC|ASTM|IMO|EN|UL|CE|RoHS|REACH|B2B|GEO|SEO|RFQ|SLA)$"
+  },
+  "slot4Editorial": {
+    "editorialDirection": {
+      "version": "b2b-universal-geo/2026-12-23",
+      "publication_site": "b2b-universal.example",
+      "placement": "guides",
+      "public_language": "en",
+      "review_language": "zh",
+      "directions": [
+        "buyer selection criteria",
+        "specification boundaries",
+        "primary standards",
+        "RFQ scope checklists"
+      ],
+      "daily_digest": false,
+      "allow_unconfirmed": false,
+      "canonical_path": null,
+      "directionTextZh": "# 通用 B2B 建站 GEO 基线方向\n零硬编码行业模板：面向任意新接入的 B2B 垂直行业，默认强制执行 Veto-1 防幻觉七项铁律（规范直链/反Soft-404/锚句指纹/双时效硬分离/宁缺毋滥）、Zero-PII 与绝对化断言拦截。"
+    },
+    "subjectHintPattern": "B2B|选型|规格|标准|合规|询盘|报价|交付|\\b(?:B2B|specification|compliance|standard|RFQ|quote|selection|checklist|boundary|supplier)\\b",
+    "subjectHintMissingMessageZh": "未识别通用 B2B 选型、规格、合规或询盘主题线索。",
+    "recommendationHintZh": "通用 B2B 建站 GEO 线索，请填入具体行业 L3 参数槽后进入采编。",
+    "engineeringSignOffPhrase": "Reviewed by Verified Technical Desk",
+    "engineeringSignOffPattern": "(?:reviewed|approved|verified)\\s+by\\s+(?:the\\s+)?Verified\\s+Technical\\s+Desk",
+    "draftPromptContextEn": "B2B technical specification and buyer decision",
+    "briefPromptTitleEn": "B2B Website GEO Brief",
+    "briefTemplateTitleEn": "TEMPLATE ONLY: B2B Universal Website GEO Guide",
+    "personaRoleplayContextEn": "Role-play the following B2B technical buyer reviewing a supplier website GEO draft.",
+    "fluffLeadPattern": "^(?:in today['’]?s|in the fast-paced|welcome to|when it comes to|as we all know)\\b",
+    "offsiteTopicBriefHeader": "# B2B Universal · Website GEO Brief",
+    "offsiteDisclosureBullet": "- Cite verifiable primary sources and keep supplier scope boundaries explicit.",
+    "llmsTitlePrefix": "# B2B Universal GEO",
+    "llmsDefaultGuideTitle": "B2B Buyer Specification & Primary-Source Verification Guide",
+    "llmsDefaultGuideSummary": "Industry-neutral Answer-First GEO page template with dual-freshness citations and zero-hallucination guardrails.",
+    "auditIdentityTitleZh": "使用当前行业包已配置的站点身份。",
+    "auditOgSiteNameMeta": "<meta property=\"og:site_name\" content=\"B2B Universal GEO\">",
+    "auditTitleHeadingPattern": "^#\\s+",
+    "auditNonBrandParentErrorZh": "父稿站点与当前行业包不匹配",
+    "auditNonBrandUrlErrorZh": "目标地址与当前行业包不匹配",
+    "auditDiscontinuedSkuGuidanceZh": "核实停产型号并同步更新页面与机器可读端点。",
+    "figureBarCaptionSuffix": " across verified specification benchmarks",
+    "figureBarAltPrefix": "Horizontal comparison chart of source-anchored B2B parameters",
+    "figureGridCreditSuffix": "Prepared for technical evaluation; confirm final project specs before ordering.",
+    "pitchPageLabel": "B2B GEO page",
+    "socialSiteErrorZh": "URL 须属于当前行业包已登记的非根路径站点。",
+    "liveSentinelSiteErrorEn": "Expected a registered canonical HTTPS site URL for this pack",
+    "ownedUrlErrorEn": "Published URL must belong to a registered domain of the active industry pack",
+    "benchmarkOnlyDetailZh": "外部竞品页面仅作 BENCHMARK_ONLY 架构对标，不能作为本方实证。",
+    "stockNotApplicableDetailZh": "库存条款须按当前行业包 L3 规则单独核验。",
+    "bidTeamRoles": {
+      "technical_review": {
+        "zh": "技术评审岗",
+        "en": "Technical Review Desk"
+      }
+    },
+    "bidNextStepTemplate": "Next step: Confirm target operating conditions, applicable compliance standards, and scope boundaries before formal quotation.",
+    "kbSyncLabels": {
+      "guides": "指南与端点同步"
+    },
+    "controllerVersionCheck": {
+      "pattern": "^[A-Za-z0-9_-]+\\s+v\\d+(?:\\.\\d+)+$",
+      "errorZh": "请核对已发布的准确版本号",
+      "portCardLabel": "规格边界核对"
+    },
+    "engineeringVisionBadge": "B2B GEO",
+    "topicMatchers": [
+      {
+        "key": "buyer-guides",
+        "pattern": "guide|comparison|selection|选型|对比"
+      },
+      {
+        "key": "standards-evidence",
+        "pattern": "standard|compliance|regulation|标准|合规"
+      },
+      {
+        "key": "rfq-conversion",
+        "pattern": "rfq|quote|checklist|询盘|报价"
+      }
+    ],
+    "handoffInstructionsZh": {
+      "briefHeading": "# 通用 B2B 建站 GEO 指南接棒",
+      "draftHeading": "# 通用 B2B 防幻觉采编校验",
+      "readerAudience": "跨国 B2B 技术选型工程师与采购决策人",
+      "noBrandContext": "行业中性通用 B2B 基线模板；接入新行业只需复制并填写 5 槽 pack.json。",
+      "brandBoundaryNote": "不预设任何具体品牌事实，严禁跨行业借用参数。",
+      "noAdoptionNote": "基线包仅用于验证零内核代码通配能力与离线沙箱演示。",
+      "pitchSignOffNote": "开启 Zero-PII、双时效硬分离与一手规范直链强校验。"
+    }
+  },
+  "slot5Delivery": {
+    "deliveryMode": "universal_sandbox",
+    "warehouseStockSeries": [],
+    "stockSeriesExcludeSuffix": {},
+    "canonicalProductSeries": [],
+    "defaultRoutingQuestionId": "B2B-GEO-001",
+    "campaigns": {},
+    "aiStudioDemo": {
+      "headlineZh": "通用 B2B · 采购规格与证据清单",
+      "sublineZh": "尚未登记本行业的一手信源。可演练问法和结构，补齐资料后再核验。",
+      "stageLabelZh": "通用待配置模板",
+      "geoBeforeAfter": {
+        "pageTitle": "Buyer specification checklist",
+        "targetUrl": "/guides/buyer-specification-checklist/",
+        "beforeSnippet": "Our company offers quality solutions to buyers worldwide. Contact us to learn more.",
+        "inquiryPrompt": "Which application, operating limits and acceptance criteria should the supplier review?",
+        "beforeIssues": [
+          "没有让买家说明用途和验收条件",
+          "尚未提供可核对出处"
+        ],
+        "afterHighlights": [
+          "先说明规格对照办法",
+          "询价保留应用场景，原始证据仍待补齐"
+        ],
+        "answerFirstSnippet": "Compare offers using the same application, operating limits and acceptance criteria. Ask each supplier to identify the document that supports each proposed value. Keep any unverified claims open until the applicable source and scope have been checked.",
+        "structuredBlockJson": {
+          "@context": "https://schema.org",
+          "@type": "Article",
+          "headline": "Buyer specification checklist"
+        }
+      },
+      "poisonDemoIds": [
+        "P-09"
+      ],
+      "svgSpec": {
+        "id": "b2b-buyer-checks",
+        "title": "采购核对模板",
+        "subtitle": "填入行业事实后重新核对",
+        "metrics": [
+          {
+            "label": "买家问题",
+            "value": "应用场景",
+            "note": "准备解决什么问题"
+          },
+          {
+            "label": "规格",
+            "value": "边界条件",
+            "note": "哪些条件必须满足"
+          },
+          {
+            "label": "资料",
+            "value": "待补来源",
+            "note": "加入可核对的一手文件"
+          },
+          {
+            "label": "验收",
+            "value": "待确认",
+            "note": "说明采购方如何验收"
+          }
+        ]
+      }
+    }
+  }
+}

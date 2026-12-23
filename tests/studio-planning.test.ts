@@ -1,3 +1,4 @@
+import { ACTIVE_PACK } from '@aihot/site/pack';
 import { gate, tag } from './setup.ts';
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
@@ -14,9 +15,9 @@ import { stopBoss } from '@aihot/backend/jobs/queue';
 import { englishReviewHash } from '@aihot/backend/studio/studio-review-edits';
 import type { RevisionRequest } from '@aihot/backend/studio/studio-revision-edits';
 import { responseSchema, sha256 } from '../scripts/editorial-pilot-lib.ts';
-import {getPitch,savePitchChoices,confirmPitch} from '../packages/backend/src/studio/studio-pitch.ts';
+import {createPitch,getPitch,savePitchChoices,confirmPitch,queuePitchDraft} from '../packages/backend/src/studio/studio-pitch.ts';
 import type { Prep } from '@aihot/backend/studio/studio-pitch-research';
-import {savePitchFacts,generatePitchFragments} from '../packages/backend/src/studio/studio-pitch-v2.ts';
+import {savePitchFacts,generatePitchFragments,supplementPitchEvidence,choosePitchScope,upgradePitch,queueFragmentRetry} from '../packages/backend/src/studio/studio-pitch-v2.ts';
 
 const actor='test:planning',suffix=tag();
 const doc={question:`户外招牌电费怎么计算-${suffix}？`,roles:['终端业主/广告媒体主'],scenario:'户外招牌',dimension:'费用',keywords:['电费','用电','power']};
@@ -219,6 +220,73 @@ async function pitchChoiceFixture(){
   await sql`INSERT INTO studio_recommendations(id,input_key,document,updated_by) VALUES(${key},${key},${sql.json({title:prep.question,prep} as never)},${actor})`;
   return {id:key,article,quote,prep};
 }
+
+test('buyer questions stay scoped to their registered site and inherit the actual industry policy',async()=>{
+  const question='Which delivery records should a buyer check? '+tag();
+  const {slot1Identity:identity,slot4Editorial:{editorialDirection:policy}}=ACTIVE_PACK;
+  const all=identity.ownedSites;
+  const ids=new Set<string>();
+  const first=await createPitch({question,privacy_confirmed:true,save_only:true},actor);
+  assert.equal(first.status,'unprepared');
+  for (const site of all) {
+    const input={question,privacy_confirmed:true,save_only:true,site:site.ownedDomain};
+    const saved=await createPitch(input,actor);
+    assert.ok(!ids.has(saved.id),'a different market must start an independent buyer card');
+    ids.add(saved.id);
+    assert.equal(saved.id===first.id,site.ownedDomain===identity.primaryPublicationSite);
+    assert.equal((await createPitch(input,actor)).id,saved.id);
+    const page='https://'+site.canonicalHost+'/guides/buyer-review';
+    const update=await createPitch({...input,existing_url:page,output_type:'update'},actor);
+    assert.notEqual(update.id,saved.id);
+    assert.equal((await createPitch({question,privacy_confirmed:true,existing_url:page,output_type:'update',save_only:true},actor)).id,update.id);
+    if(all.length>1)await assert.rejects(createPitch({...input,existing_url:'https://'+all.find(s=>s!==site)!.canonicalHost+'/guide'},actor),/站点/);
+  }
+  await assert.rejects(createPitch({question,privacy_confirmed:true,site:'foreign.example',save_only:true},actor),/站点/);
+  await assert.rejects(createPitch({question,privacy_confirmed:true,existing_url:'https://foreign.example/page',save_only:true},actor),/站点/);
+  for(const site of [null,...all.filter(s=>s.ownedDomain!==identity.primaryPublicationSite)]){
+    const f=await pitchChoiceFixture();
+    if(site)await sql`UPDATE studio_recommendations SET document=jsonb_set(document,'{site}',to_jsonb(${site.ownedDomain}::text)) WHERE id=${f.id}`;
+    const outline=[{id:'change-0',heading:'Chosen buyer document heading',include:true},{id:'change-1',heading:'Omitted heading',include:false}];
+    const choices={version:1,choice_revision:0,selected_title:'Chosen pickup checklist',article_ids:[f.article],outline,additions:['checklist'],note:''};
+    await savePitchChoices(f.id,choices,actor);
+    const confirmed=await confirmPitch(f.id,{version:1,choice_revision:1,article_ids:[f.article],selected_title:choices.selected_title,output_type:'guide',outline,engineer:{mode:'conservative'}},actor);
+    const handoff=(await exportStudioTask(confirmed!.task_id))!;
+    const request=handoff.request;
+    const methods=JSON.parse(handoff.files['WRITING_POLICY_MANIFEST.json']);
+    if(identity.primaryPublicationSite)assert.equal(methods.private.profile,identity.writingProfileIds.owned);
+    else assert.equal(methods.site,null);
+    if(ACTIVE_PACK.slot5Delivery.deliveryMode!=='wordpress_matrix'){
+      const previous=process.env.AIHOT_WRITING_RULES_ROOT;
+      delete process.env.AIHOT_WRITING_RULES_ROOT;
+      try {
+        const preview=(await exportStudioTask(confirmed!.task_id))!;
+        const rules=JSON.parse(preview.files['WRITING_POLICY_MANIFEST.json']);
+        assert.equal(rules.preview.packId,ACTIVE_PACK.packId);
+        assert.equal(rules.private.status,'not_applicable');
+        assert.match(preview.files['EDITORIAL_DIRECTION.md'],/仅用于建站预览/);
+      } finally { if(previous!==undefined)process.env.AIHOT_WRITING_RULES_ROOT=previous; }
+    }
+    const expected=site?.ownedDomain??identity.primaryPublicationSite;
+    assert.equal(request.writing?.site??null,expected);
+    if(expected)assert.equal(new URL(request.writing!.target_url).hostname.replace(/^www\./,''),expected);
+    else assert.equal(request.writing,undefined,'sandbox has no publishing identity');
+    if(!site){
+      assert.equal(request.editorial_policy?.daily_digest,policy.daily_digest);
+      assert.equal(request.editorial_policy?.allow_unconfirmed,policy.allow_unconfirmed);
+    }
+  }
+});
+
+test('stale clients cannot enqueue paid work or erase a saved outline with generation paused',async()=>{
+  const f=await pitchChoiceFixture();
+  const original=(await getPitch(f.id))!.prep;
+  await assert.rejects(supplementPitchEvidence(f.id,{version:1},actor),/写作|采集/);
+  await assert.rejects(choosePitchScope(f.id,{version:1,scope_id:'old-choice'},actor),/写作/);
+  await assert.rejects(upgradePitch(f.id,{version:1},actor),/写作/);
+  await assert.rejects(queuePitchDraft(f.id,actor),/写作/);
+  await assert.rejects(queueFragmentRetry(f.id,0,{version:1,confirm_unknown:true},actor),/写作/);
+  assert.deepEqual((await getPitch(f.id))!.prep,original);
+});
 
 test('fact input persists without model calls, preserves materials, invalidates the plan and retains old choices in audit',async()=>{
   const f=await pitchChoiceFixture();

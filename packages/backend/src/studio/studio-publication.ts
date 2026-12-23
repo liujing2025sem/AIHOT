@@ -1,5 +1,7 @@
 import { renderedCopyText } from './studio-reviewed-html.ts';
-import type { EditorialDraft as Draft } from '@aihot/contracts/studio-handoff';
+import type { EditorialDraft as Draft, SourceBinding } from '@aihot/contracts/studio-handoff';
+import { inspectCanonicalSourceUrl } from '@aihot/contracts/provenance';
+import { ACTIVE_PACK } from '@aihot/site/pack';
 import { editorialDirection, assertPublicEnglish } from '@aihot/site/editorial';
 
 type SourceDateContext = { publicationTime: string | null; utcOffset: string };
@@ -29,7 +31,7 @@ function originalDate(at: string | null, context?: SourceDateContext) {
   if (at === null) return unknown;
   const original = sourceDateValue(at);
   const precision = metadata?.precision ?? (original.precision === 'day' ? 'day' : 'unknown');
-  if (precision !== 'day' && !offset) return { ...unknown, label: 'not provided (source timezone unavailable)' };
+  if (precision !== 'day' && !offset) return { ...unknown, label: `${at} (stored timestamp, original precision and source timezone unknown)` };
   const offsetMinutes = offset ? (Number(offset.slice(1,3)) * 60 + Number(offset.slice(4))) * (offset[0] === '-' ? -1 : 1) : 0;
   const local = new Date(original.instant + offsetMinutes * 60000).toISOString();
   const originalDay = original.precision === 'day' ? original.day : local.slice(0,10);
@@ -41,6 +43,16 @@ function originalDate(at: string | null, context?: SourceDateContext) {
   const dateLabel = new Intl.DateTimeFormat('en-US',{year:'numeric',month:'long',day:'numeric',timeZone:'UTC'}).format(date);
   const detail = precision === 'day' ? 'date only; time not provided' : precision === 'time' ? `${time} UTC${offset}` : `original precision unknown; source timezone UTC${offset}`;
   return { date: calendar, time, precision, utcOffset: offset ?? null, label: `${dateLabel} (${detail})` };
+}
+
+/** A verification stamp belongs to a source revision. An older packet may not have one. */
+export function sourceReference(source: SourceBinding, context?: SourceDateContext) {
+  const checked = inspectCanonicalSourceUrl(source.url, ACTIVE_PACK.slot3Sources.registeredCmsQueryKeys);
+  if (!checked.ok) throw Object.assign(new Error(`${checked.code}: ${checked.reasonZh} ${checked.repairZh}`), { statusCode: 400 });
+  const url = checked.canonicalUrl + (checked.locator ?? '');
+  const date = originalDate(source.published_at, context);
+  const verification = `Editorial verification: ${source.editorial_verified_at ?? 'pending'}`;
+  return { url, date, verification };
 }
 
 /** Preserve a caution already present in either review language, including older stored drafts. */
@@ -57,12 +69,14 @@ export function publicDraft(draft: Draft, site: string = editorialDirection.publ
   const labels = { reported: 'Source report', unconfirmed: 'Unconfirmed report', confirmed: 'Confirmation', denied: 'Denial / update', corrected: 'Correction' };
   const label = labels[status];
   const title = status === 'reported' || draft.title_en.toLowerCase().startsWith(label.toLowerCase()) ? draft.title_en : `${label}: ${draft.title_en}`;
-  const date = originalDate(draft.source.published_at,sourceDate);
-  const notice = `${label}. Original source date: ${date.label}. [Original source](${draft.source.url}).`;
+  const { url, date, verification } = sourceReference(draft.source, sourceDate);
+  const notice = `${label}. Original source date: ${date.label}. ${verification}. [Original source](<${url}>).`;
   return {
     language: 'en', target_site: site, placement: site===editorialDirection.publication_site?editorialDirection.placement:'explicit_target',
     canonical: null, cms_mapping: 'PENDING', news_status: status,
-    source: { ...draft.source, publication_date: date.date, publication_precision: date.precision, publication_time: date.time, utc_offset: date.utcOffset },
+    source: { ...draft.source, url, source_published_at: date.precision === 'day' ? date.date : draft.source.published_at ?? 'UNKNOWN',
+      editorial_verified_at: draft.source.editorial_verified_at ?? null,
+      publication_date: date.date, publication_precision: date.precision, publication_time: date.time, utc_offset: date.utcOffset },
     title, body: draft.brief ? draft.body_en : `> ${notice}\n\n${draft.body_en}`,
     meta_description: status === 'reported' ? draft.meta_description_en : `${label}. ${draft.meta_description_en}`,
   };

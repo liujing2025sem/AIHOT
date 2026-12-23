@@ -1,15 +1,13 @@
 // Topics: stable slugs in three groups (companies, directions, content forms), defined by the industry
-// pack (industry/topics.json) and read from there when the process starts. Which reports a topic takes
+// pack and read from there when the process starts. Which reports a topic takes
 // is one SQL predicate, `membership`: a direction or a form takes its tags; a company takes the reports
 // it is a subject of, but not those that only mention it — among several subject companies, its name must
 // appear in the Chinese or the original title. Lists and counts read the selected set one report per
 // fact, as v1 and RSS do.
 import type {
-  Brand, TopicGroup, TopicGroupKey, TopicLink, TopicPage, TopicSummary, TopicsResponse,
+  Brand, TopicGroup, TopicLink, TopicPage, TopicSummary, TopicsResponse,
 } from "@aihot/contracts/site";
-import { readFileSync } from "node:fs";
-import path from "node:path";
-import { REPO_ROOT } from "../config.ts";
+import { topicDirectory as file } from "../industry.ts";
 import { sql } from "../db.ts";
 import { ENTITIES, entityNames } from "../editorial/vocabulary.ts";
 import { cached, type Cached } from "../lib/cache.ts";
@@ -18,13 +16,6 @@ import { serverModules, type Topic, type TopicMember } from "../modules.ts";
 export type { Topic, TopicMember } from "../modules.ts";
 import { ITEM_COLUMNS, ITEM_FROM, toFeedItemSummary, type ItemRow } from "./items.ts";
 import { evidenceCondition, listedCondition, ownFactEvidenceCondition, seatedCondition, selectedCondition, storyReportCondition } from "./scope.ts";
-
-interface TopicFile {
-  groups: TopicGroup[];
-  topics: Array<{
-    slug: string; name: string; group: TopicGroupKey; entityId?: string; aliases?: string[]; tags?: string[]; definition: string;
-  }>;
-}
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const nameParts = (name: string) => name.split("/").map((s) => s.trim()).filter(Boolean);
@@ -35,8 +26,6 @@ function titlePattern(name: string, entityId: string): string {
   const names = new Set([name, ...nameParts(name), ...(e ? entityNames(e) : [])]);
   return `(?<![A-Za-z])(${[...names].map(escape).join("|")})(?![A-Za-z])`;
 }
-
-const file = JSON.parse(readFileSync(path.join(REPO_ROOT, "industry/topics.json"), "utf8")) as TopicFile;
 
 export const TOPIC_GROUPS: TopicGroup[] = file.groups;
 

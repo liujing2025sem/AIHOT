@@ -2,6 +2,8 @@
 import { beijingDate, beijingTime } from "@aihot/contracts/time";
 import type { SourceRow } from "./types.ts";
 
+export const DEFAULT_SOURCE_OFFSET = "+08:00";
+
 /** The offset a source's article pages print their dates in: its detail rules' own, else its listing's. */
 export function articleUtcOffset(config: SourceRow["config"]): string | undefined {
   return config.detail?.publishedAtUtcOffset ?? config.publishedAtUtcOffset;
@@ -30,7 +32,7 @@ function atOffset(y: string | number, mo: string | number, d: string | number, h
  * on every host: a time with its zone. A calendar day always belongs to the source, including ISO date-only text. Anything else it would read
  * in the server's local zone (UTC in Docker), so "2026-09-26 10:00" is read in the source's offset instead.
  */
-export function parseLooseDate(value: string | null | undefined, utcOffset = "+08:00"): Date | null {
+export function parseLooseDate(value: string | null | undefined, utcOffset = DEFAULT_SOURCE_OFFSET): Date | null {
   if (!value) return null;
   // "Sep 26, 2026 at 10:30": "at" joins a date and its time like a space.
   const v = value.trim().replace(/(\d),?\s+at\s+(?=\d{1,2}:\d{2})/gi, "$1 ");
@@ -79,7 +81,7 @@ export interface PublicationDate {
   publicationTime: string | null;
 }
 
-export function readPublicationDate(value: string | null | undefined, utcOffset = "+08:00"): PublicationDate {
+export function readPublicationDate(value: string | null | undefined, utcOffset = DEFAULT_SOURCE_OFFSET): PublicationDate {
   const publishedAt = parseLooseDate(value, utcOffset);
   if (!publishedAt) return { publishedAt: null, publicationTime: null };
   const timed = /\d{1,2}:\d{2}/.test(value!) || /^\d{14}$/.test(value!.trim());
@@ -112,7 +114,7 @@ function dayAt(at: Date, utcOffset: string): string {
  * undated and missed that day's news. Hours and minutes keep a time, however many; days keep the calendar day in the
  * source's offset, and "今天/昨天/前天 HH:MM" is that time on that day there.
  */
-export function readRelativeDate(value: string | null | undefined, now: Date, utcOffset = "+08:00"): PublicationDate {
+export function readRelativeDate(value: string | null | undefined, now: Date, utcOffset = DEFAULT_SOURCE_OFFSET): PublicationDate {
   const v = collapse(value).replace(/^[^·]+·\s*/, "");
   const none = { publishedAt: null, publicationTime: null };
   if (!v) return none;

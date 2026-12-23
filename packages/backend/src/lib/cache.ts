@@ -11,39 +11,55 @@
 export function shared<K, T>(name: (key: K) => string, load: (key: K) => Promise<T>): (key: K) => Promise<T> {
   const pending = new Map<string, Promise<T>>();
   return (key) => {
-    const id = name(key);
-    let read = pending.get(id);
-    if (!read) {
-      read = load(key).finally(() => pending.delete(id));
-      pending.set(id, read);
-    }
+    const id = readEpoch + '\0' + name(key);
+    const previous = pending.get(id);
+    if (previous) return previous;
+    const read = load(key).finally(() => pending.delete(id));
+    pending.set(id, read);
     return read;
   };
 }
 
+// New readers cannot reuse an answer or join a query started before a withdrawal.
+// A number avoids retaining a global reference to each evicted per-key cache.
+let readEpoch = 0;
+export function clearReadCaches(): void {
+  readEpoch++;
+}
+
 export interface Cached<T, A = void> {
   get(arg: A): Promise<T>;
+  clear(): void;
 }
 
 export function cached<T, A = void>(load: (arg: A) => Promise<T>, opts: { freshMs: number; maxStaleMs: number }): Cached<T, A> {
   let value: { at: number; data: T } | null = null;
   let pending: Promise<T> | null = null;
+  let epoch = readEpoch;
+
+  const clear = () => {
+    epoch = readEpoch;
+    value = null;
+    pending = null;
+  };
 
   const refresh = (arg: A): Promise<T> => {
     if (pending) return pending;
-    pending = load(arg)
+    const next = load(arg)
       .then((data) => {
-        value = { at: Date.now(), data };
+        if (pending === next && epoch === readEpoch) value = { at: Date.now(), data };
         return data;
       })
       .finally(() => {
-        pending = null;
+        if (pending === next) pending = null;
       });
-    return pending;
+    pending = next;
+    return next;
   };
 
   return {
     get(arg) {
+      if (epoch !== readEpoch) clear();
       const age = value ? Date.now() - value.at : Infinity;
       if (value && age < opts.freshMs) return Promise.resolve(value.data);
       if (value && age < opts.maxStaleMs) {
@@ -53,6 +69,7 @@ export function cached<T, A = void>(load: (arg: A) => Promise<T>, opts: { freshM
       }
       return refresh(arg);
     },
+    clear,
   };
 }
 

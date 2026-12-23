@@ -13,12 +13,12 @@ export function useDraftEditNavigation({ dirty, canSave, discardDocument, discar
   discardCover: () => void;
   saveDocument: () => Promise<boolean>;
 }) {
-  const [coverBusy, setCoverBusy] = useState(false);
+  const [{busy:coverBusy,dirty:coverDirty}, setCover] = useState(cleanCover);
   const protection = useRef({ dirty: false, cover: cleanCover });
   const reportDocumentDirty = (value: boolean) => { protection.current.dirty = value; };
   const reportCoverEdit = useCallback((state: typeof cleanCover) => {
     protection.current.cover = state;
-    setCoverBusy(state.busy);
+    setCover(last => last.busy === state.busy && last.dirty === state.dirty ? last : state);
   }, []);
 
   // Read synchronous input state before navigation and effects can race an edit.
@@ -72,7 +72,7 @@ export function useDraftEditNavigation({ dirty, canSave, discardDocument, discar
     ? <DraftLeaveDialog canSave={canSave && !protection.current.cover.dirty} coverDirty={protection.current.cover.dirty}
         onStay={blocker.reset} onDiscard={discardAndLeave} onSave={saveAndLeave} />
     : null;
-  return { coverBusy, reportCoverEdit, reportDocumentDirty, prompt };
+  return { coverBusy, coverDirty, reportCoverEdit, reportDocumentDirty, prompt };
 }
 
 function DraftLeaveDialog({ canSave, coverDirty, onStay, onDiscard, onSave }: {

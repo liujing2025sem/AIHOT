@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { sql, closeDb } from '@aihot/backend/db';
 import { loadPool } from '@aihot/backend/publication/pool';
-import { sharedSearch } from '@aihot/backend/lib/cache';
+import { cachedByKey, clearReadCaches, sharedSearch } from '@aihot/backend/lib/cache';
 import { buildApp } from '../apps/api/src/app.ts';
 
 const app = await buildApp();
@@ -39,6 +39,28 @@ async function blocked<T>(read: () => Promise<T>): Promise<T> {
   release.open(); await lock;
   return pending;
 }
+
+test('withdrawal isolates the next search and prevents a late response from repopulating the answer cache', async () => {
+  const old = gate(), current = gate();
+  let reads = 0;
+  const search = sharedSearch((q: string) => q, async () => {
+    if (++reads === 1) { await old.promise; return 'withdrawn'; }
+    await current.promise;
+    return 'visible';
+  }, () => true);
+  const answers = cachedByKey((q: string) => q, q => search(q), { freshMs: 30_000, maxStaleMs: 30_000, maxKeys: 2 });
+  const before = answers('buyer');
+  clearReadCaches();
+  const after = answers('buyer');
+  old.open();
+  assert.equal(await before, 'withdrawn');
+  const overlap = search('buyer');
+  current.open();
+  assert.equal(await after, 'visible');
+  assert.equal(await overlap, 'visible');
+  assert.equal(await answers('buyer'), 'visible');
+  assert.equal(reads, 2);
+});
 
 test('a burst of identical searches completes without consuming the distinct-search queue', async () => {
   for (const path of [`/api/site/pool?tag=${id}&q=${id}&tab=relevance`, `/api/v1/items?mode=all&window=7d&q=${id}`]) {

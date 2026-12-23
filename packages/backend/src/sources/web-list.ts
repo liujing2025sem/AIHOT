@@ -350,6 +350,21 @@ export interface DetailNeed {
   body?: boolean;
 }
 
+/** Extract only the publication date supported by a source rule or its own page metadata. */
+export function detailPublicationDate(
+  config: SourceRow['config'], $: cheerio.CheerioAPI | null, document: ReturnType<typeof contentDocument> | null,
+  dateText: string | null, dateInJina = false,
+): PublicationDate {
+  const d = config.detail ?? {};
+  const offset = articleUtcOffset(config);
+  let date: PublicationDate = { publishedAt: null, publicationTime: null };
+  if ($ && !dateInJina && d.publishedAtSelector) date = elementDate($(d.publishedAtSelector).first(), offset);
+  if (!date.publishedAt && d.publishedAtRegex && dateText !== null) date = readPublicationDate(new RegExp(d.publishedAtRegex).exec(dateText)?.[1], offset);
+  const authoritative = d.publishedAtAuthoritative === true && !!(d.publishedAtSelector || d.publishedAtRegex);
+  if (!date.publishedAt && document && !authoritative) return pagePublicationDate(document, offset);
+  return date;
+}
+
 /**
  * What a listing's detail pages add (config.detail): the date, title and summary its rules find. Each
  * rule reads the rendering it was written for. For a listing read through Jina, regexes match Jina's
@@ -358,7 +373,6 @@ export interface DetailNeed {
  */
 export async function fetchDetail(url: string, source: SourceRow, need: DetailNeed, maxRedirects?: number): Promise<PublicationDate & { title: string | null; summary: string | null; body: ExtractedBody | null }> {
   const d = source.config.detail ?? {};
-  const offset = articleUtcOffset(source.config);
   const jinaListing = String(source.config.url ?? "").startsWith(JINA_PREFIX);
   const dateInJina = need.date && jinaListing && !!d.publishedAtRegex;
   const titleInJina = need.title && jinaListing && !!d.titleRegex;
@@ -374,16 +388,9 @@ export async function fetchDetail(url: string, source: SourceRow, need: DetailNe
   }
   const $ = html === null ? null : cheerio.load(html);
 
-  let date: PublicationDate = { publishedAt: null, publicationTime: null };
-  if (need.date) {
-    // The source's rule first. An authoritative rule is the only source of the date: when its byline is
-    // missing, no other timestamp on the page (an update time, a related post) stands in for it.
-    const dateText = dateInJina ? jina : html;
-    if ($ && !dateInJina && d.publishedAtSelector) date = elementDate($(d.publishedAtSelector).first(), offset);
-    if (!date.publishedAt && d.publishedAtRegex && dateText !== null) date = readPublicationDate(new RegExp(d.publishedAtRegex).exec(dateText)?.[1], offset);
-    const authoritative = d.publishedAtAuthoritative === true && !!(d.publishedAtSelector || d.publishedAtRegex);
-    if (!date.publishedAt && page && !authoritative) date = pagePublicationDate(page.document, offset);
-  }
+  const date: PublicationDate = need.date
+    ? detailPublicationDate(source.config, $, page?.document ?? null, dateInJina ? jina : html, dateInJina)
+    : { publishedAt: null, publicationTime: null };
 
   let title: string | null = null;
   if (need.title) {

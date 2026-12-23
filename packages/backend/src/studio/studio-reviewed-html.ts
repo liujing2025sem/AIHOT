@@ -39,6 +39,31 @@ export function publicHtmlText($: CheerioAPI) {
   return [root.text(), ...labels].join('\n');
 }
 
+// Resolve reference-style Markdown, HTML entities and separate source lists before
+// applying the same URL policy as for a citation written on a single line.
+export function renderedCitations($: CheerioAPI) {
+  const links = new Set<string>();
+  const name = String.raw`(?:(?:(?:original|additional|primary)\s+)?(?:sources?|references?|citations?)\b|原文|来源|信源|出处|参考(?:资料|文献)?)`;
+  const linkLabel = new RegExp('^' + name, 'i');
+  const caption = new RegExp('(?:^|\\s)' + name + '\\s*[:：]', 'i');
+  const heading = new RegExp('(?:^|\\s)' + name + '\\s*[:：]?$', 'i');
+  const sections = 'h1,h2,h3,h4,h5,h6';
+  $('a').each((_, el) => {
+    const a = $(el);
+    const block = a.closest('p,li,td,figcaption,div');
+    const list = a.closest('ul,ol,table');
+    const section = list.length ? list : block;
+    const previous = section.prev();
+    const title = section.prevAll(sections).first();
+    const prefix = block.text().trim();
+    if (linkLabel.test(a.text().trim()) || caption.test(prefix)
+        || heading.test(previous.text().trim()) || heading.test(title.text().trim())) {
+      links.add(a.attr('href') ?? '');
+    }
+  });
+  return [...links];
+}
+
 export function renderedCopyText(markdown: string) {
   if (!/[<*&_~\x60\[\\]/.test(markdown)) return;
   return publicHtmlText(load(renderReviewedBody(markdown), {}, false));

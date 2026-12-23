@@ -48,7 +48,7 @@
 
 沿用 [先预览再创建](sources.md#先预览再创建)，每个来源独立核对标题、链接、日期和范围，再按实际部署安排创建/启用。此交付没有执行这些动作。已验证的列表仍可能有旧闻、业务噪声或缺日期；缺日期不作新鲜消息。软件目录的二进制链接不等于现有网页正文管道已能处理软件包，后续只按版本线索使用，不当可成稿正文。
 
-[led-source-plan.json](../industry/led-source-plan.json)继续使用原schema，只更新已有候选和添加同结构候选、方向引用，不新增第二套事实库。用途分类放在本文；不把版本/条件/需求/发现等规划字段塞入collector config。新候选 claude_batch:null 表示本轮由Codex补充，并非Claude已有核验批次。
+[led-source-plan.json](../packs/chipshow/industry/led-source-plan.json)继续使用原schema，只更新已有候选和添加同结构候选、方向引用，不新增第二套事实库。用途分类放在本文；不把版本/条件/需求/发现等规划字段塞入collector config。新候选 claude_batch:null 表示本轮由Codex补充，并非Claude已有核验批次。
 
 Sources standalone测试结果：**19/19通过，0失败**。新增测试仅约束13个新LED候选停用和两个全文出口关闭。其余生产、日期补齐完整性、跨日比较、模型、审核和发布均未因此验收。
 
@@ -56,17 +56,17 @@ Sources standalone测试结果：**19/19通过，0失败**。新增测试仅约�
 
 以下保留原记录，描述当时状态，不作为本轮配置和网络验证结果。
 
-**2026-11-01 更新（America/Los_Angeles）**：Claude 首批 12 组候选已完成一次有边界的官方入口核验，另补 ROE Visual 箱体产品资料与艾比森维护手册。逐项证据、日期、访问阻断、许可和维护成本见 [核验报告](led-source-verification.md)，机器可读覆盖地图见 [led-source-plan.json](../industry/led-source-plan.json)。报告区分列表可读、仅部分入口和 UNKNOWN，未声称新增采集器已接通。
+**2026-11-01 更新（America/Los_Angeles）**：Claude 首批 12 组候选已完成一次有边界的官方入口核验，另补 ROE Visual 箱体产品资料与艾比森维护手册。逐项证据、日期、访问阻断、许可和维护成本见 [核验报告](led-source-verification.md)，机器可读覆盖地图见 [led-source-plan.json](../packs/chipshow/industry/led-source-plan.json)。报告区分列表可读、仅部分入口和 UNKNOWN，未声称新增采集器已接通。
 
 当前业务方向：**对外英文、内部中文，对外进入 chipshow Blog；日报保留，无固定 8 条；未挂客户问题不自动淘汰。** IC、灯珠/封装、箱体/维护、电源/散热、控制/校正、屏体方案与应用渠道均有覆盖位置，户外用电是其中一个专题。plan 只管理来源候选和覆盖，不是运行 DB、事实库或自动任务配置。
 
-给主 Agent 的接入顺序为明纬新品、卡莱特新闻、ISA、OAAA；Daktronics 是第五个条件候选，本机普通 HTTP 403 待解决。**本轮未修改 `industry/sources.json`、后台记录、数据库或服务。** 如需追加来源，先按核验报告的停用配置提案在现有预览核对；不要把 plan 直接交给 seed，也不要将来源层级、用途等候选元数据塞入 collector 的 config。
+给主 Agent 的接入顺序为明纬新品、卡莱特新闻、ISA、OAAA；Daktronics 是第五个条件候选，本机普通 HTTP 403 待解决。**本轮未修改 `packs/chipshow/industry/sources.json`、后台记录、数据库或服务。** 如需追加来源，先按核验报告的停用配置提案在现有预览核对；不要把 plan 直接交给 seed，也不要将来源层级、用途等候选元数据塞入 collector 的 config。
 
 箱体方向的短原文测试材料已另存于 `K:/codex/AIHOT/evidence/claude-direction-20261101/cabinet-source.json`，仅用于主 Agent 三方向采编回放；原发布日期未知，`published_at=null`。它不是完整正文或发布许可，详见报告。
 
 ## 以下为既有三家配置与 2026-10-27 历史解析记录
 
-本次为 `industry/sources.json` 准备了三个官方新闻列表配置，复用现有 `web_list`、详情补齐、信源预览和健康记录。配置全部 `enabled: false`，网页与 RSS 全文再分发均关闭。
+本次为 `packs/chipshow/industry/sources.json` 准备了三个官方新闻列表配置，复用现有 `web_list`、详情补齐、信源预览和健康记录。配置全部 `enabled: false`，网页与 RSS 全文再分发均关闭。
 
 **当前交付是停用的候选配置与离线解析验证。尚未执行 seed、注册生产信源、启动定时采集或生成公开稿件。**
 

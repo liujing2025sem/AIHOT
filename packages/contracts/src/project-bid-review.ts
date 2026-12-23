@@ -1,3 +1,4 @@
+import { ACTIVE_PACK } from '@aihot/site/pack';
 import { type BidEvaluationTier, PROJECT_BID_RULES_VERSION, type ProjectBidCheckInput, type ProjectBidCounts, type ProjectBidGap, type ProjectBidMaterialCheck, type ProjectContextInput, type ProjectJurisdiction, type ProjectRequirementEvaluation, type ProjectScenario } from './project-bid-contract.ts';
 import { type RequirementDef, REQUIREMENT_DEFS, currentNoticeContext, exportedRevision, hasMeaningfulProjectContext, isEuOrUk, isUsOrCa, latestClauseUpdates, resolveApplicability, standardRequested } from './project-bid-applicability.ts';
 import { evaluateBoundEvidenceForItem } from './project-bid-evidence.ts';
@@ -377,7 +378,7 @@ export function buildPreBidChecklistEn(input: BidKitExportInput = {}): string {
   const shortcode = sanitizePublicEnglish(input.whatsappShortcode ?? '');
   lines.push(
     '',
-    `Next step: Share the project reference, tender clauses, acknowledged addenda, and site interface details through the Chipshow project enquiry channel${shortcode ? ` (Reference: ${shortcode})` : ''} to prepare a configuration-matched drawing and submittal pack.`,
+    `Next step: Share the project reference, tender clauses, acknowledged addenda, and site interface details through the ${ACTIVE_PACK.brandName} project enquiry channel${shortcode ? ` (Reference: ${shortcode})` : ''} to prepare a configuration-matched drawing and submittal pack.`,
   );
 
   return lines.join('\n');

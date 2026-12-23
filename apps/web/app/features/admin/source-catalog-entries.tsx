@@ -44,7 +44,7 @@ type TableProps = {
 
 export function BusinessSourcesTable({ catalog, promotion }: TableProps) {
   return <Card
-    title="欧美招投标门户与商业情报信源（29 条）"
+    title={`欧美招投标门户与商业情报信源（${catalog.summary.totalBusinessSources} 条）`}
     right={
       <span className="num">
         当前显示 {catalog.businessSources.length} / {catalog.summary.totalBusinessSources} 条 · 均标为外部权威出处（EXTERNAL_AUTHORITY_REF）
@@ -156,7 +156,7 @@ export function BusinessSourcesTable({ catalog, promotion }: TableProps) {
 
 export function CatalogWebsitesTable({ catalog, promotion }: TableProps) {
   return <Card
-    title="全量行业信源网站目录（92 站点）"
+    title={`全量行业信源网站目录（${catalog.summary.totalWebsites} 站点）`}
     right={
       <span className="num">
         当前显示 {catalog.websites.length} / {catalog.summary.totalWebsites} 站点 · 竞品仅作对标参考（BENCHMARK_ONLY）· 上游物料禁越权声明（BOM Guard）

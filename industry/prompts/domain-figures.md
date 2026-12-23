@@ -1,0 +1,1 @@
+Use only verified text and source links. Do not invent technical diagrams, measured results or image references.

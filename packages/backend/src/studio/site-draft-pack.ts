@@ -1,3 +1,4 @@
+import { ACTIVE_PACK } from '@aihot/site/pack';
 import { readFileSync } from 'node:fs';
 import { brandTheme as css, masthead } from './chipshow-brand-theme.ts';
 import type postgres from 'postgres';
@@ -68,7 +69,7 @@ export function renderLocalSiteDraftPack(input:InterlockDraftRequest, review:Stu
     `<figure data-evidence-kind="${escape(media.evidenceLevel)}" id="figure-${media.slot}" data-asset-id="${escape(media.assetId)}" data-source-sha256="${media.sourceSha256}" data-jpg-sha256="${media.derivedJpgSha256}"><img src="${mode === 'archive' ? figurePath(media.derivedJpgSha256) : 'data:image/jpeg;base64,'+jpg.toString('base64')}" alt="${escape(alt)}"><figcaption>${escape(caption)}</figcaption>
 <details><summary>Figure source and permitted use</summary><dl><dt>Asset</dt><dd>${escape(media.assetId)} · ${media.evidenceLevel}</dd><dt>Web license</dt><dd>${media.licenseScope}</dd>
 <dt>Source SHA-256</dt><dd>${media.sourceSha256}</dd><dt>Adopted JPG SHA-256</dt><dd>${media.derivedJpgSha256}</dd></dl></details></figure>`).join('\n');
-  const hasCutaway = site === 'GLOBAL' && questionId === 'CS-GEO-041';
+  const hasCutaway = site === 'GLOBAL' && questionId === ACTIVE_PACK.slot5Delivery.defaultRoutingQuestionId;
   const cutaway = (mode:FigureSrcMode) => hasCutaway
     ? `<figure><img src="${mode === 'archive' ? 'figures/'+cutawayFile : 'data:image/svg+xml;base64,'+frontServiceCutaway.toString('base64')}" alt="Axial separation of the tile, service opening and support rails"><figcaption><strong>Fig 1 · Steel-frame front-service clearance cutaway</strong><br>1 · Steel frame &nbsp; 2 · Power supply and receiving card &nbsp; 3 · Magnetic tile and suction grip</figcaption><details><summary>Drawing source and interpretation</summary>R3 · Anatomy isometric schematic. Compare the rail positions with the opening on the project drawing.<p>SVG SHA-256 · ${sha256(frontServiceCutaway)}</p></details></figure>` : '';
   const faqHtml = faqs.map(({q,a}) => `<h3>${escape(q)}</h3><p>${escape(a)}</p>`).join('\n');
@@ -85,7 +86,7 @@ export function renderLocalSiteDraftPack(input:InterlockDraftRequest, review:Stu
 <p>${escape(titleEn)}</p><p>Owner ${site} · Project jurisdiction ${routing.projectJurisdiction} · Question ${escape(questionId)} · Draft v${draftVersion} · Artifact ${escape(artifactId)}</p>
 ${drawings.flatMap(([drawing,label]) => components.map(([key,name]) => `<p class="receipt-option" id="${drawing}-${key}">${name} · ${label}</p>`)).join('')}
 <p>Keep this local URL to replay the project conditions.</p>${form}<a href="index.html?${escape(replay)}#project-rfq">Return to the guide</a></main>`});
-  const planned = {status:'PLANNED_TICKET_05', source:site === 'GLOBAL' && questionId === 'CS-GEO-041' ? 'B014 / A01' : questionId+' / '+artifactId, draftVersion, footage:'NEED_FOOTAGE', physicalSignOff:'PENDING'} as const;
+  const planned = {status:'PLANNED_TICKET_05', source:site === 'GLOBAL' && questionId === ACTIVE_PACK.slot5Delivery.defaultRoutingQuestionId ? 'B014 / A01' : questionId+' / '+artifactId, draftVersion, footage:'NEED_FOOTAGE', physicalSignOff:'PENDING'} as const;
   const identity = {siteManifest:{...routing, canonicalUrl, questionId, relatedLinks}, hreflangCandidates:candidates, site, canonicalUrl, draftId, draftVersion, workItemId, artifactId, contentHash, questionId, adoptedMedia:figures.map(f => f.media), rfqDraftHtml,
     fourChannelManifest:{web:{status:'READY_LOCAL_DRAFT', file:'index.html', draftVersion},
       studio_configurator:{...planned, owner:'Studio'}, linkedin_sales_pdf:{...planned, owner:'Sales editorial'}, video_16x9_9x16:{...planned, owner:'Video production'}}} as const;

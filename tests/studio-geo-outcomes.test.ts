@@ -68,6 +68,7 @@ test('empty outcome registry stays honest (unmeasured / null) and exposes static
       unmeasuredInquiryPages: 0,
       qualifiedInquiriesTotal: null,
     });
+    assert.ok(empty.crmBaseline);
     assert.equal(empty.crmBaseline.evidenceIdentity, 'FIRST_PARTY_MEASURED');
     assert.equal(empty.crmBaseline.asOf, '2026-11-24');
     assert.equal(empty.crmBaseline.wonDealsTotal, 1367);

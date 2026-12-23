@@ -157,6 +157,11 @@ body:has(.admin-workspace) [role="dialog"] {
 .pitch-preparation-progress { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: -8px 0 24px; padding: 0 4px; list-style: none; font-size: 13px; }
 .pitch-preparation-progress [aria-current="step"] { text-decoration: underline; text-underline-offset: 5px; }
 
+.workbench-readiness { margin: 0 0 16px; padding: 0 2px; font-size: 13px; line-height: 1.7; color: var(--ink-2); }
+.workbench-readiness-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; overflow-wrap: anywhere; }
+.workbench-readiness-next { margin-top: 4px; color: var(--ink-3); overflow-wrap: anywhere; }
+.workbench-readiness-next a { margin-inline: 2px; color: var(--accent-ink); font-weight: 550; text-decoration: underline; text-underline-offset: 2px; }
+
 .workbench-resume { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(240px, 1fr); gap: 24px 32px; padding: 28px 32px 16px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-tile); }
 .workbench-resume-document,
 .workbench-resume-next { min-inline-size: 0; }

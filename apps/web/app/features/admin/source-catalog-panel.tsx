@@ -90,7 +90,7 @@ export function SourceCatalogPanel({ catalog }: { catalog: SourceCatalogResponse
         <Stat
           label="行业网站总库"
           value={`${num(catalog.summary.totalWebsites)} 个行业网站`}
-          hint={`${catalog.summary.competitorWebsites} 竞品对标 · ${catalog.summary.upstreamWebsites} 上游技术 · 3 自有`}
+          hint={`${catalog.summary.competitorWebsites} 竞品对标 · ${catalog.summary.upstreamWebsites} 上游技术 · ${catalog.summary.byEvidenceIdentity.SPEC_CATALOG_BOUND} 自有`}
         />
         <Stat
           label="欧美商业与招投标信源"
@@ -106,7 +106,7 @@ export function SourceCatalogPanel({ catalog }: { catalog: SourceCatalogResponse
         <Stat
           label="运行与安全边界"
           value="仅本地只读 · 零外联"
-          hint="安全阀保持关闭 · 不影响现有 24 条采集配置"
+          hint="浏览目录不触发采集或修改已有配置"
           tone="ok"
         />
       </div>
@@ -122,7 +122,7 @@ export function SourceCatalogPanel({ catalog }: { catalog: SourceCatalogResponse
               <Input
                 name="q"
                 defaultValue={catalog.filters.q}
-                placeholder="搜索站点、采购方、公告号、地区或用途（如 Oregon / TED / NovaStar）"
+                placeholder="搜索站点、采购方、公告号、地区或用途"
                 aria-label="搜索行业信源与欧美招投标"
               />
               <Button type="submit" tone="secondary">

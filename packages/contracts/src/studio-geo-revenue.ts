@@ -1,8 +1,9 @@
+import { ACTIVE_PACK } from '@aihot/site/pack';
 import { CHIPSHOW_CRM_WIN_BASELINE, chipshowOwnedUrlSchema } from './commercial-conversion.ts';
 export { CHIPSHOW_CRM_WIN_BASELINE, CHIPSHOW_WAREHOUSE_STOCK_SERIES, type ChipshowWarehouseStockSeries, chipshowOwnedUrlSchema } from './commercial-conversion.ts';
 import { geoPageKey } from './geo-url.ts';
 export { normalizedGeoUrl } from './geo-url.ts';
-import { CHIPSHOW_SITE_CODES } from './chipshow-sites.ts';
+import { CHIPSHOW_SITE_CODES, productionSite } from './chipshow-sites.ts';
 export * from './chipshow-sites.ts';
 import { z } from 'zod';
 import { d5GeoTopicIdSchema } from './d6-bridge.ts';
@@ -31,6 +32,8 @@ export const geoOutcomesFilter = z.object({
   || !!w.windowStart && !!w.windowEnd && w.windowEnd >= w.windowStart, 'Supply a complete ordered window');
 export type GeoOutcomesFilter = z.infer<typeof geoOutcomesFilter>;
 
+// Owned URLs are already checked by the field schema. Only packs containing preview domains need this distinction.
+const hasPreviewSites = ACTIVE_PACK.slot1Identity.ownedSites.some(s => !productionSite('https://' + s.canonicalHost));
 const opaqueId = z.string().trim().min(1).max(120);
 export const GscPageClickObservationSchema = geoWindowSchema.safeExtend({
   id: opaqueId.optional(), site: z.enum(CHIPSHOW_SITE_CODES), property: z.string().trim().min(1).max(500),
@@ -38,7 +41,7 @@ export const GscPageClickObservationSchema = geoWindowSchema.safeExtend({
   granularity: GscAggregationGranularity, clicks: z.int().nonnegative(), impressions: z.int().nonnegative().optional(),
   sourceBatch: z.string().trim().min(1).max(200), sourceSystem: z.literal('gsc'),
   origin: DataOriginTag.default('production_measured'), observedAt: z.union([z.iso.date(), z.iso.datetime({offset:true})]),
-});
+}).refine(v => v.origin === 'isolated_fixture' || !hasPreviewSites || productionSite(v.canonicalUrl)?.geoKey === v.site, '点击观测须对应本站正式页面');
 export type GscPageClickObservation = z.infer<typeof GscPageClickObservationSchema>;
 
 export function sameGscScope(a: GscPageClickObservation, b: GscPageClickObservation) {
@@ -96,6 +99,9 @@ export const recordAiCitationCheckCommand = AiCitationSnapshotSchema.omit({ id: 
 });
 export type RecordAiCitationCheckCommand = z.infer<typeof recordAiCitationCheckCommand>;
 
+const publishableUrl = (v: { origin: DataOriginTag; site: string; publishedUrl: string }) =>
+  v.origin === 'isolated_fixture' || !hasPreviewSites || productionSite(v.publishedUrl)?.geoKey === v.site;
+
 const publicationFields = {
   draftId: opaqueId,
   draftVersion: z.int().positive(),
@@ -105,7 +111,7 @@ const publicationFields = {
   origin: DataOriginTag.default('production_measured'),
   publishReceiptId: opaqueId.optional(),
   whatsappShortcode: z.string().trim().max(64).nullable().optional(),
-  cadHookEnabled: z.boolean().default(true),
+  cadHookEnabled: (CHIPSHOW_CRM_WIN_BASELINE ? z.boolean().default(true) : z.literal(false).default(false)),
   targetGeoTopicId: d5GeoTopicIdSchema.nullable().optional(),
   linkedSeries: z.array(z.string().trim().min(1).max(40)).max(8).default([]),
 };
@@ -117,7 +123,7 @@ export const PublishedGeoOutcomeSchema = z.strictObject({
   qualifiedInquiriesCount: z.int().nonnegative().nullable().default(null),
   versionHistory: z.array(z.object({draftVersion:z.int().positive(), publishedAt:z.iso.date(), publishReceiptId:opaqueId.optional()}).strict()).optional(),
   updatedAt: z.iso.datetime({ offset: true }).optional(),
-});
+}).refine(publishableUrl, '预部署域名不能登记为已发布官网');
 export type PublishedGeoOutcome = z.infer<typeof PublishedGeoOutcomeSchema>;
 
 // Counts, history and citations can be written only by their evidence workflows.
@@ -125,7 +131,9 @@ export const upsertPublishedGeoOutcomeCommand = z.strictObject({
   id: opaqueId.optional(),
   ...publicationFields,
   qualifiedInquiriesCount: z.null().optional(),
-});
+}).refine(publishableUrl, '预部署域名不能登记为已发布官网')
+  .refine(v => !v.linkedSeries.length || v.linkedSeries.every(s => ACTIVE_PACK.slot5Delivery.warehouseStockSeries.includes(s)
+    || ACTIVE_PACK.slot5Delivery.canonicalProductSeries.includes(s)), '登记的产品系列不属于本站');
 export type UpsertPublishedGeoOutcomeCommand = z.infer<typeof upsertPublishedGeoOutcomeCommand>;
 
 type GeoPageMetrics = {

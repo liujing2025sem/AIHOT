@@ -1,3 +1,4 @@
+import { ACTIVE_PACK } from '@aihot/site/pack';
 import { sql, type Db } from '../db.ts';
 
 export function normalizePitch(text: string): string {
@@ -22,7 +23,8 @@ const signoff = '(?:[Bb]est regards|[Kk]ind regards|[Ww]arm regards|[Rr]egards|[
 const companySuffix = String.raw`(?:Co\.?[ \t]*,?[ \t]*Ltd\.?|Ltd\.?|Inc\.?|LLC|LLP|Corp\.?|GmbH|Limited|有限公司|集团)`;
 const signatureCompany = String.raw`(?:${companySuffix}|[ \t]+(?:[Dd]isplays|[Tt]echnolog(?:y|ies)|[Ee]lectronics|[Ss]olutions)|公司|商行|工作室)`;
 const labeledCompany = new RegExp(String.raw`((?:\b(?:company(?: name)?|organization)\b|客户公司|公司(?:名称|名)?|单位)[ \t]*[:：][ \t]*)(?![ \t\[])([\p{L}\p{N} &'’.,-]{1,80}?${companySuffix}(?=[\s.,，。；;!?！？]|$)|[^\r\n.,，。；;!?！？[\]]+)`, 'giu');
-const technicalName = /^(?:Chipshow|NATIONSTAR|Macroblock|Colorlight|NovaStar|Huidu|Linsn|Mean Well|Kinglight|Absen|Unilumin|Leyard|LED(?:VISION|SET|Studio)?|MiP|COB|SMD|HDR|PWM|RGB|Sales(?: Team)?|Support(?: Team)?|Customer Service|Sir|Madam|Team)$/iu;
+const vendorAlternation = ACTIVE_PACK.slot3Sources.knownVendorBrandsPattern.replace(/^\^/, '').replace(/\$$/, '');
+const technicalName = new RegExp(`^(?:${vendorAlternation}|Sales(?: Team)?|Support(?: Team)?|Customer Service|Sir|Madam|Team)$`, 'iu');
 
 /** Context rules catch common names and signatures; operators still need to review the result. */
 export function redactPitch(text: string): { text: string; redactions: { kind: string; count: number }[] } {

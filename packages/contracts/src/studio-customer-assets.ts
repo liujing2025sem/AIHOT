@@ -1,3 +1,4 @@
+import { ACTIVE_PACK } from '@aihot/site/pack';
 import type { ProcurementExample, ProcurementStage } from './source-catalog.ts';
 import { isSafePublicEnglishUrl, sanitizePublicEnglish } from './studio-geo-revenue.ts';
 
@@ -241,7 +242,7 @@ export function energyCostBlock(input: EnergyInputs, region: keyof typeof tariff
     rows.push(['Capital cost', money(capital)], ['Annual service cost', money(annualService)], ['Undiscounted ownership cost', money(totalOwnershipCost)]);
   }
 
-  const heading = 'Commercial LED Electricity and Night-Dimming Budget';
+  const heading = ACTIVE_PACK.slot4Editorial.energyBudgetHeading ?? 'Commercial Equipment Electricity and Night-Dimming Budget';
   const note = 'Use measured operating kW for each time band. Night load already reflects dimming. Replace the reference with the site tariff; exclude demand charges unless calculated separately. Confirm circuit design at full load.';
   if (format === 'html') {
     return '<h2>' + escapeHtml(heading) + '</h2><p>' + escapeHtml(note) + '</p>'

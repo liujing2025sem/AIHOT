@@ -1,5 +1,5 @@
 import { observation, runWrite, type Answer, type ImportedReport, type Site } from '@aihot/contracts/geo-v4';
-import { type ReportImport, type ReportPreview } from '@aihot/contracts/geo-v5';
+import { reportSite, type ReportImport, type ReportPreview } from '@aihot/contracts/geo-v5';
 import type { Sql } from '../db.ts';
 import { sha256 } from '../lib/ids.ts';
 import { slot } from './geo-flows-engine.ts';
@@ -7,7 +7,7 @@ import { parseReportFile } from './geo-report-file.ts';
 import { GeoProblem, prepareRun, readSiteState, RUN_MAX_BYTES, saveRun } from './geo-v4-store.ts';
 
 export async function importReport(db: Sql, site: Site, input: ReportImport, actor: string, asOf: string, commit: boolean) {
-  if (site !== input.identity.market) throw new GeoProblem(422, '工作间 255 的美国采样只归全球站');
+  if (site !== reportSite) throw new GeoProblem(422, '该站点未绑定单一采样国家的监测工作间');
   const bytes = Buffer.from(input.file, 'base64');
   const rows = parseReportFile(input.format, bytes);
   const state = await db.begin('read only', tx => readSiteState(tx, site));

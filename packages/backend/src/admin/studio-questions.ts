@@ -1,14 +1,14 @@
 // Operator-maintained question map. Demand is a planning signal, never a company fact.
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import sourcePack from '../../../../industry/sources.json' with { type: 'json' };
+import { buyerRoles as customerRoles, questionDimensions } from '@aihot/industry/taxonomy';
+import { sourceConfig as sourcePack } from '../industry.ts';
 import { sql } from '../db.ts';
 import { audit, Conflict } from '../audit.ts';
 import { hasEnglishKeyword } from './studio-question-match.ts';
 
-export const customerRoles = ['集成商/安装商/招牌制作商','分销商/代理商','终端业主/广告媒体主','租赁公司/政府与交通','未知'] as const;
+export { customerRoles, questionDimensions };
 const SOURCES = sourcePack.sources;
-export const questionDimensions = ['场景','部件','工况','费用','维护','供货','控制软件'] as const;
 const invalid = (message: string): never => { throw Object.assign(new Error(message), { statusCode: 400 }); };
 const realUrl = z.string().max(2000).refine(value => {
   if (!value) return true;

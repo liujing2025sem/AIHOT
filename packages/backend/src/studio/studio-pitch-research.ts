@@ -1,4 +1,4 @@
-import {readFileSync} from 'node:fs';
+import { researchPages as references, researchSites as sources } from '../industry.ts';
 import {isIP} from 'node:net';
 import {load} from 'cheerio';
 import {XMLParser} from 'fast-xml-parser';
@@ -8,6 +8,7 @@ import { audit } from '../audit.ts';
 import { sql } from '../db.ts';
 import { upsertMaterial } from '../content/materials.ts';
 import { fetchDetail } from '../sources/web-list.ts';
+import type { ResearchReport } from '@aihot/contracts/studio-pitch';
 import { assertCollectEnabled } from '../sources/valve.ts';
 import type { SourceRow } from '../sources/types.ts';
 import { extractStudioMaterial, studioMaterial } from './studio.ts';
@@ -18,16 +19,14 @@ import { redactPitch, type searchPitchMaterials } from './studio-pitch-evidence.
 import {SITE} from '@aihot/site';
 
 type Question={id:string;zh:string;en:string;terms:string[]};
-type ResearchSource={name:string;url:string;terms:string[]};
-export type ResearchReport={state:'complete'|'partial'|'unavailable';queries:string[];imported:number;failures:{url:string;reason:string}[]};
 export type ResearchResult={article_ids:string[];report:ResearchReport};
 
 export type Material=Awaited<ReturnType<typeof searchPitchMaterials>>[number]&{existing_page?:boolean};
 export type Prep=Omit<Partial<z.infer<typeof pitchPlanSchema>>,'output_type'>&{
   workflow_version?:2;
   model_outcome?:'unknown';pending_receipt_id?:number|null;
-  version:number;status:'preparing'|'ready'|'insufficient'|'failed'|'confirmed';question:string;output_type:z.infer<typeof pitchType>;existing_url:string;links:string[];
-  started_at:string;finished_at?:string;question_en?:string;keywords?:string[];entities?:string[];materials?:Material[];
+  version:number;status:'unprepared'|'preparing'|'ready'|'insufficient'|'failed'|'confirmed';question:string;output_type:z.infer<typeof pitchType>;existing_url:string;links:string[];
+  started_at?:string;finished_at?:string;question_en?:string;keywords?:string[];entities?:string[];materials?:Material[];
   related_pages?:{title:string;url:string}[];blacklist?:{configured:boolean;blocked:number;pending:number};
   research?:ResearchReport;editorial_choices?:EditorialChoices;
   operator_facts?:OperatorFact[];
@@ -38,8 +37,6 @@ export type Prep=Omit<Partial<z.infer<typeof pitchPlanSchema>>,'output_type'>&{
 
 type FetchPage=(url:string,options?:GuardedFetchOptions)=>Promise<GuardedResponse>;
 type ImportPage=(url:string)=>Promise<string>;
-const references=JSON.parse(readFileSync(new URL('../../../../industry/reference-pages.json',import.meta.url),'utf8')) as {topic:string;name:string;url:string;scope:string}[];
-const sources=JSON.parse(readFileSync(new URL('../../../../industry/research-sources.json',import.meta.url),'utf8')) as ResearchSource[];
 const escape=(value:string)=>value.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
 
 function candidateUrl(value:unknown,base?:string):string|null{
@@ -81,7 +78,7 @@ export async function discoverPitchEvidence(questions:readonly Question[],import
   const report:ResearchReport={state:'unavailable',queries:[],imported:0,failures:[]};
   if(!questions.length)return {article_ids:[],report};
   if (!config.collectEnabled) {
-    report.failures.push({url:'',reason:'自动采集尚未启用，已保留命题和现有资料。'});
+    report.state='disabled';
     return {article_ids:[],report};
   }
   report.queries=[...new Set(questions.map(q=>redactPitch(`${q.en} ${q.terms.join(' ')}`).text.replace(/\[[A-Z]+\]/g,'').trim().slice(0,360)))].slice(0,6);

@@ -1,4 +1,6 @@
 import type { EditorialConfirmation, EditorialIssue, EditorialIssues, Finding, GateReport } from '@aihot/contracts/studio-handoff';
+import { SITE } from '@aihot/site';
+import { ACTIVE_PACK } from '@aihot/site/pack';
 import { CHIPSHOW_OWNED_DOMAINS } from '@aihot/contracts/chipshow-sites';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useBeforeUnload, useBlocker, useLoaderData, useRevalidator, useSearchParams, type LoaderFunctionArgs } from 'react-router';
@@ -57,7 +59,7 @@ export async function loader({ request }: LoaderFunctionArgs): Promise<Data> {
   return { rows: social.rows, blogs: overview.drafts, readyDrafts };
 }
 
-export const meta = () => [{ title: '社媒稿件 · Chipshow Studio' }];
+export const meta = () => [{ title: `社媒稿件 · ${SITE.name}` }];
 
 function ApprovedDeliveryStrip({ drafts, onDerive }: { drafts: ReadyDraft[]; onDerive: (draftId: string) => void }) {
   const expert = useOperatorMode() === 'expert';
@@ -194,8 +196,8 @@ function DeriveForm({ blogs, initialDraft, onCreated }: { blogs: Blog[]; initial
         </div>
         <label className="block text-sm font-medium">实际已发布的 Blog 链接<input type="url" inputMode="url" autoComplete="off" required value={blogUrl} disabled={busy}
           onChange={event => setBlogUrl(event.target.value)} placeholder="粘贴已发布的完整 Blog 地址" aria-describedby="social-blog-url-help" className={control}/></label>
-        <p id="social-blog-url-help" className="text-xs leading-6 text-ink-3">请填写该 Blog 所在 Chipshow 站点的 HTTPS 文章地址，不能只填网站首页。系统不会替你编造路径；稿件审核通过不代表已经发布。</p>
-        {blogUrl && !validBlogUrl(blogUrl) && <p role="alert" className="text-sm text-hot">请填写 chipshow.com、chipshowledusa.com 或 chipshow.eu 的非首页 HTTPS 链接。</p>}
+        <p id="social-blog-url-help" className="text-xs leading-6 text-ink-3">请填写该 Blog 所在 {ACTIVE_PACK.brandName} 站点的 HTTPS 文章地址，不能只填网站首页。系统不会替你编造路径；稿件审核通过不代表已经发布。</p>
+        {blogUrl && !validBlogUrl(blogUrl) && <p role="alert" className="text-sm text-hot">请填写 {ACTIVE_PACK.slot1Identity.ownedSites.map(s => s.ownedDomain).join('、') || '已配置自有域名'} 的非首页 HTTPS 链接。</p>}
         <Button type="submit" tone="primary" disabled={busy || !available || !validBlogUrl(blogUrl)}>{busy ? '正在保存初稿…' : '派生待审社媒稿'}</Button>
       </form>}
   </Card>;
@@ -279,7 +281,7 @@ function SocialEditor({ row, parent, onDerive }: { row: Social; parent?: Blog; o
           disabled={busy || stale} maxLength={15000} rows={10} className={`${control} min-h-56`}/></label>
         <label className="block text-sm font-medium">实际已发布的 Blog 链接<input type="url" inputMode="url" value={document.blog_url} onChange={event => change('blog_url', event.target.value)}
           disabled={busy || stale} className={control}/></label>
-        {!validBlogUrl(document.blog_url) && <p role="alert" className="text-sm text-hot">请保留实际发布的 Chipshow Blog 文章链接，不能留空或使用首页。</p>}
+        {!validBlogUrl(document.blog_url) && <p role="alert" className="text-sm text-hot">请保留实际发布的 {ACTIVE_PACK.brandName} Blog 文章链接，不能留空或使用首页。</p>}
         <p className="text-xs leading-6 text-ink-3">{document.language === 'en' ? '英文帖文的标题和正文不能包含中文。' : '中文帖文在这里单独审核，不能混入英文 Blog。'} 保存修改后会撤销这条社媒稿原有的批准与风险确认。</p>
         <div className="flex flex-wrap items-center gap-3"><Button tone="primary" disabled={busy || !dirty || stale || changedRemotely || !document.title.trim() || !document.body.trim() || !validBlogUrl(document.blog_url)}
           onClick={() => void act('save')}>保存修改</Button><span role="status" className="text-xs text-ink-3">{dirty ? '有修改尚未保存；先保存再核对提示。' : '当前编辑内容已保存。'}</span></div>

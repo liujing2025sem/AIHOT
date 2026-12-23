@@ -1,4 +1,17 @@
 import { z } from 'zod';
+import { scanDecodedPii } from './provenance.ts';
+
+// An upgrade target may be a homepage, but it must be shareable without credentials or contact data.
+export function publicPitchUrl(value: string): string {
+  const url = URL.parse(value);
+  if (!url || !/^https?:\/\//i.test(value) || url.username || url.password || scanDecodedPii(url.href).length) return '';
+  return url.href;
+}
+
+export type ResearchReport = {
+  state:'complete'|'partial'|'unavailable'|'disabled';
+  queries:string[]; imported:number; failures:{url:string;reason:string}[];
+};
 
 export const pitchType = z.enum(['auto','update','guide','short']);
 export const outlineSection = z.object({

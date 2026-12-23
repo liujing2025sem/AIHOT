@@ -1,3 +1,4 @@
+import { ACTIVE_PACK } from '@aihot/site/pack';
 import { escapeUTF8 as escape } from 'entities';
 
 export const brandTheme = `
@@ -23,5 +24,5 @@ fieldset{min-width:0;margin:1rem 0;padding:1rem;border:1px solid #CBD5E1}label{d
 @media print{body{max-width:none;padding:0;font-size:11pt}.mast,button,.download{display:none}figure,tr{break-inside:avoid}h1{font-size:24pt}}`;
 
 export function masthead(section:string) {
-  return `<header class="mast"><strong>CHIPSHOW</strong><nav aria-label="Breadcrumb">Home / Engineering Guides / ${escape(section)}</nav></header>`;
+  return `<header class="mast"><strong>${escape(ACTIVE_PACK.slot1Identity.brandThemeHeaderBrand)}</strong><nav aria-label="Breadcrumb">Home / Engineering Guides / ${escape(section)}</nav></header>`;
 }

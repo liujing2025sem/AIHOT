@@ -14,6 +14,7 @@ import postgres from 'postgres';
 import { sql, closeDb } from '@aihot/backend/db';
 import { config } from '@aihot/backend/config';
 import { studioDeliveryCapabilities } from '@aihot/backend/studio/studio-delivery';
+import { ACTIVE_PACK } from '@aihot/site/pack';
 import { assertCollectEnabled } from '@aihot/backend/sources/valve';
 import { configWrite, runWrite, type Audit } from '@aihot/contracts/geo-v4';
 import {
@@ -266,6 +267,63 @@ test('one answer has the same brand status across the board and radar, with a se
     [['rival.test', 3], ['chipshow.com', 1]]);
   const radar = citationRadarResponse.parse((await app.inject(base + '/runs/' + saved.id + '/citation-radar')).json());
   assert.deepEqual(radar.gapPrompts.map(row => row.conceptId).sort(), ['host', 'link']);
+  assert.equal(radar.brandCoverage?.mentions, 2);
+  assert.deepEqual(radar.brandCoverage?.linkOnly, []);
+  assert.deepEqual(radar.unverifiedSiteLinks, []);
+  assert.equal(radar.ncAnswers, 4);
+});
+
+test('citation radar keeps unverified answers.links separate from structured citations, mentions, rival stats and brief', async () => {
+  const config = configInput();
+  config.brand.competitors.push({ name: 'Rival', aliases: [], domains: ['rival.test'] });
+  config.plan.engines = ['gemini'];
+  config.plan.concepts = [
+    { conceptId: 'cited-both', topic: 'fit', prompt: 'How to size panels for a standard frame?', track: 'NC', rankEligible: false, factIds: [] },
+    { conceptId: 'links-only', topic: 'power', prompt: 'How to plan outdoor breaker loads?', track: 'NC', rankEligible: false, factIds: [] },
+    { conceptId: 'rival-link', topic: 'heat', prompt: 'How to manage cabinet cooling?', track: 'NC', rankEligible: false, factIds: [] },
+  ];
+  await updateConfig(sql, 'global', config, actor, asOf);
+  const input = sample(0);
+  const ourPage = 'https://www.chipshow.com/guide-a/';
+  input.answers = [
+    {
+      conceptId: 'cited-both', engineId: 'gemini', observedAt: input.windowStart, rank: 'NONE', claims: [],
+      text: 'Compare cabinet framing tolerances.',
+      citations: [{ url: ourPage, factId: 'PM-F01', quote: '640 x 480 mm' }],
+      links: [ourPage, ourPage + '?utm_source=dup'],
+    },
+    {
+      conceptId: 'links-only', engineId: 'gemini', observedAt: input.windowStart, rank: 'NONE', claims: [],
+      text: 'Check dedicated breaker sizing.',
+      citations: [],
+      links: [ourPage, ourPage + '?utm_source=ai', 'https://chipshow.eu/engineering/'],
+    },
+    {
+      conceptId: 'rival-link', engineId: 'gemini', observedAt: input.windowStart, rank: 'NONE', claims: [],
+      text: 'Check thermal headroom in sealed frames.',
+      citations: [{ url: 'https://rival.test/thermal', factId: 'R-1', quote: 'Rival thermal note' }],
+      links: [ourPage],
+    },
+  ];
+  const saved = await saveRun(sql, 'global', input, actor, asOf);
+  const radar = citationRadarResponse.parse((await app.inject(base + '/runs/' + saved.id + '/citation-radar')).json());
+  assert.equal(radar.ncAnswers, 3);
+  assert.equal(radar.totalCitations, 2);
+  assert.deepEqual(radar.firstPartyBySite, { global: 1, us: 0, eu: 0 });
+  assert.deepEqual(radar.competitorCitations, [{ name: 'Rival', count: 1, urls: ['https://rival.test/thermal'] }]);
+  assert.deepEqual(radar.brandCoverage, {
+    mentions: 0,
+    linkOnly: [{ conceptId: 'cited-both', engineId: 'gemini', prompt: 'How to size panels for a standard frame?' }],
+  });
+  assert.deepEqual(radar.unverifiedSiteLinks, [
+    { conceptId: 'links-only', engineId: 'gemini', prompt: 'How to plan outdoor breaker loads?', urls: [ourPage] },
+    { conceptId: 'rival-link', engineId: 'gemini', prompt: 'How to manage cabinet cooling?', urls: [ourPage] },
+  ]);
+  assert.deepEqual(radar.gapPrompts, [{
+    conceptId: 'rival-link', engineId: 'gemini', prompt: 'How to manage cabinet cooling?', competitors: ['Rival'],
+  }]);
+  assert.ok(!radar.markdownBrief.includes('How to plan outdoor breaker loads?'));
+  assert.ok(radar.markdownBrief.includes('How to size panels for a standard frame?'));
 });
 
 test('report errors are atomic, retain preview on overflow and do not echo sensitive cells', async () => {
@@ -654,7 +712,7 @@ test('DB20 oversized imports return 413 and rejected sensitive fields do not ech
   assert.doesNotMatch(bad.body, /private@example|stack|SELECT/i);
 });
 
-test('DB21 overview reports the three execution valves across deployment inputs', async () => {
+test('DB21 overview reports the three execution valves across deployment inputs', async t => {
   const keys = ['STUDIO_DELIVERY_MODE', 'WP_DRAFT_PUSH_ENABLED', 'COLLECT_ENABLED'] as const;
   const saved = keys.map((key) => process.env[key]);
   try {
@@ -674,6 +732,14 @@ test('DB21 overview reports the three execution valves across deployment inputs'
         }
       }
     }
+    const override = t.mock.property(ACTIVE_PACK.slot5Delivery, 'deliveryMode', 'static_predeploy');
+    process.env.STUDIO_DELIVERY_MODE = 'wordpress';
+    process.env.WP_DRAFT_PUSH_ENABLED = 'true';
+    const result = await app.inject(base + '/overview');
+    assert.equal(result.statusCode, 200);
+    assert.equal(result.json().valves.studioDeliveryMode, 'manual');
+    assert.equal(result.json().valves.wpDraftPushEnabled, false);
+    override.mock.restore();
     for (const invalid of ['false', 'true']) {
       process.env.STUDIO_DELIVERY_MODE = invalid;
       assert.throws(studioDeliveryCapabilities, /manual or wordpress/);

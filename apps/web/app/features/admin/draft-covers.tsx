@@ -146,7 +146,7 @@ export function DraftCovers({ id, version, approved, disabled, stage, onDelivery
           <p className="mb-4 text-sm leading-7 text-ink-3">上传后点击“采用这张”，将图片加入正文版本 {version} 的成品。</p>
           <div className="draft-cover-upload">
             <Field label="图片文件" hint="JPG、PNG 或 WebP，最大 4 MB。最多保留 8 张候选。"><Input ref={fileInput} type="file" accept="image/jpeg,image/png,image/webp" disabled={busy} aria-label="封面图片文件" onChange={event => { changeInput({ file: event.target.files?.[0] ?? null }); setError(''); }} /></Field>
-            <Field label="图片说明（英文 ALT）" hint="用英文描述图片中实际呈现的内容。"><Input aria-label="封面图片说明（英文 ALT）" value={alt} maxLength={500} disabled={busy} onChange={event => changeInput({ alt: event.target.value })} placeholder="例如：Outdoor LED display mounted on a building" /></Field>
+            <Field label="图片说明（英文 ALT）" hint="用英文描述图片中实际呈现的内容。"><Input aria-label="封面图片说明（英文 ALT）" value={alt} maxLength={500} disabled={busy} onChange={event => changeInput({ alt: event.target.value })} /></Field>
             <Field label="英文图注（选填）"><Textarea aria-label="封面英文图注" value={caption} maxLength={1000} rows={2} disabled={busy} onChange={event => changeInput({ caption: event.target.value })} /></Field>
           </div>
           <Button className="mt-4" disabled={busy || !file || !alt.trim() || state.candidates.length >= 8} onClick={() => void upload()}><ImagePlus aria-hidden="true" />{reading || actionBusy ? '正在保存候选…' : '上传为候选'}</Button>

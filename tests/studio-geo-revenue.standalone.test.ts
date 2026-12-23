@@ -23,12 +23,13 @@ import * as seoGeoBarrel from '@aihot/contracts/studio-seo-geo';
 import * as rootBarrel from '@aihot/contracts';
 
 test('studio-geo-revenue exports are re-exported cleanly via studio-seo-geo and root index', () => {
-  assert.equal(seoGeoBarrel.CHIPSHOW_CRM_WIN_BASELINE.wonDealsTotal, 1367);
+  assert.equal(seoGeoBarrel.CHIPSHOW_CRM_WIN_BASELINE?.wonDealsTotal, 1367);
   assert.equal(rootBarrel.evaluateCommercialConversionReadiness, evaluateCommercialConversionReadiness);
   assert.equal(seoGeoBarrel.seoGeoBoardOptions.parse({ view: 'outcomes' }).view, 'outcomes');
 });
 
 test('CRM win baseline preserves exact verified 2026-11-24 figures with FIRST_PARTY_MEASURED identity', () => {
+  assert.ok(CHIPSHOW_CRM_WIN_BASELINE);
   assert.equal(CHIPSHOW_CRM_WIN_BASELINE.evidenceIdentity, 'FIRST_PARTY_MEASURED');
   assert.equal(CHIPSHOW_CRM_WIN_BASELINE.asOf, '2026-11-24');
   assert.equal(CHIPSHOW_CRM_WIN_BASELINE.wonDealsTotal, 1367);
@@ -353,6 +354,7 @@ test('P0-1 regression: explicit negation, empty input, ftp URL, bare prose stand
 });
 
 test('P1-4 honest 3-denominator CRM baseline separates won deals, tech-supported won deals, and business orders', () => {
+  assert.ok(CHIPSHOW_CRM_WIN_BASELINE);
   assert.equal(CHIPSHOW_CRM_WIN_BASELINE.sourceRef, 'crm_win_baseline_20261124.json');
   assert.equal(CHIPSHOW_CRM_WIN_BASELINE.denominators.length, 3);
   const byId = Object.fromEntries(CHIPSHOW_CRM_WIN_BASELINE.denominators.map(d => [d.id, d]));

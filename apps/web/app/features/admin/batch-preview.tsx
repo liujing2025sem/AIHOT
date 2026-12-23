@@ -1,11 +1,12 @@
 import { useEffect, useId, useReducer, useRef, useState, type ReactNode } from 'react';
+import { ACTIVE_PACK } from '@aihot/site/pack';
 import { ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, Check, CheckCheck, ChevronDown, ChevronRight, Clock3, FileText, Layers3, ListFilter, Pause, Play, RotateCcw, Sparkles, Upload, X, Zap } from 'lucide-react';
 import { activeArticleIds, articleComplete, batchPhases, batchReducer, canVisitPhase, coverFormKey, createBatchSession, phaseComplete, restoreBatchSession, restoreCoverFormDrafts, setCoverFormDraft, validateUploadedCover, type ArticleAction, type BatchArticle, type BatchPhase, type BatchSession, type BatchTarget, type CoverAngle, type CoverDraft, type CoverFormDraft, type CoverFormDrafts, type DirectionId, type Tweak, type UploadedCover } from './batch-session.ts';
 import { coverAngleLabels, coverSuggestion, defaultBatchIds, demoArticleTitle, demoCatalog, type DemoArticle } from './batch-preview-fixtures.ts';
 import BatchModuleMap from './batch-module-map';
 import './batch-preview.css';
 
-const storageKey = 'chipshow-batch-interaction-demo-v1';
+const storageKey = `${ACTIVE_PACK.packId}-batch-interaction-demo-v1`;
 const phaseLabels: Record<BatchPhase, string> = { direction: '选方向', review: '审稿', artifacts: '看成品', preflight: '交付快审' };
 const phaseHints: Record<BatchPhase, string> = { direction: '先确定这批稿件怎样回答问题', review: '只看需要你决定的修改', artifacts: '确认当前采用的文章与封面', preflight: '逐篇确认本版与交付位置' };
 const tweakLabels: Record<Tweak, string> = { shorter: '更简短', technical: '更专业', checklist: '增加采购清单' };
@@ -76,7 +77,7 @@ function Cover({ article, cover, image, small = false }: { article: DemoArticle;
   const title = cover.title || article.title;
   return <div className={`bs-cover bs-cover-${cover.templateVariant ?? cover.id % 3} bs-cover-angle-${cover.angle} ${small ? 'bs-cover-small' : ''} ${image ? 'bs-cover-uploaded' : ''}`} role="img" aria-label={`封面候选 ${cover.id + 1}，${title}${image ? '，本地上传图片' : ''}`}>
     {image ? <><img src={image.dataUrl} alt=""/><strong className="bs-upload-title">{title}</strong></> : <>
-      <div className="bs-cover-copy"><span>CHIPSHOW · BUYER GUIDE</span><strong>{title}</strong><span className="bs-cover-caption">{coverAngleLabels[cover.angle]} / 示意封面</span></div>
+      <div className="bs-cover-copy"><span>{ACTIVE_PACK.brandNameUpper} · BUYER GUIDE</span><strong>{title}</strong><span className="bs-cover-caption">{coverAngleLabels[cover.angle]} / 示意封面</span></div>
       <div className="bs-screen" aria-hidden="true"><div className="bs-screen-face"><div className="bs-screen-panel"/><div className="bs-screen-panel"/><div className="bs-screen-panel"/><div className="bs-screen-panel"/></div><div className="bs-screen-base"/></div>
     </>}
     <span className="bs-cover-index">{String(cover.id + 1).padStart(2, '0')}</span>
@@ -201,6 +202,11 @@ function ArticleText({ article, progress }: { article: DemoArticle; progress: Ba
 }
 
 export default function BatchPreview() {
+  if (!defaultBatchIds.length) return <p>当前行业未配置演示稿件。</p>;
+  return <PreviewSession/>;
+}
+
+function PreviewSession() {
   const [session, dispatch] = useReducer(batchReducer, undefined, readSession);
   const [coverDrafts, setCoverDrafts] = useState<CoverFormDrafts>(() => readCoverFormDrafts(session));
   const [sheet, setSheet] = useState<'evidence' | 'batch' | 'hot' | null>(null);
@@ -269,7 +275,7 @@ export default function BatchPreview() {
   return <div className="bs-app" onClickCapture={event => { if (event.detail > 1 && event.target instanceof Element && event.target.closest('button.bs-button-primary, .bs-decision-bar button')) event.stopPropagation(); }}>
     <a className="bs-skip-link" href="#batch-workspace">跳到当前操作</a>
     <header className="bs-topbar">
-      <div className="bs-brand"><span className="bs-brand-symbol" aria-hidden="true"><Layers3 size={22}/></span><strong>Chipshow <span>Studio</span></strong><span className="bs-demo-badge">交互演示 · 未连接生产</span></div>
+      <div className="bs-brand"><span className="bs-brand-symbol" aria-hidden="true"><Layers3 size={22}/></span><strong>{ACTIVE_PACK.brandName} <span>Studio</span></strong><span className="bs-demo-badge">交互演示 · 未连接生产</span></div>
       <div className="bs-top-actions"><span className="bs-local-save"><span/>{storageAvailable ? '演示进度保留在本机' : '仅保留在当前页面'}</span><button type="button" className="bs-button bs-button-quiet" onClick={() => dispatch({ type: session.paused ? 'resume' : 'pause' })}>{session.paused ? <Play size={15}/> : <Pause size={15}/>} {session.paused ? '继续操作' : '今天到这里'}</button></div>
     </header>
     <div className="bs-main">

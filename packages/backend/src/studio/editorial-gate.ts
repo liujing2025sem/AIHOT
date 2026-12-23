@@ -1,10 +1,13 @@
+import { ACTIVE_PACK } from '@aihot/site/pack';
 import type { Packet, Response, EditorialDraft as Draft, Finding, GateReport } from '@aihot/contracts/studio-handoff';
 import { gateReport } from './editorial-issues.ts';
 import { ENTITIES } from '@aihot/industry/taxonomy';
-import sourceConfig from '../../../../industry/sources.json' with { type: 'json' };
+import { sourceConfig } from '../industry.ts';
 import { pitchDraftFindings } from './studio-company-facts.ts';
 import {assembleFragments,validateFragment} from './studio-pitch-fragments.ts';
 import {evaluateBriefDraft} from './studio-brief-content.ts';
+import { editorialProvenanceFindings } from '../editorial/provenance.ts';
+import type { TrustedLabReceipt } from '@aihot/contracts/provenance';
 
 /** Caller-owned records only: never populate these from response.evidence or generated text.
  * A reference identifies the external record; it does not make a model assertion verified.
@@ -19,6 +22,8 @@ export type GateContext = {
     articleId: string; kind: 'customer' | 'image' | 'certification' | 'commercial';
     value: string; status: 'verified' | 'denied'; reference: string;
   }[];
+  /** Trusted server-side laboratory receipts authorizing first-party measurement claims (F10). */
+  trustedLabReceipts?: readonly TrustedLabReceipt[];
 };
 
 type Span = { text: string; start: number; end: number };
@@ -101,33 +106,32 @@ function dateMs(value: string | null | undefined): number | null {
  * This is a lexical review aid, not semantic completeness, certification validation or legal advice.
  */
 export function evaluateDraft(packet: Packet, draft: Draft, context: GateContext = {}): GateReport {
-  if (draft.brief) return evaluateBriefDraft(packet, draft, (scope, piece) => evaluateDraft(scope, piece, context));
+  if (draft.brief) return evaluateBriefDraft(packet, draft, (scope, piece, text) => evaluateCopy(scope, piece, context, text));
+  return evaluateCopy(packet, draft, context);
+}
+
+function evaluateCopy(packet: Packet, draft: Draft, context: GateContext, briefSourceText?: string): GateReport {
   if(context.reviewLanguage==='en')draft={...draft,title_zh:'',review_zh:''};
+  const completeDraft = draft;
+  const findings: Finding[] = [];
   const fragmentPlan=packet.pitch?.fragments_plan;
   if(fragmentPlan?.fragments){
     const {paragraphs,edit_plan,fragments,facts}=fragmentPlan;
     const assembled=assembleFragments(paragraphs,edit_plan,fragments);
     const errors=fragments.flatMap(f=>validateFragment(edit_plan[f.op_index],f,facts.filter(x=>edit_plan[f.op_index].facts.includes(x.id)),paragraphs));
+    if (!assembled.complete) errors.push('编辑计划还有未完成的片段。请补齐片段后重新核验，原段预览不能代替改稿。');
     if(assembled.html_en!==draft.body_en)errors.push('全文与已校验的片段拼装结果不一致；请在编辑计划中修改对应片段并重新核验，保留段不可被改写。');
-    // Mask only exact kept blocks; offsets still point to the full draft shown to the operator.
-    let offset=0;const keepRanges:{start:number;end:number}[]=[];
-    for(const row of assembled.diff){
-      if(row.op==='keep')keepRanges.push({start:offset,end:offset+row.after.length});
-      offset+=row.after.length;
+    if (errors.length) {
+      const quote = draft.body_en.slice(0,300);
+      for (const reason of errors) findings.push({ruleId:'D1',severity:'BLOCK',field:'body_en',start:0,end:quote.length,quote,reason});
+    } else {
+      // Only ordinary copy checks skip preserved text. Keep UTF-16 offsets and line breaks stable.
+      const body_en = assembled.diff.map(row => row.op === 'keep' ? row.after.replace(/[^\n]/g,' ') : row.after).join('');
+      draft = {...draft, body_en};
     }
-    const scopedBody=errors.length?draft.body_en:draft.body_en.split('').map((char,i)=>keepRanges.some(r=>i>=r.start&&i<r.end)&&char!=='\n'?' ':char).join('');
-    const scopedPacket={...packet,pitch:{...packet.pitch!,fragments_plan:undefined}};
-    const gate=evaluateDraft(scopedPacket,{...draft,body_en:scopedBody},context);
-    // Kept text is excluded from claim review, but its citations still belong to the whole draft.
-    const fullCitations=citationUrls(draft);
-    const findings=gate.findings.filter(f=>f.ruleId!=='W2'||fullCitations.size===1).map(f=>f.field==='body_en'
-      ? {...f,quote:draft.body_en.slice(f.start,f.end)} : f);
-    const wholeCompany=pitchDraftFindings(scopedPacket,draft);
-    return gateReport([...findings,...wholeCompany,...errors.map(reason=>({ruleId:'D1',severity:'BLOCK' as const,field:'body_en',start:0,end:Math.min(300,draft.body_en.length),quote:draft.body_en.slice(0,300),reason}))]);
   }
-  const findings: Finding[] = [];
   const article = packet.articles.find(a => a.binding.article_id === draft.source.article_id);
-  const source = article?.body_text ?? '';
+  const source = briefSourceText ?? article?.body_text ?? '';
   const sourceName = article?.source_name ?? '';
   const attributionNames = sourceNames(article?.source_id ?? '', sourceName);
   const screenMetrics = sentences(source).filter(s => matches(s.text, techNumber).some(n => !/\b(?:mm|cm|nm)\b|μm|µm/i.test(n[0]))
@@ -136,7 +140,7 @@ export function evaluateDraft(packet: Packet, draft: Draft, context: GateContext
   const taskTime = dateMs(packet.created_at);
   const ageDays = sourceTime === null || taskTime === null ? null : (taskTime - sourceTime) / 86_400_000;
   const add = (ruleId: string, severity: Finding['severity'], field: string, text: string, start: number, end: number, reason: string) => {
-    const quote = text.slice(start, end);
+    const quote = (field === 'body_en' ? completeDraft.body_en : text).slice(start, end);
     if (!quote || findings.some(f => f.ruleId === ruleId && f.field === field && f.start === start && f.end === end && f.severity === severity)) return;
     findings.push({ ruleId, severity, field, start, end, quote, reason });
   };
@@ -259,11 +263,12 @@ export function evaluateDraft(packet: Packet, draft: Draft, context: GateContext
   if (ageDays === null || ageDays < 0) anchor('W1', '原文日期或任务日期未知/矛盾，无法判断材料年龄。');
   else if (ageDays > 30) anchor('W1', `原文距任务日期${Math.floor(ageDays)}天；确认应作技术解释还是新闻。`);
   // Count distinct URLs actually present in this draft, including its bound source, not packet size.
-  const citations = citationUrls(draft);
+  const citations = citationUrls(completeDraft);
   if (citations.size === 1) anchor('W2', '本稿仅识别到1个不同来源URL（含绑定原文）；URL数量不等于独立证据数量。');
   for (const m of matches(source, /转引|援引|\b(?:citing|cites|quoted from|Research and Markets|TrendForce)\b/gi)) add('W3', 'WARN', 'source.body_text', source, m.index!, m.index! + m[0].length, '原文含二次转述线索；同一研究的传播不算独立互证，需追溯一手。');
   const subject = `${article?.title ?? ''}\n${source}`;
-  if (!/显示|商显|户外|固装|租赁|交通|直显|灯珠|封装|箱体|驱动|电源|控制系统|\b(?:display|signage|outdoor|fixed installation|rental|traffic|direct.view|driver IC|LED packag|cabinet|power suppl|control system)\b/i.test(subject)) anchor('W5', '未识别LED商显、IC、灯珠、箱体、电源或控制系统主题线索；仅为词面提示，未挂既有采购问题不等于无阅读价值。');
+  const subjectHintRe = new RegExp(ACTIVE_PACK.slot4Editorial.subjectHintPattern, 'i');
+  if (!subjectHintRe.test(subject)) anchor('W5', ACTIVE_PACK.slot4Editorial.subjectHintMissingMessageZh);
   if (context.newTopic) anchor('W5', '本库同方向尚无已通过稿件：按新领域首篇逐字人工确认。方向由当前已审稿的可识别主题比对，不表示行业首次。');
 
   const zh = `${draft.title_zh}\n${draft.review_zh}`;
@@ -318,7 +323,12 @@ export function evaluateDraft(packet: Packet, draft: Draft, context: GateContext
       });
     }
   }
-  return gateReport([...findings,...pitchDraftFindings(packet,draft)]);
+  // Validate the whole document once, including retained claims and their original citations.
+  const provenanceFindings = editorialProvenanceFindings(packet, completeDraft, {
+    trustedLabReceipts: context.trustedLabReceipts,
+    reviewLanguage: context.reviewLanguage,
+  });
+  return gateReport([...findings,...pitchDraftFindings(packet,completeDraft),...provenanceFindings]);
 }
 
 /** Aggregate fields use drafts[i].field; source findings retain source.body_text as contracted. */

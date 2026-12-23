@@ -1,3 +1,4 @@
+import { buyerRoles, demandCsvRows } from '@aihot/industry/taxonomy';
 import { z } from 'zod';
 
 export class CsvParseError extends Error {
@@ -60,7 +61,7 @@ export const demandCsvFields = ['week', 'region', 'channel', 'role', 'product_di
 export const demandCsvOptions = {
   region: ['中非拉美', '欧洲', '亚太', '北美', '其他', '未知'],
   channel: ['Facebook', 'WhatsApp', '网站', 'MIC', '邮件', 'ChatGPT', '其他', '未知'],
-  role: ['集成商/安装商/招牌制作商', '分销商/代理商', '终端业主/广告媒体主', '租赁公司/政府与交通', '未知'],
+  role: buyerRoles,
   grade: ['A', 'B', 'C', '未知'],
 } as const;
 export const demandCsvLimits = { bytes: 2 * 1024 * 1024, rows: 5000, shortText: 120, question: 600, tags: 12, tagLength: 40 } as const;
@@ -165,6 +166,4 @@ export function parseDemandCsv(csv: string): DemandCsvResult {
 }
 
 // Synthetic examples only. No original filename or customer material is retained.
-export const demandCsvTemplate = '\uFEFF' + demandCsvFields.join(',') + '\r\n'
-  + '2026-W45,欧洲,网站,集成商/安装商/招牌制作商,户外LED显示屏,户外招牌,系统配套与安装|交付与运输,安装前需要核对哪些配套条件？,A\r\n'
-  + '2026-W45,未知,其他,未知,LED显示屏,室内商显,选型,怎样按使用场景选择显示方案？,未知\r\n';
+export const demandCsvTemplate = '\uFEFF' + demandCsvFields.join(',') + '\r\n' + demandCsvRows;

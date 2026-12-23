@@ -1,3 +1,4 @@
+import { ACTIVE_PACK } from '@aihot/site/pack';
 import { readFile } from 'node:fs/promises';
 import { z } from 'zod';
 import { CHIPSHOW_SITES, studioInterlockReview, type AdoptedMedia, type InterlockDraftRequest, type StudioInterlockReview } from '@aihot/contracts/studio-interlock';
@@ -29,7 +30,7 @@ export type DraftDates = {datePublished:string; dateModified:string};
 // Unbound local examples use the checked-in draft revision date.
 const previewDates:DraftDates = {datePublished:'2026-12-05T00:00:00.000Z', dateModified:'2026-12-05T00:00:00.000Z'};
 
-export function articleGraph(title:string, description:string, url:string, faqs:StudioInterlockReview['faqs'], meta:DraftDates = previewDates, authorName = 'Chipshow') {
+export function articleGraph(title:string, description:string, url:string, faqs:StudioInterlockReview['faqs'], meta:DraftDates = previewDates, authorName = ACTIVE_PACK.brandName) {
   const canonical = new URL(url);
   const [article, faq] = reviewedArticleGraph(title,description,url,faqs)['@graph'];
   const segments = canonical.pathname.split('/').filter(Boolean);
@@ -38,16 +39,16 @@ export function articleGraph(title:string, description:string, url:string, faqs:
   if (segments.length > 1) crumbs.push({name:section.replace(/-/g,' ').replace(/\b\w/g,c => c.toUpperCase()), item:canonical.origin + '/' + section + '/'});
   crumbs.push({name:title, item:url});
   return {'@context':'https://schema.org', '@graph':[
-    {...article, publisher:{'@type':'Organization', name:'Chipshow', url:canonical.origin},
+    {...article, publisher:{'@type':'Organization', name:ACTIVE_PACK.brandName, url:canonical.origin},
       author:{'@type':'Organization', name:authorName}, ...meta},
     faq, {'@type':'BreadcrumbList', itemListElement:crumbs.map((crumb,i) => ({'@type':'ListItem', position:i+1, ...crumb}))},
   ]};
 }
 
-export function attachmentMetadata(title:string, description:string, guideUrl:string, guideTitle:string, dates:DraftDates = previewDates, authorName = 'Chipshow') {
+export function attachmentMetadata(title:string, description:string, guideUrl:string, guideTitle:string, dates:DraftDates = previewDates, authorName = ACTIVE_PACK.brandName) {
   return {title, description, graph:{'@context':'https://schema.org', '@graph':[
     {'@type':'WebPage', name:title, description, isPartOf:{'@id':guideUrl}, ...dates,
-      publisher:{'@type':'Organization', name:'Chipshow', url:new URL(guideUrl).origin},
+      publisher:{'@type':'Organization', name:ACTIVE_PACK.brandName, url:new URL(guideUrl).origin},
       author:{'@type':'Organization', name:authorName}},
     {'@type':'BreadcrumbList', itemListElement:[
       {'@type':'ListItem', position:1, name:guideTitle, item:guideUrl},

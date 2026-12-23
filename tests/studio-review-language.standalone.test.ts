@@ -8,10 +8,15 @@ import {briefGenerationSchema,buildBriefResponse} from '../packages/backend/src/
 import {editedFragmentPacket,manuallyEditedFragmentPacket} from '../packages/backend/src/studio/studio-review-edits.ts';
 import {assembleFragments} from '../packages/backend/src/studio/studio-pitch-fragments.ts';
 
+function sourcePacket(id:string,title:string,body:string):Packet {
+  const binding={article_id:id,revision:1,content_sha256:sha256(JSON.stringify([title,'ok',body])),url:`https://maker.example/news/${id}`,published_at:'2026-11-08T00:00:00Z'};
+  return {schema:'aihot-editorial-pilot/1',task_id:`${id}-task`,created_at:'2026-11-09T00:00:00Z',scope:'LOCAL_AGENT_HANDOFF_NOT_AUTOMATED_AIHOT_PIPELINE',draft_article_ids:[id],articles:[{binding,source_id:'maker',source_name:'Maker',title,body_status:'ok',body_text:body}]};
+}
+
 test('stale Chinese remains visible history while all current English BLOCKs stay effective',()=>{
-  const source={article_id:'language-source',revision:1,content_sha256:'a'.repeat(64),url:'https://maker.example/news',published_at:'2026-11-08T00:00:00Z'};
-  const packet:Packet={schema:'aihot-editorial-pilot/1',task_id:'language-task',created_at:'2026-11-09T00:00:00Z',scope:'LOCAL_AGENT_HANDOFF_NOT_AUTOMATED_AIHOT_PIPELINE',draft_article_ids:[source.article_id],articles:[{binding:source,source_id:'maker',source_name:'Maker',title:'Outdoor cabinet layout',body_status:'ok',body_text:'The maker explains cabinet layout and service access for buyers.'}]};
-  const draft:Response['drafts'][number]={source,title_zh:'户外箱体',review_zh:'我们的屏幕达到9000 nits。',title_en:'Outdoor cabinet layout',body_en:'The guide explains cabinet layout and service access for buyers. Source: https://maker.example/news',meta_description_en:'A cabinet layout and service access guide.',keyword_hypothesis:'cabinet layout',questions_zh:[],evidence:[{claim:'Source topic',quote:'cabinet layout'}]};
+  const packet=sourcePacket('cabinet-layout','Outdoor cabinet layout','The maker explains cabinet layout and service access for buyers.');
+  const source=packet.articles[0].binding;
+  const draft:Response['drafts'][number]={source,title_zh:'户外箱体',review_zh:'我们的屏幕达到9000 nits。',title_en:'Outdoor cabinet layout',body_en:`The guide explains cabinet layout and service access for buyers. Source: ${source.url}`,meta_description_en:'A cabinet layout and service access guide.',keyword_hypothesis:'cabinet layout',questions_zh:[],evidence:[{claim:'Source topic',quote:'cabinet layout'}]};
   const unchanged=structuredClone(draft);
   assert.ok(evaluateDraft(packet,draft,{publishedTexts:[]}).findings.some(f=>f.field==='review_zh'&&f.severity==='BLOCK'));
   const english=evaluateDraft(packet,draft,{publishedTexts:[],reviewLanguage:'en'});
@@ -27,9 +32,9 @@ test('stale Chinese remains visible history while all current English BLOCKs sta
 });
 
 function revisionFixture() {
-  const source={article_id:'revision-source',revision:1,content_sha256:'a'.repeat(64),url:'https://maker.example/news',published_at:'2026-11-08T00:00:00Z'};
-  const packet:Packet={schema:'aihot-editorial-pilot/1',task_id:'revision-task',created_at:'2026-11-09T00:00:00Z',scope:'LOCAL_AGENT_HANDOFF_NOT_AUTOMATED_AIHOT_PIPELINE',draft_article_ids:[source.article_id],articles:[{binding:source,source_id:'maker',source_name:'Maker',title:'Cabinet installation guide',body_status:'ok',body_text:'Check the installation drawing before mounting.'}]};
-  const draft:Response['drafts'][number]={source,title_zh:'安装检查',review_zh:'安装前核对图纸。',title_en:'Installation checklist',body_en:'Before mounting, check the installation drawing. This guide explains the installation drawing. Source: https://maker.example/news',meta_description_en:'A checklist for installation drawings.',keyword_hypothesis:'installation drawing',questions_zh:[],evidence:[{claim:'Check the drawing',quote:'Check the installation drawing before mounting.'}]};
+  const packet=sourcePacket('cabinet-installation','Cabinet installation guide','Check the installation drawing before mounting.');
+  const source=packet.articles[0].binding;
+  const draft:Response['drafts'][number]={source,title_zh:'安装检查',review_zh:'安装前核对图纸。',title_en:'Installation checklist',body_en:`Before mounting, check the installation drawing. This guide explains the installation drawing. Source: ${source.url}`,meta_description_en:'A checklist for installation drawings.',keyword_hypothesis:'installation drawing',questions_zh:[],evidence:[{claim:'Check the drawing',quote:'Check the installation drawing before mounting.'}]};
   return {packet,draft};
 }
 
@@ -50,6 +55,44 @@ function manualFragmentFixture() {
   draft.body_en=assembleFragments(plan.paragraphs,plan.edit_plan,plan.fragments!).html_en;
   return {packet,draft};
 }
+
+test('an upgrade reports a generic news listing once, even after an English-only edit',()=>{
+  const {packet,draft}=manualFragmentFixture();
+  draft.body_en=draft.body_en.replace('Before mounting','Before installation');
+  const updated=manuallyEditedFragmentPacket(packet,draft);
+  assert.ok(updated);
+  updated.articles[0].binding.url=draft.source.url='https://maker.example/news';
+  const report=evaluateDraft(updated,draft,{reviewLanguage:'en'});
+  assert.equal(report.blocked,true);
+  assert.equal(report.findings.filter(f=>f.severity==='BLOCK'&&f.reason.includes('HOMEPAGE_NOT_SOURCE')).length,1);
+});
+
+test('an unchanged paragraph cannot hide an unsupported version from English review',()=>{
+  const {packet,draft}=manualFragmentFixture();
+  const plan=packet.pitch!.fragments_plan!;
+  const text='The current firmware is V9.9.1.';
+  const kept=plan.paragraphs[1];
+  plan.source_html=plan.source_html.replace(kept.text,text);
+  kept.html=kept.html.replace(kept.text,text);
+  kept.text=text;
+  draft.body_en=assembleFragments(plan.paragraphs,plan.edit_plan,plan.fragments!).html_en;
+  const report=evaluateDraft(packet,draft,{reviewLanguage:'en'});
+  assert.equal(report.blocked,true);
+  const hit=report.findings.find(f=>f.ruleId==='P3'&&f.severity==='BLOCK'&&f.field==='body_en');
+  assert.ok(hit);
+  assert.equal(draft.body_en.slice(hit.start,hit.end),hit.quote);
+  assert.ok(hit.quote.includes('9.9'));
+});
+
+test('a missing revision cannot pass review by showing the original paragraph in its place',()=>{
+  const {packet,draft}=manualFragmentFixture();
+  const plan=packet.pitch!.fragments_plan!;
+  plan.fragments=plan.fragments!.filter(f=>f.op_index!==0);
+  draft.body_en=assembleFragments(plan.paragraphs,plan.edit_plan,plan.fragments).html_en;
+  const report=evaluateDraft(packet,draft,{reviewLanguage:'en'});
+  assert.ok(report.findings.some(f=>f.ruleId==='D1'&&f.severity==='BLOCK'&&f.field==='body_en'));
+  assert.equal(report.blocked,true);
+});
 
 test('manual edits in separated fragments preserve wrappers, kept bytes and their original evidence',()=>{
   const {packet,draft}=manualFragmentFixture(),snapshot=structuredClone(packet);
@@ -228,7 +271,7 @@ test('revision refuses stale, ambiguous, overlapping, empty and source-removing 
     [change('not in the draft')],
     [change('installation drawing')],
     [change(draft.body_en)],
-    [change('https://maker.example/news')],
+    [change(draft.source.url)],
     [change('Before mounting, check the installation drawing.'),change('Before mounting, check')],
   ])assert.throws(()=>applyDraftRevision(packet,draft,{edits}));
   assert.deepEqual(draft,snapshot);
@@ -236,7 +279,7 @@ test('revision refuses stale, ambiguous, overlapping, empty and source-removing 
 
 test('a revision cannot rewrite a preserved live-page paragraph or bypass current content gates',()=>{
   const {packet,draft}=revisionFixture();
-  draft.body_en='<p>Keep this original paragraph.</p><p>Improve this new paragraph.</p> Source: https://maker.example/news';
+  draft.body_en=`<p>Keep this original paragraph.</p><p>Improve this new paragraph.</p> Source: ${draft.source.url}`;
   packet.pitch={question:'What should a buyer check?',output_type:'update',existing_url:'https://chipshow.com/guide',selected_title:draft.title_en,primary_article_id:draft.source.article_id,outline:[],engineer:{mode:'conservative',name:'',reply:'',answers:[]},withheld_numbers:[],fragments_plan:{paragraphs:[{id:'p1',html:'<p>Keep this original paragraph.</p>',text:'Keep this original paragraph.'}],facts:[],subquestions:[],edit_plan:[{op:'keep',paragraph:'p1',facts:[]}],source_html:draft.body_en,original_title:draft.title_en,method_rule_ids:[]}};
   assert.throws(()=>applyDraftRevision(packet,draft,{edits:[{field:'body_en',original:'Keep this original paragraph.',replacement:'Replace the live page.'}]}),/保留段落/);
   const revised=applyDraftRevision(packet,draft,{edits:[{field:'body_en',original:'Improve this new paragraph.',replacement:'Our screen reaches 9000 nits.'}]});

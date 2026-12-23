@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { chromium, expect } from '@playwright/test';
+import { ACTIVE_PACK } from '@aihot/site/pack';
 import { fakeApi, startWebServer, visit } from './web-server.ts';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -57,7 +58,7 @@ for (const width of [1440, 390]) test('operator facts persist on reload without 
   let facts: Record<string, unknown>[] = [];
   const api = fakeApi(async (url, _res, req) => {
     if (url.pathname === '/api/admin/me') return { name: 'Synthetic operator', csrf: 'fixture', dev: false };
-    if (url.pathname === '/api/admin/studio/pitches') return { rows: [] };
+    if (url.pathname === '/api/admin/studio/pitches') return { generation: {ready:true,reason:'模拟接口'}, collection_enabled:true, rows: [] };
     if (url.pathname === endpoint + '/facts') {
       let text = ''; for await (const chunk of req) text += chunk;
       const body = JSON.parse(text); writes.push({ path: url.pathname, body });
@@ -188,7 +189,7 @@ test('pitch desk keeps raw text private and generates only after explicit outlin
     requestedUrls.push(url.pathname+url.search);
     if(url.pathname==='/api/admin/me')return {name:'Synthetic operator',csrf:'fixture',dev:false};
     if(url.pathname===base+'/questions')return {rows:[{id:questionId,document:{question:savedTitle,existing_url:'',active:true}}]};
-    if(url.pathname===base)return {rows:[],total:0,page:1,stats:{materials:0,body_ready:0,undated:0,review:0,approved:0},generation:{ready:false,reason:'模拟接口'},sources:[],tasks:task?[{id:task,state:'waiting',materials:1,created_at:'2026-11-08T08:03:00Z',drafts:0,articles:[]}]:[],drafts:[]};
+    if(url.pathname===base)return {rows:[],total:0,page:1,stats:{materials:0,body_ready:0,undated:0,review:0,approved:0},generation:{ready:true,reason:'模拟接口'},sources:[],tasks:task?[{id:task,state:'waiting',materials:1,created_at:'2026-11-08T08:03:00Z',drafts:0,articles:[]}]:[],drafts:[]};
     if(url.pathname===base+'/review-metrics')return {};
     if(url.pathname!==redact&&!url.pathname.startsWith(pitches))return;
     let input='';for await(const chunk of req)input+=chunk;
@@ -196,7 +197,7 @@ test('pitch desk keeps raw text private and generates only after explicit outlin
     if(req.method!=='GET')writes.push({method:req.method,path:url.pathname,body});
     if(url.pathname===redact)return {text:sanitized,redactions:[{kind:'email',count:1}]};
     if(url.pathname===pitches&&req.method==='POST')return {id,reused:reuse,...(reuse?{task_id:taskId}:{})};
-    if(url.pathname===pitches&&req.method==='GET')return {rows:version===1&&!reads?[]:[{id,title:sanitized,status,task_id:task,version}]};
+    if(url.pathname===pitches&&req.method==='GET')return {generation:{ready:true,reason:'模拟接口'},collection_enabled:true,rows:version===1&&!reads?[]:[{id,title:sanitized,status,task_id:task,version}]};
     if(url.pathname===pitches+'/'+id&&req.method==='PATCH'){version++;status=version===2?'failed':'ready';return {id,version,status};}
     if(url.pathname===pitches+'/'+id&&req.method==='GET'){
       if(++reads===2)status='insufficient';
@@ -557,7 +558,7 @@ test('pitch v2 saves padded default headings consistently and only retries the c
   const api=fakeApi(async(requestUrl,_res,req)=>{
     const pathname=requestUrl.pathname;
     if(pathname==='/api/admin/me')return {name:'Synthetic operator',csrf:'fixture',dev:false};
-    if(pathname===pitches)return {rows:[]};
+    if(pathname===pitches)return {generation:{ready:true,reason:'模拟接口'},collection_enabled:true,rows:[]};
     if(pathname===url+'/evidence'){
       let input='';for await(const chunk of req)input+=chunk;
       writes.push({path:pathname,body:JSON.parse(input)});phase='preparing';version++;polls=0;
@@ -728,7 +729,7 @@ test('missing evidence offers a concrete scope choice with omissions and needs n
   let selected=false,readsAfterSelection=0;
   const api=fakeApi(async(request,_res,req)=>{
     if(request.pathname==='/api/admin/me')return {name:'Synthetic operator',csrf:'fixture',dev:false};
-    if(request.pathname==='/api/admin/studio/pitches')return {rows:[]};
+    if(request.pathname==='/api/admin/studio/pitches')return {generation:{ready:true,reason:'模拟接口'},collection_enabled:true,rows:[]};
     if(request.pathname===url+'/scope'){
       let text='';for await(const chunk of req)text+=chunk;
       writes.push({path:request.pathname,body:JSON.parse(text)});selected=true;
@@ -766,4 +767,169 @@ test('missing evidence offers a concrete scope choice with omissions and needs n
     await expect(page.getByText('未证实的德国仓现货案例',{exact:true})).toBeVisible();
     assert.equal(writes.length,1,'loading the saved narrower scope does not draft or publish');
   }finally{await browser?.close();await web.stop();}
+});
+
+test('pitch desk preserves GEO handoff across reload privately, returns to workbench and saves questions without paid calls when model is paused', async () => {
+  const firstSite = ACTIVE_PACK.slot1Identity.ownedSites[0];
+  const geoPrompt = 'How should buyers verify thermal derating before ordering?';
+  const geoTarget = firstSite ? `https://${firstSite.canonicalHost}/guide?version=v2` : '';
+  const writes: { method: string | undefined; path: string; body: unknown }[] = [];
+  let ready = false;
+  const savedPitch = {
+    id: 'paused-saved', site:firstSite?.ownedDomain, title: geoPrompt, status: 'unprepared', version: 1, task_id: null,
+    prep: { workflow_version: 2, question: geoPrompt, output_type: geoTarget ? 'update' : 'auto', existing_url: geoTarget, links: [], materials: [] },
+  };
+  const readyPitch = {
+    id: 'paused-ready', title: '关阀态已备好大纲的买家问题', status: 'ready', version: 2, task_id: null,
+    prep: {
+      workflow_version: 2, question: '关阀态已备好大纲的买家问题', output_type: 'guide', existing_url: '', links: [],
+      materials: [{ id: 'm1', title: 'Thermal guide', url: 'https://official.example.test/thermal', revision: 1, published_at: null, publication_time: null, snippet: 'Check ambient ratings.', hit_count: 1, first_party: true, body_status: 'ok' }],
+      titles: [{ title: 'Thermal Derating Checklist', anchor: '核对高温降额条件', article_id: 'm1' }],
+      outline: [{ id: 'change-0', heading: '核对高温降额条件', evidence: [{ article_id: 'm1', quote: 'Check ambient ratings.' }], gap: null, action: null }],
+      subquestions: [{ id: 'q1', zh: '如何核对高温降额？', en: 'How to verify thermal derating?', need: 'source', answer_shape: 'checklist', terms: [], coverage: { status: 'direct', page_paragraphs: [], evidence: ['f1'] } }],
+      facts: [{ id: 'f1', kind: 'source', statement: 'Check ambient ratings.', quote: 'Check ambient ratings.', article_id: 'm1', url: 'https://official.example.test/thermal' }],
+      paragraphs: [], edit_plan: [{ op: 'insert_after', paragraph: '', subquestion: 'q1', heading: '核对高温降额条件', facts: ['f1'] }],
+      weak_material_ids: [], fragments: [],
+    },
+  };
+  const insufficientPitch = {
+    id: 'paused-insufficient', title: '关阀态缺依据的买家问题', status: 'insufficient', version: 1, task_id: null,
+    prep: {
+      workflow_version: 2, question: '关阀态缺依据的买家问题', output_type: 'guide', existing_url: '', links: [], materials: [],
+      subquestions: [{ id: 'q1', zh: '待补依据子问题', en: 'Missing evidence?', need: 'source', answer_shape: 'steps', terms: [], coverage: { status: 'missing', page_paragraphs: [], evidence: [] } }],
+      facts: [], paragraphs: [], edit_plan: [], weak_material_ids: [], fragments: [],
+      research:{state:'disabled',queries:[],imported:0,failures:[]},
+      scope_options: [{ id: 's1', question: '缩小后的范围', includes: ['核对已有规格'], omits: ['未证实交期'], subquestion_ids: ['q1'] }],
+    },
+  };
+  const confirmedPitch = {
+    id: 'paused-confirmed', title: '关阀态已确认待生成的买家问题', status: 'confirmed', version: 3, task_id: 'task-paused', task_state: 'waiting',
+    prep: { workflow_version: 1, question: '关阀态已确认待生成的买家问题', output_type: 'guide', existing_url: '', links: [], materials: [] },
+  };
+  const pitchesById: Record<string, unknown> = {
+    [savedPitch.id]: savedPitch, [readyPitch.id]: readyPitch, [insufficientPitch.id]: insufficientPitch, [confirmedPitch.id]: confirmedPitch,
+  };
+  const api = fakeApi(async (url, _res, req) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD' && url.pathname !== '/api/site/track') {
+      let text = ''; for await (const chunk of req) text += chunk;
+      writes.push({ method: req.method, path: url.pathname, body: text ? JSON.parse(text) : undefined });
+    }
+    if (url.pathname === '/api/admin/me') return { name: 'Synthetic operator', csrf: 'fixture', dev: false };
+    if (url.pathname === '/api/admin/studio') return {
+      rows: [], total: 0, page: 1, stats: { materials: 0, body_ready: 0 }, sources: [], tasks: [], drafts: [],
+      generation: { ready: false, reason: '模型总开关未开启' },
+    };
+    if (url.pathname === '/api/admin/studio/pitch/redact') return { text: geoPrompt, redactions: [] };
+    if (url.pathname === '/api/admin/studio/pitches' && req.method === 'GET') {
+      return { generation: { ready, reason: ready ? '模型已启用' : '模型总开关未开启' }, collection_enabled:false, rows: [readyPitch, insufficientPitch, confirmedPitch].map(({ id, title, status, version, task_id }) => ({ id, title, status, version, task_id })) };
+    }
+    if (url.pathname === '/api/admin/studio/pitches' && req.method === 'POST') return { id: savedPitch.id, reused: false };
+    if (url.pathname.startsWith('/api/admin/studio/pitches/')) {
+      const pitchId = decodeURIComponent(url.pathname.slice('/api/admin/studio/pitches/'.length));
+      if (Object.hasOwn(pitchesById, pitchId)) return pitchesById[pitchId];
+    }
+    if (firstSite && url.pathname === `/api/admin/studio/seo-geo/v4/${firstSite.geoKey}/overview`) {
+      return {
+        site: firstSite.geoKey, schedule: { revision: 1, status: 'active', version: 1, dueAt: null }, lamps: [], pages: [], breakdown: [], diff: null,
+        facts: { available: 0, approved: 0 }, asOf: '2026-12-23T00:00:00Z', valves: { collectEnabled: false }, audits: [],
+        opportunities: [{ conceptId: 'thermal', topic: 'Thermal', prompt: geoPrompt, target: geoTarget, observed: 1, mentions: 0, missing: 0, quoted: 0, first: 0 }],
+        runs: [{ id: 'prior', start: '2026-12-16', end: '2026-12-22' }],
+        money: { valid: null, highIntent: null, ai: null, display: '未测' },
+        flow: { scores: Object.fromEntries(['FI', 'LO', 'OV', 'WS', 'SI'].map(d => [d, { score: null, reason: '缺少观测' }])), total: null, observed: 1, planned: 1, nc: 1, bc: 0, mature: 0, risks: [], pending: [] },
+      };
+    }
+    if (firstSite && url.pathname === `/api/admin/studio/seo-geo/v4/${firstSite.geoKey}/runs/prior`) {
+      return { run: { plan: { concepts: [{ conceptId: 'thermal', prompt: geoPrompt }], engines: ['chatgpt'] }, input: { answers: [] } } };
+    }
+  });
+  const web = await startWebServer(api); let browser;
+  try {
+    browser = await chromium.launch();
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
+
+    if (firstSite) {
+      await visit(page, `${web.origin}/admin/studio/seo-geo?pane=visibility&site=${firstSite.geoKey}&runId=prior`);
+      await page.getByRole('link', { name: '准备升级原页', exact: true }).click();
+      await page.waitForURL('**/admin/studio/pitch');
+      assert.equal(new URL(page.url()).search, '');
+      const input = page.getByLabel('买家问题', { exact: true });
+      await expect(input).toHaveValue(geoPrompt);
+      await input.fill('unsaved private change');
+      assert.equal(await page.evaluate(() => JSON.stringify(sessionStorage).includes('unsaved private change')), false);
+      await page.reload();
+      await expect(page.getByLabel('买家问题', { exact: true })).toHaveValue(geoPrompt);
+      assert.equal(new URL(page.url()).search, '');
+      await page.evaluate(() => history.replaceState(null, ''));
+      await page.reload();
+      await expect(page.getByLabel('买家问题', { exact: true })).toHaveValue(geoPrompt);
+      assert.equal(new URL(page.url()).search, '');
+      assert.equal(await page.evaluate(() => JSON.stringify(localStorage).includes('version=v2') || JSON.stringify(localStorage).includes('thermal derating')), false);
+    } else {
+      await visit(page, web.origin + '/admin/studio/pitch');
+      await page.getByLabel('买家问题', { exact: true }).fill(geoPrompt);
+    }
+
+    await page.getByRole('button', { name: '检查客户信息', exact: true }).click();
+    await page.getByRole('checkbox', { name: '已核对，可以保存这个问题' }).check();
+    if (firstSite) {
+      await expect(page.getByLabel('产出类型', { exact: true })).toHaveValue('update');
+      await expect(page.getByLabel('已有页面 URL', { exact: true })).toHaveValue(geoTarget);
+    }
+    if (firstSite) {
+      await page.getByLabel('已有页面 URL', { exact: true }).fill(geoTarget + '&token=internal-ref');
+      await expect(page.getByRole('button', { name: '保存问题', exact: true })).toBeDisabled();
+      await page.getByLabel('已有页面 URL', { exact: true }).fill(geoTarget);
+    }
+    await expect(page.getByRole('button', { name: '保存并查找资料', exact: true })).toHaveCount(0);
+    await page.getByRole('button', { name: '保存问题', exact: true }).click();
+    await page.waitForURL('**/admin/studio/pitch?id=' + savedPitch.id);
+    assert.equal(await page.evaluate(() => JSON.stringify(sessionStorage).includes('thermal derating')), false);
+    assert.equal((writes.at(-1)?.body as Record<string, unknown>).save_only, true);
+    assert.equal((writes.at(-1)?.body as Record<string, unknown>).site, firstSite?.ownedDomain);
+    await expect(page.getByRole('button', { name: /查找资料并准备大纲/ })).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: '买家问题已保存', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '正在准备资料与大纲', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: '先保留，返回工作台', exact: true })).toHaveAttribute('href', '/admin/workbench');
+
+    await visit(page, web.origin + '/admin/studio/pitch');
+    await expect(page.getByLabel('买家问题', { exact: true })).toHaveValue('');
+
+    await visit(page, web.origin + '/admin/studio/pitch?id=' + readyPitch.id);
+    await expect(page.getByRole('heading', { name: '备料已保存', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: '确认大纲并生成全文', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: '生成英文稿', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: '先保留，返回工作台', exact: true })).toHaveAttribute('href', '/admin/workbench');
+
+    await visit(page, web.origin + '/admin/studio/pitch?id=' + insufficientPitch.id);
+    await expect(page.getByRole('link', { name: '先保留，返回工作台', exact: true })).toHaveAttribute('href', '/admin/workbench');
+    await expect(page.getByRole('button', { name: '继续自动查找资料', exact: true })).toBeDisabled();
+    await expect(page.getByRole('button', { name: '选择此范围，准备大纲', exact: true })).toBeDisabled();
+    await expect(page.getByRole('button', { name: '自动查找这一题', exact: true })).toHaveCount(0);
+    await page.getByText('补参考链接或调整设置（选填）', { exact: true }).click();
+    await expect(page.getByRole('button', { name: '重新备料（调用模型）', exact: true })).toBeDisabled();
+
+    await visit(page, web.origin + '/admin/studio/pitch?id=' + confirmedPitch.id);
+    await expect(page.getByRole('button', { name: '生成英文稿', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: '改用片段采编（新备料）', exact: true })).toBeDisabled();
+    await expect(page.getByText(/暂不可生成英文稿/)).toBeVisible();
+    await expect(page.getByRole('link', { name: '继续原采编任务 →', exact: true })).toHaveAttribute('href', '/admin/studio?tab=tasks#task-task-paused');
+
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+    ready = true;
+    await visit(page, web.origin + '/admin/studio/pitch?id=' + insufficientPitch.id);
+    await expect(page.getByText('本轮采集未启用，未发起公开检索。')).toBeVisible();
+    await expect(page.getByRole('button', {name:'继续自动查找资料', exact:true})).toBeDisabled();
+    await expect(page.getByRole('button', {name:'自动查找这一题', exact:true})).toHaveCount(0);
+    await expect(page.getByRole('button', {name:'选择此范围，准备大纲', exact:true})).toBeEnabled();
+    await visit(page, web.origin + '/admin/studio/pitch?id=' + savedPitch.id);
+    const start = page.getByRole('button', { name: '用已有资料准备大纲（调用模型）', exact: true });
+    await expect(start).toBeEnabled();
+    assert.deepEqual(writes.map(w => `${w.method} ${w.path}`), ['POST /api/admin/studio/pitch/redact', 'POST /api/admin/studio/pitches']);
+    await start.click();
+    await expect.poll(() => writes.length).toBe(3);
+    assert.deepEqual(writes[2], { method: 'PATCH', path: '/api/admin/studio/pitches/' + savedPitch.id,
+      body: {version: 1, links: [], existing_url: geoTarget, output_type: geoTarget ? 'update' : 'auto'} });
+    assert.deepEqual(errors, []);
+  } finally { await browser?.close(); await web.stop(); }
 });

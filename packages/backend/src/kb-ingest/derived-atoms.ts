@@ -1,7 +1,10 @@
+import { ACTIVE_PACK } from '@aihot/site/pack';
 import { sha256 } from '../lib/ids.ts';
 import type postgres from 'postgres';
 
-const CANONICAL_CHIPSHOW_RE = /^https:\/\/(?:www\.)?chipshow(?:ledusa)?\.(?:com|eu)\/.+/;
+const CANONICAL_OWNED_RE = new RegExp(ACTIVE_PACK.slot1Identity.canonicalOwnedHttps.pattern);
+const EU_NON_WWW_BLOCK = ACTIVE_PACK.slot1Identity.euNonWwwBlock;
+const EU_NON_WWW_RE = EU_NON_WWW_BLOCK ? new RegExp(EU_NON_WWW_BLOCK.pattern, 'i') : null;
 
 export interface DerivedAtomInput {
   atomId: string;
@@ -23,11 +26,11 @@ export async function createDerivedAtom(db: postgres.Sql, input: DerivedAtomInpu
   if (!input.atomId.trim() || !input.reviewer.trim() || !input.snippetText.trim()) {
     throw Error('atomId, reviewer, and snippetText are required');
   }
-  if (!CANONICAL_CHIPSHOW_RE.test(input.canonicalUrl)) {
-    throw Error('Canonical Chipshow HTTPS URL required');
+  if (!CANONICAL_OWNED_RE.test(input.canonicalUrl)) {
+    throw Error(ACTIVE_PACK.slot1Identity.canonicalOwnedHttps.errorMessage);
   }
-  if (input.regionScope === 'EU' && /www\.chipshow\.eu/i.test(input.canonicalUrl)) {
-    throw Error('EU canonical URL must use non-www chipshow.eu');
+  if (input.regionScope === 'EU' && EU_NON_WWW_RE?.test(input.canonicalUrl)) {
+    throw Error(EU_NON_WWW_BLOCK!.errorMessage);
   }
   const snippetSha256 = sha256(input.snippetText);
 

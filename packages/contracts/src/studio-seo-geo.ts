@@ -1,3 +1,4 @@
+import { ACTIVE_PACK } from '@aihot/site/pack';
 import { chipshowInternalBrand, englishScriptMatch } from '@aihot/site/editorial';
 import { chipshowSiteForHostname } from './chipshow-sites.ts';
 import { z } from 'zod';
@@ -16,24 +17,31 @@ export * from './studio-geo-revenue.ts';
 export * from './studio-interlock.ts';
 
 export * from './chipshow-sites.ts';
-export const CHIPSHOW_STRATEGIC_LANES = [
-  { key: 'defend_lead', label: '守住领先（户外 DOOH / 交通 VMS）', shortLabel: '守住领先 · DOOH/VMS',
-    strategy: '齐普户外/DOOH 与交通 VMS 已有先发优势，持续巡检排名并升级旧页参数与合规指引。' },
-  { key: 'direct_tutorial', label: '正面攻坚（控制软件实机教程：NovaStar / Colorlight / Linsn / Huidu）', shortLabel: '正面攻坚 · 控制实机教程',
-    strategy: '仅凭工程多品牌实机截图、软件版本、步骤与报错复现正面竞争；无实机材料一律 HOLD。' },
-  { key: 'blue_ocean', label: '抢占蓝海（电费试算 / 亮度法规 / 海运装柜 / 防雷水损）', shortLabel: '抢占蓝海 · 电费/法规/装柜',
-    strategy: '竞品尚未占位的真实采购痛点：美欧商业电价试算、夜间调光法规、40HQ 装柜与防雷水损防护。' },
-  { key: 'component_selection', label: '通用选型与器件（COB / MiP / 电源驱动）', shortLabel: '通用选型 · COB/MiP/电源',
-    strategy: '围绕灯珠封装（COB/MiP/SMD）、驱动 IC 与宽压电源原厂规格建立可引用选型矩阵。' },
-] as const;
-export type StrategicLaneKey = typeof CHIPSHOW_STRATEGIC_LANES[number]['key'];
+export const PACK_STRATEGIC_LANES = ACTIVE_PACK.slot2Strategy.strategicLanes.map(({ key, label, shortLabel, strategy }) => ({
+  key, label, shortLabel, strategy,
+}));
+export const CHIPSHOW_STRATEGIC_LANES = PACK_STRATEGIC_LANES;
+export type StrategicLaneKey = string;
 
-export function classifyChipshowLane(text: string): StrategicLaneKey {
-  if (/novastar|viplex|novalct|vnnox|colorlight|ledvision|linsn|ledstudio|huidu|hdplayer|rcfg|controller|receiving card|sending card|控制卡|控制软件|实机|教程|固件|firmware/i.test(text)) return 'direct_tutorial';
-  if (/operating costs?|annual costs?|electricity|power consumption|\bkwh\b|tariff|watt|brightness regulation|luminance|night dimming|oaaa|ile plg|container|40hq|20gp|sea freight|shipping|packing|surge|lightning|water damage|waterproof|\bip6[5678]\b|solar|wide voltage|电费|用电|功耗|电价|运营成本|亮度法规|装柜|海运|防雷|浪涌|水损|宽电压/i.test(text)) return 'blue_ocean';
-  if (/\bvms\b|variable message|ntcip|mutcd|en\s*12966|\bdooh\b|digital billboard|outdoor billboard|led billboard|highway|traffic sign|roadside|交通|情报板|诱导屏|户外广告牌|户外大屏/i.test(text)) return 'defend_lead';
-  return 'component_selection';
+const compiledLanes = ACTIVE_PACK.slot2Strategy.strategicLanes.map(lane => ({
+  key: lane.key as StrategicLaneKey,
+  matcher: lane.matcherPattern ? new RegExp(lane.matcherPattern, 'i') : null,
+}));
+// Preserve deterministic priority order: tutorial -> blue_ocean -> remaining matchers -> fallback.
+const orderedLaneMatchers = [
+  ...compiledLanes.filter(l => l.matcher && l.key === 'direct_tutorial'),
+  ...compiledLanes.filter(l => l.matcher && l.key === 'blue_ocean'),
+  ...compiledLanes.filter(l => l.matcher && l.key !== 'direct_tutorial' && l.key !== 'blue_ocean'),
+];
+const defaultLaneKey = (compiledLanes.find(l => !l.matcher)?.key ?? compiledLanes.at(-1)?.key ?? 'component_selection') as StrategicLaneKey;
+
+export function classifyPackLane(text: string): StrategicLaneKey {
+  for (const lane of orderedLaneMatchers) {
+    if (lane.matcher!.test(text)) return lane.key;
+  }
+  return defaultLaneKey;
 }
+export const classifyChipshowLane = classifyPackLane;
 
 export function httpUrl(value: string) {
   const url = URL.parse(value);
@@ -87,7 +95,8 @@ export function evaluateSeoGeoReadiness(d: SeoGeoDraftAuditInput) {
   }
   const lead = leadParagraph(d.bodyEn), leadWordCount = englishWords(lead);
   const concrete = /\b\d+(?:[.,]\d+)?\s*(?:nits?|cd\/m[²2]|mm|cm|m|ft|k?Hz|k?Wh?|VAC|VDC|V|mA|A|%|°C|hours?|yrs?|years?|px|kg|lbs|IP\d{2})(?!\w)|\b(?:v\d+\.\d+|UL\s*\d+|IEC\s*\d+|NEMA|NTCIP|under|at\s+\d|measured|according to)\b/i.test(lead);
-  const fluff = /^(?:in today['’]?s|in the fast-paced|in recent years|led displays have revolutionized|welcome to|when it comes to|as we all know)\b/i.test(lead);
+  const fluffRe = new RegExp(ACTIVE_PACK.slot4Editorial.fluffLeadPattern, 'i');
+  const fluff = fluffRe.test(lead);
   const answerFirst = check(rangePoints(leadWordCount, 40, 130, 25, 170, 12), 12, '用 40–130 个英文词在首段直接回答买家问题。')
     + check(concrete ? 8 : 0, 8, '在首段标明可核验的参数、版本或适用工况。')
     + check(leadWordCount >= 15 && !fluff ? 5 : 0, 5, '以具体结论开篇，删除套话并写足 15 个英文词。');
@@ -114,7 +123,7 @@ export function evaluateSeoGeoReadiness(d: SeoGeoDraftAuditInput) {
   const prose = text.replace(/(\]\()\/[^)]*\)/g, '$1)').replace(/(https?:\/\/[^\s/<>)"']+)\/[^\s<>)"']*/gi, '$1');
   const brandLeak = chipshowInternalBrand.test(prose);
   const source = httpUrl(d.sourceUrl);
-  const exaggerated = /(?:\b(?:best in the world|number one manufacturer|beats all competitors|100% guaranteed)|#1 led manufacturer)\b/i.test(prose);
+  const exaggerated = /\b(?:best in the world|number one manufacturer|beats all competitors|100% guaranteed)\b|#1\s+manufacturer\b/i.test(prose);
   const guardrails = check(cjkLeak ? 0 : 8, 8, '清理英文标题、正文或描述中的汉字。')
     + check(brandLeak ? 0 : 6, 6, '删除英文公开字段中的跨品牌或内部品牌字样。')
     + check(source && d.evidence.length && !exaggerated ? 6 : 0, 6, '核对来源链接与引文，删除未经归属的最高级断言。');
@@ -126,7 +135,7 @@ export function evaluateSeoGeoReadiness(d: SeoGeoDraftAuditInput) {
       + check(source ? 2 : 0, 2, '填写有效的 HTTP(S) 原文链接。')
       + check(d.evidence.length || httpUrl(d.existingUrl ?? '') ? 2 : 0, 2, '补充引证或有效旧页链接。')
     : check(0, 10, '修复英文护栏问题后再复制结构化数据。');
-  const org = { '@type': 'Organization', name: 'Chipshow', url: 'https://www.chipshow.com' };
+  const org = { '@type': 'Organization', name: ACTIVE_PACK.slot1Identity.organization.name, url: ACTIVE_PACK.slot1Identity.organization.url };
   const jsonLd: Record<string, unknown> = schemaCopyable ? {
     '@context': 'https://schema.org', '@type': d.isNewsBrief ? 'NewsArticle' : 'TechArticle',
     headline: title, description: meta, inLanguage: 'en', author: org, publisher: org,

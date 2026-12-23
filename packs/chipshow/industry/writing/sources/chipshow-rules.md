@@ -33,7 +33,7 @@
 | **T1-11 决策权归用户** | 表结构、年限口径、H2 措辞、章节取舍、承诺强弱 | 由用户定。**「问了但没答」不构成授权** |
 | **T1-12 听不懂时排查顺序** | 段落必要性 → 前提 → 因果 → 术语 → 英文清楚度 | 连续两次反馈就停止逐句修补，回查整节，不预设原因 |
 
-**T1-05 现行规划权威**｜唯一权威＝桌面 `C:\Users\PHILIPS\Desktop\四站topic cluster.html`，**由用户确认认定，不记版本号**。引用集群规划只写路径，不写版本号。其余（V2.2 缓存、84 篇清单、集群规划 PDF、`V2.3_A4增强版`、各备份）一律为历史文件，可回溯但**不作文章生成的确切参考**。
+**T1-05 现行规划权威**｜唯一权威＝项目授权资料根目录下的 `四站topic cluster.html`（从本次指定的资料目录读取，文件缺失则标为待核），**由用户确认认定，不记版本号**。引用集群规划只写路径，不写版本号。其余（V2.2 缓存、84 篇清单、集群规划 PDF、`V2.3_A4增强版`、各备份）一律为历史文件，可回溯但**不作文章生成的确切参考**。
 
 **T1-06 `page_action` 不是批准**｜`update`／`internal_link`／`observe` 只是初步规划建议，**不构成建页或改页的批准**。
 
@@ -272,8 +272,8 @@
 
 | 缩写 | 全称 |
 |---|---|
-| PRJ | 项目记忆 `D:\每日工作文件\seo\.workbuddy\memory\MEMORY.md` |
-| USR | 用户级记忆 `C:\Users\PHILIPS\.workbuddy\user-…-personal\MEMORY.md` |
+| PRJ | 项目记忆 `.workbuddy/memory/MEMORY.md`（以项目资料目录为根） |
+| USR | 用户级记忆 `MEMORY.md`（以授权用户记忆目录为根） |
 | GR | 专家包 `references/content-writing-guardrails.md` |
 | AGG | 专家包 `references/AGENTS.md` |
 | MEM-5条 | 专家包 `references/sop/MEMORY.md` 顶部「写作与审稿长期规则（2026-09-17 用户确认）」5 条 |

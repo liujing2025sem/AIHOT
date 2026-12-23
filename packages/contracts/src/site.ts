@@ -48,6 +48,7 @@ export interface ItemSummary {
   links: { original: string };
   publishedAt: string | null;
   discoveredAt: string;
+  verifiedAt?: string | null;
   timelineAt: string;
   category: CategoryKey | null;
   tags: string[];
@@ -59,6 +60,12 @@ export interface ItemSummary {
 
 /** The fields rendered by a site feed card; full original text lives in the item detail. */
 export interface FeedItemSummary extends Pick<ItemSummary, "id" | "title" | "summary" | "reason" | "source" | "publishedAt" | "timelineAt" | "category" | "tags" | "score" | "selected" | "channel"> {
+  /** Collection timestamp separated from source publication date (F8 dual-freshness). */
+  discoveredAt?: string;
+  /** Independent editorial verification timestamp when formally verified (B05/F8). */
+  verifiedAt?: string | null;
+  /** Verified clickable primary source URL for direct card attribution (F8). */
+  links?: { original: string };
   x: (Pick<XPostView, "authorName" | "handle" | "avatarUrl" | "avatarSrcSet" | "media"> & {
     quoted: Omit<NonNullable<XPostView["quoted"]>, "url"> | null;
   }) | null;

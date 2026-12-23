@@ -1,3 +1,4 @@
+import { ACTIVE_PACK } from '@aihot/site/pack';
 import { type BoundProjectMaterial, PROJECT_REQUIREMENT_CATEGORIES, type ProjectContextInput, type ProjectJurisdiction, type ProjectRequirementCategory, type ProjectScenario, type RequirementApplicability } from './project-bid-contract.ts';
 import { compareNoticeHistory, compareNoticeTime, noticeDeadlineLabel, resolveCurrentNoticeClauses } from './tender-notice.ts';
 import { detectStockSeries, sanitizePublicEnglish } from './commercial-conversion.ts';
@@ -138,6 +139,10 @@ export type RequirementDef = {
   defaultRfiEn: string;
 };
 
+const bidRole = (key: string, fallbackZh: string, fallbackEn: string) =>
+  (ACTIVE_PACK.slot4Editorial.bidTeamRoles as Record<string, { zh: string; en: string }>)[key]
+  ?? { zh: fallbackZh, en: fallbackEn };
+
 export const REQUIREMENT_DEFS: readonly RequirementDef[] = [
   {
     id: 'en_12966_roadway_vms',
@@ -148,8 +153,8 @@ export const REQUIREMENT_DEFS: readonly RequirementDef[] = [
     defaultMissingDocEn: 'Model-specific EN 12966 test report & DoP for tender-specified edition and performance classes',
     defaultBlockedStep: '技术标资格预审与欧洲交通业主验收',
     defaultBlockedStepEn: 'Technical tender qualification and European highway authority approval',
-    defaultAskWhom: 'Chipshow 合规工程团队 + 欧洲本地交通集成商',
-    defaultAskWhomEn: 'Chipshow Compliance Engineering + Local EU Traffic Integrator',
+    defaultAskWhom: bidRole('en_12966_roadway_vms', '合规工程团队 + 欧洲本地交通集成商', 'Compliance Engineering + Local EU Traffic Integrator').zh,
+    defaultAskWhomEn: bidRole('en_12966_roadway_vms', '合规工程团队 + 欧洲本地交通集成商', 'Compliance Engineering + Local EU Traffic Integrator').en,
     defaultDeadline: '标书技术澄清截止前',
     defaultDeadlineEn: 'Before tender technical clarification deadline',
     defaultRfiEn: 'Please confirm whether EN 12966 applies to this lot, the exact mandatory edition (e.g., EN 12966:2014+A1:2018), required optical/environmental performance classes, and confirm that supporting gantry/foundation design remains outside display hardware scope.',
@@ -163,8 +168,8 @@ export const REQUIREMENT_DEFS: readonly RequirementDef[] = [
     defaultMissingDocEn: 'Model-specific full-display UL 48 / UL 62368-1 listing certificate (distinct from UL Component Recognition RU/E-file; confirming US/CA scope)',
     defaultBlockedStep: '北美 AHJ 电气审查与工程挂牌验收',
     defaultBlockedStepEn: 'North American AHJ electrical inspection and final sign permit sign-off',
-    defaultAskWhom: 'Chipshow 认证合规团队 + 北美持牌安装商',
-    defaultAskWhomEn: 'Chipshow Certification Desk + Local NA Sign Installer / AHJ Liaison',
+    defaultAskWhom: bidRole('ul_48_ul_8750_fcc', '认证合规团队 + 北美持牌安装商', 'Certification Desk + Local NA Sign Installer / AHJ Liaison').zh,
+    defaultAskWhomEn: bidRole('ul_48_ul_8750_fcc', '认证合规团队 + 北美持牌安装商', 'Certification Desk + Local NA Sign Installer / AHJ Liaison').en,
     defaultDeadline: '投标封标与 UL 送审前',
     defaultDeadlineEn: 'Prior to bid submittal and permit review',
     defaultRfiEn: 'Please confirm whether the procuring authority requires a full-display listing (UL 48 / UL 62368-1, including cUL for Canada where applicable) or accepts UL Recognized Components (RU/E-file) with field inspection by the local AHJ.',
@@ -178,8 +183,8 @@ export const REQUIREMENT_DEFS: readonly RequirementDef[] = [
     defaultMissingDocEn: 'Regional apparatus EMC report (FCC Part 15 / CE EN 55032) plus fixed-installation site EMC & grounding responsibility boundary',
     defaultBlockedStep: '现场电气并网、抗干扰审查与竣工验收',
     defaultBlockedStepEn: 'Site electrical commissioning, EMC sign-off, and final handover',
-    defaultAskWhom: '业主/总包电气工程师 + Chipshow 合规团队',
-    defaultAskWhomEn: 'Owner / GC Electrical Engineer + Chipshow Compliance Engineering',
+    defaultAskWhom: bidRole('ce_emc_lvd_erp_ukca', '业主/总包电气工程师 + 合规团队', 'Owner / GC Electrical Engineer + Compliance Engineering').zh,
+    defaultAskWhomEn: bidRole('ce_emc_lvd_erp_ukca', '业主/总包电气工程师 + 合规团队', 'Owner / GC Electrical Engineer + Compliance Engineering').en,
     defaultDeadline: '深化设计图纸确认前',
     defaultDeadlineEn: 'Before detailed electrical submittal sign-off',
     defaultRfiEn: 'Please confirm the required EMC standard (FCC Part 15 Class A/B or CE EMC Directive EN 55032/55035) and clarify the engineering responsibility split between display apparatus compliance and fixed-installation site cabling, earthing, and surge protection.',
@@ -193,8 +198,8 @@ export const REQUIREMENT_DEFS: readonly RequirementDef[] = [
     defaultMissingDocEn: 'NTCIP 1203 specified edition, project PRL / supported feature subset, and controller lab test log',
     defaultBlockedStep: '交通监控中心（TMC）协议对接与现场 FAT/SAT',
     defaultBlockedStepEn: 'Traffic Management Center (TMC) protocol integration and FAT/SAT acceptance',
-    defaultAskWhom: '交通集成商控制系统工程师 + Chipshow 控制系统团队',
-    defaultAskWhomEn: 'ITS Control Integrator + Chipshow Control Systems Engineering',
+    defaultAskWhom: bidRole('ntcip_1203_nema_ts4', '交通集成商控制系统工程师 + 控制系统团队', 'ITS Control Integrator + Control Systems Engineering').zh,
+    defaultAskWhomEn: bidRole('ntcip_1203_nema_ts4', '交通集成商控制系统工程师 + 控制系统团队', 'ITS Control Integrator + Control Systems Engineering').en,
     defaultDeadline: '标书技术偏离表提交前',
     defaultDeadlineEn: 'Before technical compliance schedule submission',
     defaultRfiEn: 'Please specify the exact NTCIP 1203 edition (e.g., v03), mandatory Protocol Requirements List (PRL) feature subset, communications interface, and required controller witness-test evidence for TMC acceptance.',
@@ -238,8 +243,8 @@ export const REQUIREMENT_DEFS: readonly RequirementDef[] = [
     defaultMissingDocEn: 'Live US/EU (Netherlands) warehouse inventory allocation note or factory production & freight lead-time confirmation',
     defaultBlockedStep: '项目工期排程与合同违约交期风险评估',
     defaultBlockedStepEn: 'Project delivery schedule lock and liquidated-damages risk review',
-    defaultAskWhom: 'Chipshow 美/荷仓调度与供应链团队',
-    defaultAskWhomEn: 'Chipshow US/EU Warehouse Logistics & Supply Desk',
+    defaultAskWhom: bidRole('local_warehouse_spot_stock', '本地仓调度与供应链团队', 'Regional Warehouse Logistics & Supply Desk').zh,
+    defaultAskWhomEn: bidRole('local_warehouse_spot_stock', '本地仓调度与供应链团队', 'Regional Warehouse Logistics & Supply Desk').en,
     defaultDeadline: '商务报价锁价前',
     defaultDeadlineEn: 'Prior to commercial price and schedule lock',
     defaultRfiEn: 'Please confirm the target on-site delivery window and whether phased local warehouse dispatch (applicable only to stocked series subject to live inventory) or factory build-to-order shipping is acceptable.',

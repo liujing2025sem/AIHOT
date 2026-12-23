@@ -1,3 +1,5 @@
+import { news } from './taxonomy.ts';
+
 // G3 is an event-selection policy. It does not relax the separate rule for claims such as “today”.
 export type NewsKind = 'upstream_update' | 'project_market';
 export type NewsEligibilityInput = {
@@ -49,37 +51,36 @@ export function newsVersions(title: string, body?: string | null): string[] {
       if (/^\s*(?:[kmgt]?b\b|mm\b|[km]?hz\b|%|兆字节|毫米)/i.test(suffix)) continue;
       if (/\b(?:windows|macos|android|ios|linux)(?:\s+version)?\s*$/i.test(prefix)) continue;
       if (text !== title && !/^v/i.test(match[0]) &&
-          !/(?:\b(?:version|release|firmware|NovaLCT|ViPlex|LEDVISION|LEDSETTING|LEDStudio|HDPlayer)|版本号?|固件)[\s:：.-]*$/i.test(prefix)) continue;
+          !news.versionMarker.test(prefix)) continue;
       versions.add(match[1]);
     }
   }
   return [...versions].sort();
 }
-const versionContext = /\b(?:NovaLCT|ViPlex|LEDVISION|LEDSETTING|LEDStudio|HDPlayer|firmware|software|release notes)\b|固件|软件|版本更新/iu;
-const component = /\b(?:driver\s+ics?|led\s+drivers?|integrated\s+circuits?|ics?|led\s+(?:chips?|packages?|beads?)|power\s+suppl(?:y|ies)|receiv(?:er|ing)\s+cards?|send(?:er|ing)\s+cards?|video\s+processors?|display\s+controllers?|controller\s+(?:cards?|firmware)|SMD|COB|MiP|microLED\s+chips?)\b|驱动芯片|驱动\s*IC|灯珠|封装|电源|芯片|接收卡|发送卡|视频处理器|控制器|箱体材料/iu;
 const release = /\b(?:launch(?:es|ed|ing)?|introduc(?:e|es|ed|ing)|releas(?:e|es|ed|ing)|unveil(?:s|ed|ing)?|announc(?:e|es|ed|ing|ement)|new|updat(?:e|es|ed|ing)|revis(?:ed|ion)|specification\s+changes?)\b|发布|推出|新款|新品|更新|修订|规格变更|参数变更|新增支持/iu;
-const market = /\b(?:revenue|earnings|financial|profit|fiscal|quarterly|acquisition|merger|investment|partnership|awards?|exhibition|trade\s+show|exhibit(?:s|ed|ing)?|showcase(?:s|d)?|projects?|install(?:s|ed|ation)?|deploy(?:s|ed|ment)?|stadium|billboard|factory|plant|production\s+capacity)\b|营收|财报|利润|订单|收购|并购|签约|展会|参展|展示|项目|安装|交付|亮屏|球场|工厂|产能/iu;
-const projectOrBusiness = /\b(?:revenue|earnings|financial|profit|fiscal|quarterly|acquisition|merger|investment|partnership|awards?|projects?|install(?:s|ed|ation)?|deploy(?:s|ed|ment)?|stadium|billboard|factory|plant|production\s+capacity)\b|营收|财报|利润|订单|收购|并购|签约|项目|安装|交付|亮屏|球场|工厂|产能/iu;
+const exhibition = /\b(?:exhibition|trade\s+show|exhibit(?:s|ed|ing)?|showcase(?:s|d)?)\b|展会|参展|展示/iu;
+const projectOrBusiness = /\b(?:revenue|earnings|financial|profit|fiscal|quarterly|acquisition|merger|investment|partnership|awards?|projects?|install(?:s|ed|ation)?|deploy(?:s|ed|ment)?|factory|plant|production\s+capacity)\b|营收|财报|利润|订单|收购|并购|签约|项目|安装|交付|工厂|产能/iu;
 const explicitLaunch = /\b(?:launch(?:es|ed|ing)?|introduc(?:e|es|ed|ing)|releas(?:e|es|ed|ing)|unveil(?:s|ed|ing)?)\b|发布|推出/iu;
-const reference = /\b(?:guide|tutorial|how\s+to|explained|comparison|review|retrospective)\b|教程|指南|科普|如何|怎么|复盘|选型|对比/iu;
+const reference = /\b(?:guide|tutorial|how\s+to|explained|comparison|review|retrospective|user\s+manual)\b|教程|指南|科普|如何|怎么|复盘|选型|对比|使用手册|用户手册/iu;
 
 type NewsSubject = Pick<NewsEligibilityInput, 'title' | 'bodyText' | 'category' | 'itemType' | 'versionSource'>;
-const windowDaysFor = (kind: NewsKind) => kind === 'upstream_update' ? 30 : 14;
+export const NEWS_WINDOW_DAYS = { upstream_update: 30, project_market: 14 } as const;
+export const windowDaysFor = (kind: NewsKind): 14 | 30 => NEWS_WINDOW_DAYS[kind];
 
 /** A software mention in a tutorial or a maker's financial report is not a product release. */
 function describeNews(input: NewsSubject): Pick<NewsEligibility, 'kind' | 'versions'> {
   const { title, bodyText } = input;
   const ordinary = { kind: 'project_market' as const, versions: [] };
-  if (reference.test(title)) return ordinary;
-  if (market.test(title) && !(explicitLaunch.test(title) && component.test(title) && !projectOrBusiness.test(title))) return ordinary;
+  if (reference.test(title) || projectOrBusiness.test(title) || news.projects?.test(title)) return ordinary;
+  if (exhibition.test(title) && !(explicitLaunch.test(title) && news.component?.test(title))) return ordinary;
   const text = `${title}\n${bodyText ?? ''}`;
-  if (input.versionSource || versionContext.test(title) || (release.test(title) && versionContext.test(text))) {
+  if (input.versionSource || news.versionContext.test(title) || (release.test(title) && news.versionContext.test(text))) {
     const versions = newsVersions(title, bodyText);
     if (versions.length) return { kind: 'upstream_update', versions };
   }
   // A short launch headline may name only the model. Require component evidence in its body.
-  const launch = input.category === 'components-ics' || input.category === 'control-software' || input.itemType === 'product_launch';
-  if (release.test(title) && (component.test(title) || (launch && component.test(text)))) {
+  const launch = (input.category != null && news.upstreamCategories.includes(input.category)) || input.itemType === 'product_launch';
+  if (release.test(title) && (news.component?.test(title) || (launch && news.component?.test(text)))) {
     return { kind: 'upstream_update', versions: [] };
   }
   return ordinary;
@@ -107,7 +108,7 @@ export function evaluateNewsEligibility(input: NewsEligibilityInput): NewsEligib
     const discovered = time(input.discoveredAt), initialized = time(input.sourceBaselineAt);
     const postBaselineNewIdentity = input.versionSource && input.backfillReason !== 'first-import'
       && Number.isFinite(initialized) && Number.isFinite(discovered) && discovered > initialized;
-    date = changedVersion ? time(baseline!.observedAt) : postBaselineNewIdentity && versions.length ? discovered : NaN;
+    date = input.versionSource && changedVersion ? time(baseline!.observedAt) : postBaselineNewIdentity && versions.length ? discovered : NaN;
     if (!Number.isFinite(date)) return result('missing_date');
     basis = 'observed_version';
   }

@@ -1,3 +1,4 @@
+import { verifyPage } from './studio-material-fixture.ts';
 import { tag } from './setup.ts';
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
@@ -25,6 +26,7 @@ after(async () => {
 });
 
 test('approved Studio draft exports synchronized MD/HTML/DOCX and marks off-site channels stale on parent revision', async () => {
+  await verifyPage(article);
   const task = await createStudioTask({ article_ids: [article] }, actor);
   const pack = (await exportStudioTask(task.id))!;
   const a = pack.request.articles[0]!;

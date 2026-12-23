@@ -1,3 +1,4 @@
+import { ACTIVE_PACK, packRegExp } from '@aihot/site/pack';
 import { chipshowInternalBrand, eastAsianScript, schemeUrlPattern } from '@aihot/site/editorial';
 import { type EvidenceIdentity, type VerificationStatus, d5GeoTopicIdSchema, evidenceIdentitySchema } from './d6-bridge.ts';
 import type { MaterialReuseMode } from './d6-bridge.ts';
@@ -6,84 +7,55 @@ import { type ProjectBidMaterialCheck } from './project-bid-contract.ts';
 import { chipshowSiteForHostname } from './chipshow-sites.ts';
 import { z } from 'zod';
 
-export const CHIPSHOW_WAREHOUSE_STOCK_SERIES = [
-  'C-Slim',
-  'C-Smart',
-  'C-Lite Plus',
-  'C-Max',
-  'C-Easy',
-] as const;
+export const CHIPSHOW_WAREHOUSE_STOCK_SERIES = ACTIVE_PACK.slot5Delivery.warehouseStockSeries;
 export type ChipshowWarehouseStockSeries = (typeof CHIPSHOW_WAREHOUSE_STOCK_SERIES)[number];
 
-/** Read-only desensitized CRM baseline from crm_win_baseline_20261124.json (ZERO PII). */
-export const CHIPSHOW_CRM_WIN_BASELINE = {
-  evidenceIdentity: 'FIRST_PARTY_MEASURED' as const,
-  asOf: '2026-11-24' as const,
-  sourceRef: 'crm_win_baseline_20261124.json' as const,
-  queryBasisZh: '脱敏 CRM 历史结构快照（三项分母独立统计，禁止混用同一分母；仅用于内容优先级参考，增量转化效果须以发布后询盘回流实测为准）' as const,
-  wonDealsTotal: 1367,
-  overseasWonDeals: 1093,
-  domesticChinaWonDeals: 274,
-  smbSweetSpotMaxSqm: 30,
-  smbSweetSpotCount: 1077,
-  smbSweetSpotSharePct: 78.79,
-  goldenBand5To15SqmCount: 496,
-  goldenBand5To15SqmSharePct: 36.28,
-  cadAndSizingSupportedWonCount: 85,
-  cadAndSizingSupportedWonDenominator: 106,
-  cadAndSizingShareOfSupportedWonPct: 80.19,
-  localStockOrdersCount: 1640,
-  businessOrdersTotal: 4338,
-  localStockSharePct: 37.81,
-  usWarehouseOrderRefs: 843,
-  nlEuWarehouseOrderRefs: 797,
-  localStockSeries: CHIPSHOW_WAREHOUSE_STOCK_SERIES,
-  novQualifiedInquiriesTotal: 87,
-  novUncapturedCrmLeakageCount: 31,
-  novUncapturedGradeACount: 15,
-  denominators: [
-    {
-      id: 'smb_sweet_spot' as const,
-      labelZh: '<=30㎡ 中小工程',
-      numerator: 1077,
-      denominator: 1367,
-      denominatorLabelZh: '笔真实赢单',
-      sharePct: 78.79,
-      summaryZh: '1,077 / 1,367 笔真实赢单 (78.79%)',
-      usageZh: '优先展示 5–30㎡ 中小项目尺寸与配置算例',
-    },
-    {
-      id: 'cad_layout_support' as const,
-      labelZh: 'CAD 排布与选型支持',
-      numerator: 85,
-      denominator: 106,
-      denominatorLabelZh: '笔已填技术支持赢单',
-      sharePct: 80.19,
-      summaryZh: '85 / 106 笔已填技术支持赢单 (80.19%)',
-      usageZh: '提供工程接口清单与图纸协同入口',
-    },
-    {
-      id: 'local_warehouse_stock' as const,
-      labelZh: '美/荷本地现货仓调拨',
-      numerator: 1640,
-      denominator: 4338,
-      denominatorLabelZh: '笔业务订单',
-      sharePct: 37.81,
-      summaryZh: '1,640 / 4,338 笔业务订单 (37.81%)',
-      usageZh: '仅在适用现货系列与区域标注库存核查提示',
-    },
-  ],
-} as const;
+const count = z.int().nonnegative();
+const share = z.number().min(0).max(100);
+const denominator = z.strictObject({
+  id: z.string(), labelZh: z.string(), numerator: count, denominator: z.int().positive(),
+  denominatorLabelZh: z.string(), sharePct: share, summaryZh: z.string(), usageZh: z.string(),
+});
+// An unconfigured pack has no historical measurement. Never synthesize a zero baseline.
+export const CHIPSHOW_CRM_WIN_BASELINE = z.strictObject({
+  evidenceIdentity: z.literal('FIRST_PARTY_MEASURED'),
+  asOf: z.iso.date(), sourceRef: z.string().min(1), queryBasisZh: z.string().min(1),
+  wonDealsTotal: count,
+  overseasWonDeals: count,
+  domesticChinaWonDeals: count,
+  smbSweetSpotMaxSqm: count,
+  smbSweetSpotCount: count,
+  smbSweetSpotSharePct: share,
+  goldenBand5To15SqmCount: count,
+  goldenBand5To15SqmSharePct: share,
+  cadAndSizingSupportedWonCount: count,
+  cadAndSizingSupportedWonDenominator: count,
+  cadAndSizingShareOfSupportedWonPct: share,
+  localStockOrdersCount: count,
+  businessOrdersTotal: count,
+  localStockSharePct: share,
+  usWarehouseOrderRefs: count,
+  nlEuWarehouseOrderRefs: count,
+  localStockSeries: z.array(z.string()),
+  novQualifiedInquiriesTotal: count,
+  novUncapturedCrmLeakageCount: count,
+  novUncapturedGradeACount: count,
+  denominators: z.tuple([
+    denominator.extend({ id: z.literal('smb_sweet_spot') }),
+    denominator.extend({ id: z.literal('cad_layout_support') }),
+    denominator.extend({ id: z.literal('local_warehouse_stock') }),
+  ]),
+}).nullable().parse(ACTIVE_PACK.slot2Strategy.crmBaseline);
 
 function isOwnedChipshowUrl(value: string): boolean {
   const parsed = URL.parse(value);
-  if (!parsed || !/^https?:$/i.test(parsed.protocol) || parsed.username || parsed.password) return false;
+  if (!parsed || !/^https?:$/i.test(parsed.protocol) || parsed.username || parsed.password || parsed.port) return false;
   return !!chipshowSiteForHostname(parsed.hostname);
 }
 
 export const chipshowOwnedUrlSchema = z.url().refine(
   isOwnedChipshowUrl,
-  'Published URL must belong to chipshow.com, chipshowledusa.com, or chipshow.eu',
+  ACTIVE_PACK.slot4Editorial.ownedUrlErrorEn,
 );
 
 export type CommercialConversionCheckId =
@@ -157,7 +129,7 @@ export type CommercialConversionReadiness = {
   applicableCount: number;
   missingCount: number;
   notApplicableCount: number;
-  totalChecks: 4;
+  totalChecks: number;
   scorePct: number;
   evaluatedByServer: boolean;
   detectedStockSeries: ChipshowWarehouseStockSeries[];
@@ -170,7 +142,8 @@ export type CommercialConversionReadiness = {
 
 export const CJK_RE = new RegExp(eastAsianScript.source + '|[\\u3000-\\u30ff\\uff00-\\uffef]+', 'u');
 const removeCjk = new RegExp(CJK_RE.source, 'gu');
-const HYPE_RE = /\b(?:best in the world|number one manufacturer|beats all competitors|100% guaranteed|revolutionary|game-changing|unmatched quality|world['’]?s best)\b|#1 led manufacturer/i;
+const HYPE_RE = /\b(?:best in the world|number one manufacturer|beats all competitors|100% guaranteed|revolutionary|game-changing|unmatched quality|world['’]?s best)\b|#1\s+manufacturer/i;
+const BOM_CLAIM_RISK_RE = packRegExp(ACTIVE_PACK.slot2Strategy.l2EvidenceAndRedlines.bomClaimRiskPattern);
 const LEGACY_IDENTITY_RE = /\b(?:UPSTREAM_COMPONENT|COMPETITOR_PEER_REF|REGULATORY_STANDARD_REF|INDUSTRY_MEDIA_REF)\b/g;
 
 const PRE_NEGATION_RE = /\b(?:not|no|no\s+longer|none|neither|nor|cannot|can['’]t|do\s+not|don['’]t|does\s+not|doesn['’]t|will\s+not|won['’]t|is\s+not|isn['’]t|are\s+not|aren['’]t|without|never|excluded|excluding|unassessed|unavailable|out\s+of\s+stock|unable\s+to|lack(?:s|ing)?)\b/i;
@@ -220,10 +193,11 @@ function hasPositivePattern(clauses: readonly string[], pattern: RegExp, predica
   return clauses.some(clause => hasPositivePatternInClause(clause, pattern, predicate));
 }
 
+const stockExcludeSuffix = ACTIVE_PACK.slot5Delivery.stockSeriesExcludeSuffix as Record<string, string>;
 function seriesPattern(series: ChipshowWarehouseStockSeries): RegExp {
   const escaped = series.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
-  // C-MAX-A is a separate indoor catalog series with no warehouse stock evidence.
-  const suffix = series === 'C-Max' ? '(?!-A\\b)' : '';
+  const excluded = stockExcludeSuffix[series];
+  const suffix = excluded ? `(?!${excluded.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b)` : '';
   return new RegExp(`(?<![a-z0-9])${escaped}${suffix}(?![a-z0-9])`, 'gi');
 }
 
@@ -352,7 +326,7 @@ export function evaluateD6ComplianceSummary(input: CommercialConversionInput): D
   }
 
   const bomGuardRequired = detectedIdentities.includes('UPSTREAM_SUPPLIER_REF');
-  const bomClaimRisk = bomGuardRequired && /\b(?:standard\s+bom|default\s+equipped\s+across\s+all\s+chipshow|built\s+into\s+every\s+chipshow)\b/i.test(prose);
+  const bomClaimRisk = bomGuardRequired && BOM_CLAIM_RISK_RE.test(prose);
   const enumFormatValid = legacyIdentitiesFound.size === 0 && !bomClaimRisk;
   const hasStructuredEvidence = structuredRefCount > 0 && validHttpSourceUrl !== false;
   const evidenceStatus: D6EvidenceStatus = !enumFormatValid
@@ -382,25 +356,14 @@ export function evaluateD6ComplianceSummary(input: CommercialConversionInput): D
   };
 }
 
-export function evaluateCommercialConversionReadiness(input: CommercialConversionInput): CommercialConversionReadiness {
-  const combined = [input.titleEn, input.bodyEn, input.metaDescriptionEn ?? ''].join('\n');
-  const detectedStockSeries = detectStockSeries(combined, input.linkedSeries);
-  const d6ComplianceSummary = evaluateD6ComplianceSummary(input);
-
+function contentHints(combined: string, detectedStockSeries: readonly string[]): CommercialConversionCheck[] {
+  if (!CHIPSHOW_CRM_WIN_BASELINE) return [];
+  const [smbDenom, cadDenom, stockDenom] = CHIPSHOW_CRM_WIN_BASELINE.denominators;
   const smbPassed = hasSmbSweetSpotMath(combined);
   const cadPassed = hasCadLayoutHook(combined);
   const stockApplicable = detectedStockSeries.length > 0;
   const stockPassed = stockApplicable && hasLocalWarehouseSignal(combined, detectedStockSeries);
-  const hygienePassed =
-    !d6ComplianceSummary.cjkLeak
-    && !d6ComplianceSummary.brandLeak
-    && !d6ComplianceSummary.hypeLeak
-    && d6ComplianceSummary.enumFormatValid
-    && d6ComplianceSummary.hasStructuredEvidence;
-
-  const [smbDenom, cadDenom, stockDenom] = CHIPSHOW_CRM_WIN_BASELINE.denominators;
-
-  const checks: CommercialConversionCheck[] = [
+  return [
     {
       id: 'smb_sweet_spot_math',
       kind: 'content_hint',
@@ -434,8 +397,25 @@ export function evaluateCommercialConversionReadiness(input: CommercialConversio
         ? `内容线索命中：已为现货系列（${detectedStockSeries.join(' / ')}）标注正向美/荷本地仓核查提示。`
         : stockApplicable
           ? `已识别现货系列（${detectedStockSeries.join(' / ')}），但未见正向 US/EU 本地仓现货核查信号（或明确声明无现货）。`
-          : '本项目/稿件未涉及美/荷仓常规现货系列（C-Slim / C-Smart / C-Lite Plus / C-Max / C-Easy），不适用项不计入扣分。',
+          : ACTIVE_PACK.slot4Editorial.stockNotApplicableDetailZh,
     },
+  ];
+}
+
+export function evaluateCommercialConversionReadiness(input: CommercialConversionInput): CommercialConversionReadiness {
+  const combined = [input.titleEn, input.bodyEn, input.metaDescriptionEn ?? ''].join('\n');
+  const detectedStockSeries = detectStockSeries(combined, input.linkedSeries);
+  const d6ComplianceSummary = evaluateD6ComplianceSummary(input);
+
+  const hygienePassed =
+    !d6ComplianceSummary.cjkLeak
+    && !d6ComplianceSummary.brandLeak
+    && !d6ComplianceSummary.hypeLeak
+    && d6ComplianceSummary.enumFormatValid
+    && d6ComplianceSummary.hasStructuredEvidence;
+
+  const checks: CommercialConversionCheck[] = [
+    ...contentHints(combined, detectedStockSeries),
     {
       id: 'evidence_and_zero_hype',
       kind: 'structured_evidence',
@@ -448,7 +428,7 @@ export function evaluateCommercialConversionReadiness(input: CommercialConversio
         : d6ComplianceSummary.validHttpSourceUrl === false
           ? '来源链接不是合法 HTTP(S) 地址（如 ftp:// 或含凭据），服务端已拒绝采信。'
           : d6ComplianceSummary.evidenceStatus === 'benchmark_only'
-            ? '仅绑定了 BENCHMARK_ONLY 竞品对标参考，不能作为 Chipshow 自身能力实证，请补充我方/权威结构化出处。'
+            ? ACTIVE_PACK.slot4Editorial.benchmarkOnlyDetailZh
             : !d6ComplianceSummary.hasStructuredEvidence
               ? '未绑定服务端结构化出处（正文提及标准名词或裸 URL 不算验证通过），状态为未评估。'
               : '存在汉字/品牌/夸大用词、旧枚举残留或 BOM 越权风险，请先修正。',
@@ -466,7 +446,7 @@ export function evaluateCommercialConversionReadiness(input: CommercialConversio
     applicableCount,
     missingCount,
     notApplicableCount,
-    totalChecks: 4,
+    totalChecks: checks.length,
     scorePct: applicableCount > 0 ? Math.round((passedCount / applicableCount) * 100) : 0,
     evaluatedByServer: Boolean(input.evaluatedByServer),
     detectedStockSeries,
@@ -484,12 +464,12 @@ export type LlmsTxtEntryInput = {
 
 /** Pure deterministic 1-line llms.txt generator (strictly 0 CJK/Kana, 0 AIHOT/Unishine/Hemao, 0 PII, 0 BENCHMARK_ONLY). */
 export function buildLlmsTxtEntry(input: LlmsTxtEntryInput): string {
-  const title = sanitizePublicEnglish(input.titleEn) || 'Chipshow Commercial LED Engineering Guide';
+  const title = sanitizePublicEnglish(input.titleEn) || ACTIVE_PACK.slot4Editorial.llmsDefaultGuideTitle;
   const summary = sanitizePublicEnglish(input.summaryEn, 220)
-    || 'Engineering sizing, compliance, and submittal checklist for commercial LED displays.';
+    || ACTIVE_PACK.slot4Editorial.llmsDefaultGuideSummary;
   const targetUrl = input.url && isOwnedChipshowUrl(input.url) && isSafePublicEnglishUrl(input.url)
     ? input.url.trim()
-    : 'https://www.chipshow.com/guides/pending-slug/';
+    : ACTIVE_PACK.slot1Identity.defaultPlaceholderGuideUrl;
   const series = (input.linkedSeries ?? []).map(series => sanitizePublicEnglish(series)).filter(Boolean);
   const metaParts = [
     ...(series.length ? [`Series: ${series.join(', ')}`] : []),
@@ -509,12 +489,13 @@ export type CadConversionCalloutInput = {
 
 /** Pure deterministic English CAD & Steel-Load Conversion Callout (strictly 0 CJK/Kana, 0 AIHOT/Unishine/Hemao, 0 PII, 0 BENCHMARK_ONLY). */
 export function buildCadConversionCalloutEn(input: CadConversionCalloutInput = {}): string {
+  if (!CHIPSHOW_CRM_WIN_BASELINE) throw new Error('当前行业未配置 CAD 协同物料');
   const matchedStock = detectStockSeries(input.titleEn ?? '', input.linkedSeries);
   const exampleSize = sanitizePublicEnglish(input.exampleSizeSqm ?? '') || '6 m x 3 m (18 sqm) or 4 m x 2.5 m (10 sqm)';
   const shortcode = sanitizePublicEnglish(input.whatsappShortcode ?? '');
   const lines = [
     '## Request a Project CAD Layout & Submittal Pack',
-    `Planning a commercial LED screen around ${exampleSize} (or any custom width x height up to 30 sqm and beyond)? Share your target viewing distance, mounting method, and local voltage so our engineering team can prepare:`,
+    `Planning a ${ACTIVE_PACK.industryLabelEn.toLowerCase()} installation around ${exampleSize} (or any custom width x height up to 30 sqm and beyond)? Share your target viewing distance, mounting method, and local voltage so our engineering team can prepare:`,
     '- Cabinet layout CAD drawing (DWG/PDF) with exact pixel matrix and service clearance',
     '- Cabinet net weight vs. required steel-structure load separation for structural review (local PE/SE stamp by project structural engineer)',
     '- Catalog power-draw summary (typical vs. peak W/sqm) and branch-circuit planning inputs for your licensed electrical engineer',

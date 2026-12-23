@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { ChevronDown, ShieldCheck } from 'lucide-react';
 import { Link } from 'react-router';
-import { CHIPSHOW_SITES, interlockPreflightFailure, type ChipshowReleaseKey, type DraftPreflightSources,
+import { ACTIVE_PACK } from '@aihot/site/pack';
+import { interlockPreflightFailure, type ChipshowReleaseKey, type DraftPreflightSources,
   type InterlockPreflightDryRunResult, type LocalDraftPackResult } from '@aihot/contracts/studio-seo-geo';
 import type { useAdminAction } from './action';
 import { jurisdictions, licenseNames, preflightReason, siteNames } from './interlock-preflight-copy';
@@ -61,7 +62,7 @@ export function InterlockPreflightPanel({ draft, sources, command }: Props) {
       <div className="flex flex-wrap items-end gap-2">
         <label>核对站点<Select value={target} disabled={command.busy} onChange={e => { setTarget(e.target.value as typeof target); clearResult(); }}>
           <option value="auto">按稿件所属站点</option>
-          {Object.values(CHIPSHOW_SITES).map(s => <option key={s.releaseKey} value={s.releaseKey}>{siteNames[s.releaseKey]} · {s.ownedDomain}</option>)}
+          {ACTIVE_PACK.slot1Identity.ownedSites.map(s => <option key={s.releaseKey} value={s.releaseKey}>{siteNames[s.releaseKey]} · {s.ownedDomain}</option>)}
         </Select></label>
         <Button size="sm" disabled={!draft || command.busy} onClick={() => run(false)}>运行硬闸预检</Button>
         <Button size="sm" disabled={!passed || command.busy} onClick={() => run(true)}>生成本地草稿包</Button>

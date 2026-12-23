@@ -1,3 +1,4 @@
+import { verifyPage } from './studio-material-fixture.ts';
 import { tag } from './setup.ts';
 import { unzipSync, strFromU8 } from 'fflate';
 import { confirmStudioDelivery } from '@aihot/backend/studio/studio-covers';
@@ -5,16 +6,18 @@ import { exportStudioManualPackage } from '@aihot/backend/studio/studio-manual-p
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { ACTIVE_PACK } from '@aihot/site/pack';
 import { sql, closeDb } from '@aihot/backend/db';
 import { stopBoss } from '@aihot/backend/jobs/queue';
 import { createStudioTask, exportStudioTask, studioDraft, reviewStudioDraft, saveStudioDraft, exportStudioDraft } from '@aihot/backend/studio/studio';
-import { pushStudioWordPressDraft, studioWordPressDetail, studioWordPressReceipt, wordpressClient } from '@aihot/backend/studio/studio-wordpress';
+import { pushStudioWordPressDraft, requireWordPressSite, studioWordPressDetail, studioWordPressReceipt, wordpressClient, wordpressSettings } from '@aihot/backend/studio/studio-wordpress';
 import { studioDeliveryCapabilities } from '@aihot/backend/studio/studio-delivery';
 
 const actor = 'test:wordpress-versions', suffix = tag();
 after(async () => { await stopBoss(); await closeDb(); });
 
 test('draft delivery verifies the exact approved version, recovers by slug or ID without writing, and updates the same draft', async t => {
+  t.mock.property(ACTIVE_PACK.slot1Identity.ownedSites[0], 'canonicalHost', 'wp-versions.example.test');
   const previousDeliveryMode = process.env.STUDIO_DELIVERY_MODE;
   process.env.STUDIO_DELIVERY_MODE = 'wordpress';
   t.after(() => { if (previousDeliveryMode === undefined) delete process.env.STUDIO_DELIVERY_MODE; else process.env.STUDIO_DELIVERY_MODE = previousDeliveryMode; });
@@ -26,6 +29,7 @@ test('draft delivery verifies the exact approved version, recovers by slug or ID
   await sql`INSERT INTO sources(id,name,kind,enabled) VALUES (${source},'Supplier','web_list',false)`;
   await sql`INSERT INTO articles(id,source_id,identity_key,url,title,discovered_at,timeline_at,body_status,body_text)
     VALUES (${article},${source},${article},${'https://source.example.test/' + article},'Inspection conditions',now(),now(),'ok',${text})`;
+  await verifyPage(article);
   async function fixture(site?: string) {
     const task = await createStudioTask({ article_ids: [article] }, actor), packet = (await exportStudioTask(task.id))!.request;
     if (site) await sql`UPDATE studio_tasks SET request=request||${sql.json({writing:{site,target_url:'https://'+site+'/',page_type:'article'}})} WHERE id=${task.id}`;
@@ -45,7 +49,7 @@ test('draft delivery verifies the exact approved version, recovers by slug or ID
   type Post = { id: number; slug: string; status: string; title: { raw: string }; content: { raw: string }; categories: number[]; tags: number[]; featured_media: number };
   const posts = new Map<number, Post>(), writes: number[] = [];
   let nextId = 2000, loseAcknowledgement = false, corrupt: 'title' | 'content' | 'categories' | 'tags' | 'featured_media' | null = null;
-  t.mock.method(globalThis, 'fetch', async (input: string | URL | Request, init?: RequestInit) => {
+  const requests = t.mock.method(globalThis, 'fetch', async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : input);
     assert.equal(url.hostname, 'wp-versions.example.test', 'only the synthetic WordPress endpoint may be used');
     if (url.pathname.endsWith('/categories')) return Response.json([{ id: 29, slug: 'choose-guides' }]);
@@ -84,6 +88,20 @@ test('draft delivery verifies the exact approved version, recovers by slug or ID
   await assert.rejects(push(independent.id, independent.version), { code: 'conflict' });
   assert.deepEqual([...writes], [], 'wrong site cannot even reserve a draft');
   const first = await fixture();
+  for (const host of ['www.chipshowledusa.com', 'chipshow.eu']) {
+    process.env.WP_BASE_URL = 'https://' + host + '/';
+    await assert.rejects(push(first.id, first.version), /目标站不一致/);
+  }
+  assert.equal(requests.mock.callCount(), 0, 'regional installs must not receive even a placement lookup for a default task');
+  assert.equal(await studioWordPressReceipt(first.id), undefined);
+  process.env.WP_BASE_URL = 'https://wp-versions.example.test/';
+  const confirmation = await confirmStudioDelivery(first.id, { version: first.version, revision: 0 }, actor);
+  const regional = t.mock.property(ACTIVE_PACK.slot1Identity.ownedSites.find(site => site.geoKey === 'us')!, 'canonicalHost', 'source.example.test');
+  assert.ok(await exportStudioDraft(first.id, 'review'), 'an internal review remains readable');
+  await assert.rejects(exportStudioManualPackage(first.id, { version: first.version, coverRevision: confirmation!.revision }), /交付站点/);
+  await assert.rejects(push(first.id, first.version), /交付站点/);
+  assert.equal(requests.mock.callCount(), 0);
+  regional.mock.restore();
   let detail = await studioWordPressDetail(first.id);
   assert.equal(detail.currentVersion, first.version); assert.equal(detail.approvedVersion, first.version); assert.equal(detail.syncedVersion, null);
   loseAcknowledgement = true;
@@ -167,6 +185,7 @@ test('draft delivery verifies the exact approved version, recovers by slug or ID
 });
 
 test('the sending boundary blocks retained clients and media payloads while authenticated reads remain usable', async t => {
+  t.mock.property(ACTIVE_PACK.slot1Identity.ownedSites[0], 'canonicalHost', 'wp-boundary.example.test');
   const previousMode = process.env.STUDIO_DELIVERY_MODE, previousValve = process.env.WP_DRAFT_PUSH_ENABLED;
   t.after(() => {
     if (previousMode === undefined) delete process.env.STUDIO_DELIVERY_MODE; else process.env.STUDIO_DELIVERY_MODE = previousMode;
@@ -203,4 +222,57 @@ test('the sending boundary blocks retained clients and media payloads while auth
   process.env.STUDIO_DELIVERY_MODE = 'typo';
   await assert.rejects(request('posts/1', {}, { status: 'publish' }), /STUDIO_DELIVERY_MODE/);
   assert.equal(calls.length, 3, 'an invalid deployment mode cannot open the write boundary');
+});
+
+test('unscoped drafts, saved clients and manual recovery cannot use a foreign WordPress host', async t => {
+  const sites = ACTIVE_PACK.slot1Identity;
+  t.mock.property(sites, 'ownedSites', [{ ...sites.ownedSites[0], ownedDomain: 'ours.test', canonicalHost: 'stage.ours.test' }]);
+  t.mock.property(sites, 'primaryPublicationSite', 'ours.test');
+  t.mock.property(sites, 'independentWritingSites', ['separate.test']);
+  const env = {
+    STUDIO_DELIVERY_MODE: 'wordpress', WP_DRAFT_PUSH_ENABLED: 'true',
+    WP_BASE_URL: 'https://stage.ours.test/subsite/', WP_USER: 'fixture', WP_APP_PASSWORD: 'test-only',
+  };
+  const previous = Object.entries(env).map(([name]) => [name, process.env[name]] as const);
+  Object.assign(process.env, env);
+  t.after(() => {
+    for (const [name, value] of previous) {
+      if (value === undefined) delete process.env[name]; else process.env[name] = value;
+    }
+  });
+  const calls = t.mock.method(globalThis, 'fetch', async () => Response.json({}));
+  const installed = wordpressSettings();
+  assert.ok(installed.ready);
+  requireWordPressSite(installed.base);
+  requireWordPressSite(installed.base, 'ours.test');
+  requireWordPressSite(new URL('https://www.separate.test'), 'separate.test');
+  assert.throws(() => requireWordPressSite(new URL('https://separate.test')), /站点/);
+  assert.throws(() => requireWordPressSite(installed.base, 'separate.test'), /站点/);
+  const retained = wordpressClient(installed);
+  for (const host of ['another.test', 'ours.test.other.test', 'not-approved.ours.test', 'ours.test:9000']) {
+    const base = new URL('https://' + host);
+    process.env.WP_BASE_URL = base.href;
+    assert.equal(wordpressSettings(false).ready, false);
+    assert.throws(() => requireWordPressSite(base), /站点/);
+    assert.throws(() => requireWordPressSite(base, host), /站点/);
+    await assert.rejects(wordpressClient({ ...installed, base })('posts', {}), /站点/);
+  }
+  process.env.WP_BASE_URL = env.WP_BASE_URL;
+  installed.base.pathname = '/another-installation/';
+  await assert.rejects(retained('posts', {}), /站点/);
+  installed.base.pathname = '/subsite/';
+  for (const mode of ['static_predeploy', 'website_geo_build', 'universal_sandbox'] as const) {
+    const override = t.mock.property(ACTIVE_PACK.slot5Delivery, 'deliveryMode', mode);
+    const capabilities = studioDeliveryCapabilities();
+    assert.equal(capabilities.mode, 'manual');
+    assert.equal(capabilities.wordpressWritesAllowed, false);
+    assert.equal(capabilities.draftPushAllowed, false);
+    assert.equal(capabilities.readOnlyRecoveryAllowed, false);
+    assert.equal(wordpressSettings(false).ready, false);
+    assert.equal(wordpressSettings().ready, false);
+    await assert.rejects(retained('posts', {}), /站点/);
+    await assert.rejects(retained('posts', {}, { status: 'publish' }), /手工交付/);
+    override.mock.restore();
+  }
+  assert.equal(calls.mock.callCount(), 0);
 });

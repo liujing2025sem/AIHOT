@@ -132,7 +132,9 @@ export async function startWebServer(api: Server, env: NodeJS.ProcessEnv = {}): 
   let port: number;
   try {
     port = await new Promise<number>((resolve, reject) => {
-      const timeout = setTimeout(() => reject(new Error(`web did not start: ${logs}`)), 15_000);
+      // A cold Windows import of the built SSR graph can exceed 15s during database checkpoints.
+      // Use the same readiness budget as the real smoke check. Process exits still fail immediately.
+      const timeout = setTimeout(() => reject(new Error(`web did not start in 60s: ${logs}`)), 60_000);
       web.once("exit", () => { clearTimeout(timeout); reject(new Error(`web exited: ${logs}`)); });
       web.stderr!.on("data", (chunk) => { logs += String(chunk); });
       const output = createInterface({ input: web.stdout! });

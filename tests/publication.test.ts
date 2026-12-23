@@ -15,6 +15,8 @@ import { updateSource } from "@aihot/backend/admin/sources";
 import { upsertMaterial } from "@aihot/backend/content/materials";
 import { stopBoss } from "@aihot/backend/jobs/queue";
 import { publishArticle, republishSource } from "@aihot/backend/publication/publish";
+import { requireVerifiedMaterials, verifyMaterial } from "@aihot/backend/editorial/verified-material";
+import { createStudioTask, exportStudioTask } from "@aihot/backend/studio/studio";
 import { computeHotRanking } from "@aihot/backend/events/hot";
 import { latestHotRanking } from "@aihot/backend/publication/hot";
 import { loadItemShare } from "@aihot/backend/publication/og";
@@ -187,6 +189,148 @@ test("site reading sends one language while exports retain both, including after
   assert.ok(md.includes('Original full body') && md.includes('中文完整正文'));
   await setVisibility(id, { visibility: 'withdrawn', reason: 'test', version: 0 }, 'test');
   assert.equal((await get(`/api/site/items/${id}/original`)).status, 404);
+});
+
+test("revoking an analysis hides direct links, saved cards, feeds and historical sync without waiting for a rebuild", async () => {
+  const id = await article();
+  const prior = JSON.parse((await get("/api/v1/selected/snapshot")).body).cursor;
+  await publishArticle(id, released());
+  const direct = [`/api/site/items/${id}`, `/api/site/items/${id}/original`, `/items/${id}/markdown`];
+  const lists = ["/feed.xml", "/api/v1/items?mode=selected&limit=30", "/api/v1/agent/latest?limit=30", "/api/v1/selected/snapshot?limit=1000"];
+  const saved = async () => JSON.parse((await get(`/api/site/items/availability?ids=${id}`)).body)[id].status;
+  for (const path of direct) assert.equal((await get(path)).status, 200, path);
+  assert.ok(await loadItemShare(id));
+  assert.equal(await saved(), "public");
+  for (const path of lists) assert.ok((await get(path)).body.includes(id), path);
+
+  const current = JSON.parse((await get("/api/v1/selected/snapshot")).body).cursor;
+  await sql`UPDATE analyses SET output = jsonb_build_object('provenance_revoked_at', now()) WHERE article_id = ${id}`;
+  for (const path of [...direct, `/og/items/${id}.png`, `/og/posters/${id}.png`]) {
+    assert.equal((await get(path)).status, 404, path);
+  }
+  assert.equal(await saved(), "unavailable");
+  for (const path of lists) {
+    const response = await get(path);
+    assert.equal(response.status, 200, path);
+    assert.ok(!response.body.includes(id), path);
+  }
+  const page = JSON.parse((await get(`/api/v1/selected/changes?cursor=${encodeURIComponent(prior)}&limit=1`)).body);
+  assert.equal(page.changes[0].op, "remove");
+  assert.equal(page.changes[0].id, id);
+  assert.equal(page.changes[0].item, undefined);
+
+  const rebuild = await publishArticle(id, released());
+  assert.ok(rebuild?.changed && rebuild.reduced);
+  const removal = JSON.parse((await get(`/api/v1/selected/changes?cursor=${encodeURIComponent(current)}`)).body);
+  assert.equal(removal.changes.length, 1);
+  assert.equal(removal.changes[0].op, "remove");
+  assert.equal(removal.changes[0].id, id);
+  assert.equal((await publishArticle(id))?.ledger, null, "a repeat rebuild does not issue a second removal");
+  await sql`UPDATE analyses SET output = '{}'::jsonb WHERE article_id = ${id}`;
+  assert.equal((await publishArticle(id))?.ledger, "upsert");
+  assert.equal(await saved(), "public");
+});
+
+test("broken expiry hides only its own report and invalid verification never becomes a verified date", async () => {
+  const id = await article();
+  const other = await article();
+  for (const item of [id, other]) await publishArticle(item, released());
+  const detail = `/api/site/items/${id}`;
+  assert.equal(JSON.parse((await get(detail)).body).verifiedAt, null);
+  for (const expires of ["2000-01-01", "2026-02-31", "not-a-date", "2099-01-01T12:88:00Z"]) {
+    await sql`UPDATE analyses SET output = ${sql.json({ provenance_expires_at: expires })} WHERE article_id = ${id}`;
+    const results = await get("/api/v1/items?mode=all&limit=30");
+    assert.equal(results.status, 200, expires);
+    assert.ok(results.body.includes(other) && !results.body.includes(id), expires);
+    assert.equal((await get(detail)).status, 404, expires);
+  }
+  for (const when of ["2026-12-22T08:00:00+08:00", "2026-02-31T04:00:00Z"]) {
+    await sql`UPDATE analyses SET output = ${sql.json({ provenance_expires_at: "2099-01-01", editorial_verified_at: when })} WHERE article_id = ${id}`;
+    const report = await get(detail);
+    assert.equal(report.status, 200, when);
+    assert.equal(JSON.parse(report.body).verifiedAt, null, "analysis output cannot grant verification");
+  }
+});
+
+function sourcePage(body = BODY, status = 200, published?: string) {
+  const date = published ? `<meta property="article:published_time" content="${published}">` : "";
+  const html = `<html><head><title>Report</title>${date}</head><body><main>${body}</main></body></html>`;
+  return async (url: string) => ({
+    url, status, headers: new Headers({ "content-type": "text/html" }), body: Buffer.from(html), text: () => html, truncated: false,
+  });
+}
+
+test("verification never publishes a draft and a temporary outage holds new deliveries without withdrawing existing copy", async () => {
+  const id = await article();
+  const detail = `/api/site/items/${id}`;
+  const actor = "test:publication";
+  await sql`UPDATE articles SET published_at = NULL, publication_time = NULL WHERE id = ${id}`;
+  const check = await verifyMaterial(id, actor, sourcePage());
+  assert.ok(check?.receipt);
+  assert.equal((await get(detail)).status, 404, "a Studio check cannot create a public row");
+  await publishArticle(id, released());
+  const time = check.receipt.editorial_verified_at;
+  assert.equal(JSON.parse((await get(detail)).body).verifiedAt, time);
+  const task = await createStudioTask({ article_ids: [id] }, actor);
+  const { request } = (await exportStudioTask(task.id))!;
+  await requireVerifiedMaterials(request, [id], sql);
+  const altered = structuredClone(request);
+  altered.articles[0]!.body_text += " A fabricated claim.";
+  await assert.rejects(requireVerifiedMaterials(altered, [id], sql), /失效/);
+  const snapshot = "/api/v1/selected/snapshot?limit=1000";
+  const initial = JSON.parse((await get(snapshot)).body);
+  assert.ok(initial.items.some((item: { id: string }) => item.id === id));
+  for (const outage of [sourcePage("Unavailable", 503), sourcePage("Rate limited", 429), async () => { throw new Error("Network timeout"); }]) {
+    assert.equal((await verifyMaterial(id, actor, outage))?.verified, false);
+    const item = await get(detail);
+    assert.equal(item.status, 200);
+    assert.equal(JSON.parse(item.body).verifiedAt, null);
+    await assert.rejects(requireVerifiedMaterials(request, [id], sql), /失效/);
+    assert.equal(JSON.parse((await get(snapshot)).body).cursor, initial.cursor);
+  }
+
+  const current = await verifyMaterial(id, actor, sourcePage("The current page has been replaced by a different official announcement."));
+  assert.equal(current?.verified, false);
+  for (const path of [detail, `/items/${id}/markdown`, `/og/items/${id}.png`]) assert.equal((await get(path)).status, 404, path);
+  assert.ok(!(await get(snapshot)).body.includes(id));
+  const changes = JSON.parse((await get(`/api/v1/selected/changes?cursor=${encodeURIComponent(initial.cursor)}`)).body);
+  assert.equal(changes.changes.length, 1);
+  assert.equal(changes.changes[0].op, "remove");
+  assert.equal(changes.changes[0].id, id);
+  await verifyMaterial(id, actor, sourcePage("Unavailable", 503));
+  assert.equal((await get(detail)).status, 404, "an outage cannot restore an invalidated source");
+  await verifyMaterial(id, actor, sourcePage());
+  assert.equal((await get(detail)).status, 200);
+  assert.ok((await get(snapshot)).body.includes(id));
+  for (const failure of [
+    sourcePage("Page not found. " + "Navigation link ".repeat(5)),
+    sourcePage("Gone", 410),
+    sourcePage(BODY, 200, "2024-05-16T00:00:00Z"),
+  ]) {
+    await verifyMaterial(id, actor, failure);
+    assert.equal((await get(detail)).status, 404, "a missing page or changed source date invalidates the old proof");
+    assert.ok((await verifyMaterial(id, actor, sourcePage()))?.verified);
+    assert.equal((await get(detail)).status, 200);
+  }
+});
+
+test("a failed check never adopts unrelated historical material or revokes another revision", async () => {
+  const id = await article();
+  const detail = `/api/site/items/${id}`;
+  await sql`UPDATE articles SET published_at = NULL, publication_time = NULL WHERE id = ${id}`;
+  await publishArticle(id, released());
+  const fail = sourcePage("Page not found.");
+  await verifyMaterial(id, "test", fail);
+  assert.equal((await get(detail)).status, 200, "legacy report has never had a receipt");
+  await verifyMaterial(id, "test", sourcePage());
+  await sql`UPDATE articles SET revision = revision + 1 WHERE id = ${id}`;
+  assert.equal(JSON.parse((await get(detail)).body).verifiedAt, null);
+  await verifyMaterial(id, "test", fail);
+  assert.equal((await get(detail)).status, 200);
+  await verifyMaterial(id, "test", sourcePage());
+  assert.equal(JSON.parse((await get(detail)).body).verifiedAt, null, "a different analysis revision cannot inherit the new badge");
+  await verifyMaterial(id, "test", fail);
+  assert.equal((await get(detail)).status, 200);
 });
 
 test("revoking a source's licence takes its articles off every exit", async () => {

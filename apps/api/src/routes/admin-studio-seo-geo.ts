@@ -1,3 +1,5 @@
+import { ACTIVE_PACK, LEGACY_INSTALLATION_PACK_ID } from '@aihot/site/pack';
+import { geo } from '@aihot/industry/taxonomy';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import path from 'node:path';
 import { readStudioInterlockDocument } from '@aihot/backend/studio/studio-interlock-document';
@@ -28,7 +30,7 @@ import { sendProblem } from '../http/respond.ts';
 import { adminHandler } from './admin-auth.ts';
 import { body, orNotFound, param } from './admin.ts';
 import { GEO_API_ROOT,baselineWrite,checkWrite,configWrite,generateWrite,geoId,geoSite,liveAudit,offlineAudit,runWrite,type Site } from '@aihot/contracts/geo-v4';
-import { createAudit,contentCheck,contentGenerate,overview,readConfig,readRun,requireSiteUrl } from '@aihot/backend/studio/geo-v4-service';
+import { createAudit,contentCheck,contentGenerate,overview,readConfig,readRun } from '@aihot/backend/studio/geo-v4-service';
 import {
   brandKnowledgeSyncWrite, reportImport, draftReference, monitorWrite, rightsGrant, rightsRevoke, visionSelection, visionDownload, channelRegistryWrite, channelWithdrawWrite, geoCopilotQuery, geoExportQuery, gscPreflightWrite, remediationDecisionWrite, rewritePreviewWrite,
 } from '@aihot/contracts/geo-v5';
@@ -66,46 +68,55 @@ function draftPreflightSources(input: InterlockDraftRequest): Promise<DraftPrefl
   });
 }
 
-export function registerAdminStudioSeoGeo(app: FastifyInstance, readKnowledge = createCommercialKbReader(path.join(REPO_ROOT, '.data', 'commercial-kb'))) {
+const commercialRoot = path.join(REPO_ROOT, '.data', 'commercial-kb');
+export function registerAdminStudioSeoGeo(app: FastifyInstance, readKnowledge = createCommercialKbReader(
+  ACTIVE_PACK.packId === LEGACY_INSTALLATION_PACK_ID ? commercialRoot : path.join(commercialRoot, ACTIVE_PACK.packId),
+)) {
   const base = '/api/admin/studio/seo-geo';
+  const { campaigns } = ACTIVE_PACK.slot5Delivery;
   registerGeoV4(app);
-  app.post(base + '/citation-batches', adminHandler(async (req,_reply,admin) => ingestCitationBatch(sql,body(req),actorOf(admin))));
-  app.post(base + '/outdoor-cslim-pack', adminHandler(async (req,reply) => {
-    const request = z.union([interlockDraftRequest.extend({market:outdoorMarkets.optional()}),
-      z.strictObject({market:z.literal('GLOBAL').optional()})]).parse(body(req));
-    if (!('draftId' in request)) return outdoorGlobalHold;
-    const result = await compileOutdoorCslimPack(sql,{draftId:request.draftId,draftVersion:request.draftVersion},request.market);
-    if (!result.ok) return reply.code(422).send(result);
-    const {files,receipt,manifest,archive} = result.pack;
-    if (req.headers.accept === 'application/zip') return reply.type('application/zip').send(archive);
-    return {ok:true,pack:{receipt,manifest,files:Object.keys(files)},externalWrites:0,releaseWritten:false};
-  }));
-  app.post(base + '/outdoor-cslim-tco-diff', adminHandler(async (req,reply) => {
-    const {prev,next} = z.strictObject({prev:outdoorDependencies,next:outdoorDependencies}).parse(body(req));
-    try {
-      return {...diffOutdoorDependencies(prev,next),externalWrites:0,releaseWritten:false};
-    } catch (error) {
-      if (!(error instanceof RangeError)) throw error;
-      return reply.code(422).send({ok:false,errorCode:error.message,externalWrites:0,releaseWritten:false});
-    }
-  }));
-  app.post(base + '/cmax-4k-pack', adminHandler(async (req,reply) => {
-    const result = await compileCmax4kPack(sql,interlockDraftRequest.parse(body(req)));
-    if (!result.ok) return reply.code(422).send(result);
-    const {files,receipt,manifest} = result.pack;
-    return {...result,pack:{receipt,manifest,files:Object.keys(files)}};
-  }));
-  app.post(base + '/cmax-4k-inquiry', adminHandler(async (req,reply) => {
-    const request = z.strictObject({intent:z.string().max(1800),action:z.enum(['inquiry','submittal']).optional()}).parse(body(req));
-    const result = replayCmaxInquiry(request.intent,request.action);
-    return reply.code(result.ok ? 200 : 422).send({...result,externalWrites:0,releaseWritten:false});
-  }));
   app.get(base, adminHandler(async req => {
     const board = await getSeoGeoCommandBoard(seoGeoBoardOptions.parse(req.query));
-    if (!('view' in board) || board.view !== 'preflight' || !board.selectedDraftPersonaInput) return board;
+    if (!geo.graphics.length || !('view' in board) || board.view !== 'preflight' || !board.selectedDraftPersonaInput) return board;
     const { draftId, version } = board.selectedDraftPersonaInput;
     return { ...board, draftSources: await draftPreflightSources({ draftId, draftVersion: version }) };
   }));
+  if (!ACTIVE_PACK.slot1Identity.ownedSites.length) return;
+  app.post(base + '/citation-batches', adminHandler(async (req,_reply,admin) => ingestCitationBatch(sql,body(req),actorOf(admin))));
+  if (Object.hasOwn(campaigns, 'outdoorCslim')) {
+    app.post(base + '/outdoor-cslim-pack', adminHandler(async (req,reply) => {
+      const request = z.union([interlockDraftRequest.extend({market:outdoorMarkets.optional()}),
+        z.strictObject({market:z.literal('GLOBAL').optional()})]).parse(body(req));
+      if (!('draftId' in request)) return outdoorGlobalHold;
+      const result = await compileOutdoorCslimPack(sql,{draftId:request.draftId,draftVersion:request.draftVersion},request.market);
+      if (!result.ok) return reply.code(422).send(result);
+      const {files,receipt,manifest,archive} = result.pack;
+      if (req.headers.accept === 'application/zip') return reply.type('application/zip').send(archive);
+      return {ok:true,pack:{receipt,manifest,files:Object.keys(files)},externalWrites:0,releaseWritten:false};
+    }));
+    app.post(base + '/outdoor-cslim-tco-diff', adminHandler(async (req,reply) => {
+      const {prev,next} = z.strictObject({prev:outdoorDependencies,next:outdoorDependencies}).parse(body(req));
+      try {
+        return {...diffOutdoorDependencies(prev,next),externalWrites:0,releaseWritten:false};
+      } catch (error) {
+        if (!(error instanceof RangeError)) throw error;
+        return reply.code(422).send({ok:false,errorCode:error.message,externalWrites:0,releaseWritten:false});
+      }
+    }));
+  }
+  if (Object.hasOwn(campaigns, 'cmax4k')) {
+    app.post(base + '/cmax-4k-pack', adminHandler(async (req,reply) => {
+      const result = await compileCmax4kPack(sql,interlockDraftRequest.parse(body(req)));
+      if (!result.ok) return reply.code(422).send(result);
+      const {files,receipt,manifest} = result.pack;
+      return {...result,pack:{receipt,manifest,files:Object.keys(files)}};
+    }));
+    app.post(base + '/cmax-4k-inquiry', adminHandler(async (req,reply) => {
+      const request = z.strictObject({intent:z.string().max(1800),action:z.enum(['inquiry','submittal']).optional()}).parse(body(req));
+      const result = replayCmaxInquiry(request.intent,request.action);
+      return reply.code(result.ok ? 200 : 422).send({...result,externalWrites:0,releaseWritten:false});
+    }));
+  }
   app.get(base + '/commercial-kb', adminHandler(async req => readKnowledge(commercialKbQuery.parse(req.query))));
   app.post(base + '/commercial-kb/bind', adminHandler(async (req, reply, admin) => {
     const input = z.object({taskId:z.string().min(1),kind:z.enum(['reply','replacement']),remove:z.boolean().optional(),id:z.string().trim().min(1).max(200)}).strict().parse(body(req));
@@ -119,29 +130,31 @@ export function registerAdminStudioSeoGeo(app: FastifyInstance, readKnowledge = 
   }));
   app.post(base + '/tender-probe', adminHandler(async req => verifyTenderNotice(body(req))));
   app.get(base + '/outcomes', adminHandler(async req => listPublishedGeoOutcomes(sql, geoOutcomesFilter.parse(req.query))));
-  app.post(base + '/interlock-preflight', adminHandler(async (req, reply) => {
-    const {page: _page, ...result} = await dryRunInterlockPreflight(sql, interlockDraftRequest.parse(body(req)));
-    if (result.verdict.status === 'FAIL') return reply.code(422).send({...result, ok:false, errorCode:result.verdict.failures[0], pack:null});
-    return result;
-  }));
-  app.post(base + '/three-site-preflight', adminHandler(async req =>
-    dryRunThreeSitePreflight(sql, threeSitePreflightRequest.parse(body(req)).drafts)));
-  app.post(base + '/local-draft-pack', adminHandler(async (req, reply) => {
-    const result = await compileLocalSiteDraftPack(sql, interlockDraftRequest.parse(body(req)));
-    if (!result.ok) return reply.code(422).send(result);
-    const {files, ...response} = result;
-    return response;
-  }));
-  app.get(base + '/local-draft-pack/:file', adminHandler(async (req, reply) => {
-    const file = z.enum(['index.html', 'project-rfq.html', 'draft.zip']).parse(param(req, 'file'));
-    const input = interlockDraftRequest.extend({draftVersion:z.coerce.number().int().positive()}).strip().parse(req.query);
-    const result = await compileLocalSiteDraftPack(sql, input, file === 'draft.zip' ? 'archive' : 'data-uri');
-    if (!result.ok) return reply.code(422).send(result);
-    if (file === 'draft.zip') return reply.header('Content-Disposition', 'attachment; filename="site-draft-v'+input.draftVersion+'.zip"')
-      .type('application/zip').send(zipDraftFiles(result.files));
-    return reply.header('X-Robots-Tag', 'noindex, nofollow').type('text/html; charset=utf-8')
-      .send(file === 'index.html' ? result.pack.html : result.pack.rfqDraftHtml);
-  }));
+  if (geo.graphics.length) {
+    app.post(base + '/interlock-preflight', adminHandler(async (req, reply) => {
+      const {page: _page, ...result} = await dryRunInterlockPreflight(sql, interlockDraftRequest.parse(body(req)));
+      if (result.verdict.status === 'FAIL') return reply.code(422).send({...result, ok:false, errorCode:result.verdict.failures[0], pack:null});
+      return result;
+    }));
+    app.post(base + '/three-site-preflight', adminHandler(async req =>
+      dryRunThreeSitePreflight(sql, threeSitePreflightRequest.parse(body(req)).drafts)));
+    app.post(base + '/local-draft-pack', adminHandler(async (req, reply) => {
+      const result = await compileLocalSiteDraftPack(sql, interlockDraftRequest.parse(body(req)));
+      if (!result.ok) return reply.code(422).send(result);
+      const {files, ...response} = result;
+      return response;
+    }));
+    app.get(base + '/local-draft-pack/:file', adminHandler(async (req, reply) => {
+      const file = z.enum(['index.html', 'project-rfq.html', 'draft.zip']).parse(param(req, 'file'));
+      const input = interlockDraftRequest.extend({draftVersion:z.coerce.number().int().positive()}).strip().parse(req.query);
+      const result = await compileLocalSiteDraftPack(sql, input, file === 'draft.zip' ? 'archive' : 'data-uri');
+      if (!result.ok) return reply.code(422).send(result);
+      if (file === 'draft.zip') return reply.header('Content-Disposition', 'attachment; filename="site-draft-v'+input.draftVersion+'.zip"')
+        .type('application/zip').send(zipDraftFiles(result.files));
+      return reply.header('X-Robots-Tag', 'noindex, nofollow').type('text/html; charset=utf-8')
+        .send(file === 'index.html' ? result.pack.html : result.pack.rfqDraftHtml);
+    }));
+  }
   app.post(base + '/outcomes', adminHandler(async (req, _reply, admin) => upsertPublishedGeoOutcome(sql, body(req), actorOf(admin))));
   app.post(base + '/outcomes/gsc-clicks', adminHandler(async (req, _reply, admin) =>
     recordGscPageClickObservation(sql,body(req),actorOf(admin))));
@@ -162,8 +175,10 @@ export function registerAdminStudioSeoGeo(app: FastifyInstance, readKnowledge = 
     orNotFound(req, reply, await deletePublishedGeoOutcome(sql, param(req, 'id'), actorOf(admin)))));
   app.post(base + '/persona-preflight', adminHandler(async (req, _reply, admin) => recordStudioPersonaPreflight(body(req), actorOf(admin))));
   app.post(base + '/personas', adminHandler(async (req, _reply, admin) => saveStudioGeoPersonas(body(req), actorOf(admin))));
-  app.post(base + '/seed-baseline', adminHandler(async (_req, _reply, admin) => seedChipshowSeoGeoBaseline(actorOf(admin))));
-  app.post(base + '/withdraw-baseline', adminHandler(async (_req, _reply, admin) => withdrawChipshowSeoGeoBaseline(actorOf(admin))));
+  if (geo.baseline) {
+    app.post(base + '/seed-baseline', adminHandler(async (_req, _reply, admin) => seedChipshowSeoGeoBaseline(actorOf(admin))));
+    app.post(base + '/withdraw-baseline', adminHandler(async (_req, _reply, admin) => withdrawChipshowSeoGeoBaseline(actorOf(admin))));
+  }
   app.post(base + '/promote-signal', adminHandler(async (req, _reply, admin) => promoteSearchSignalToQuestion(body(req), actorOf(admin))));
   app.post(base + '/create-upgrade-card', adminHandler(async (req, _reply, admin) => createSignalRecommendationCard(body(req), actorOf(admin))));
 }
@@ -203,7 +218,8 @@ export function registerGeoV4(app: FastifyInstance) {
   app.get(base + '/reports/template', geoHandler(async (req, reply, site) => {
     const { format } = z.strictObject({ format: z.enum(['json','csv','xlsx']) }).parse(req.query);
     const file = await reportTemplate(sql, site, format);
-    return reply.header('Content-Disposition', 'attachment; filename="Chipshow-255.' + format + '"')
+    const tplPrefix = `${ACTIVE_PACK.brandName.replace(/[^A-Za-z0-9_-]/g, '-')}-${ACTIVE_PACK.slot1Identity.workspaceIdentity.workspaceId}`;
+    return reply.header('Content-Disposition', `attachment; filename="${tplPrefix}.${format}"`)
       .type({ csv: 'text/csv; charset=utf-8', json: 'application/json', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }[format])
       .send(file);
   }));
@@ -242,7 +258,7 @@ export function registerGeoV4(app: FastifyInstance) {
     const { selection, signature } = visionDownload.parse(req.body);
     const pack = await prepareVision(sql, site, selection, signature);
     if (!Buffer.isBuffer(pack)) throw Error('Expected a verified engineering package');
-    return reply.header('Content-Disposition', 'attachment; filename="chipshow-engineering.zip"')
+    return reply.header('Content-Disposition', `attachment; filename="${ACTIVE_PACK.slot1Identity.brandFolderMap.owned}-engineering.zip"`)
       .type('application/zip').send(pack);
   }));
   app.get(base + '/workshop/draft', geoHandler(async (req, _, site) => {
@@ -323,7 +339,6 @@ export function registerGeoV4(app: FastifyInstance) {
     base + '/config',
     geoHandler(async (req, _reply, site, actor, now) => {
       const v = configWrite.parse(req.body);
-      for (const target of v.plan.targets) requireSiteUrl(target.url, site);
       return updateConfig(sql, site, v, actor, now);
     }),
   );

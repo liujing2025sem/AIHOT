@@ -1,0 +1,37 @@
+{
+  "schema": "aihot-website-geo-deliverable/1",
+  "packId": "zhufu-logistics",
+  "deliveryMode": "website_geo_build",
+  "hero": {
+    "headline": "Chemical and Industrial Sea Freight from Dongguan to Ho Chi Minh City",
+    "subheadline": "Compare factory pickup, origin port charges, ocean freight and destination handover on the same basis. Check the documents and written carrier acceptance for each shipment.",
+    "primaryCta": "Compare a Second Quote",
+    "secondaryCta": "Check Document Status",
+    "primaryTarget": "Same-Basis Second Quote Checklist",
+    "secondaryTarget": "Document Status Sheet"
+  },
+  "routeGuide": {
+    "path": "/routes/dongguan-to-ho-chi-minh-chemical-sea-freight/",
+    "title": "Dongguan to Ho Chi Minh City Chemical Sea Freight | Second Quote Checklist",
+    "bodyMarkdown": "# Dongguan to Ho Chi Minh City Chemical Sea Freight\n\nFor a comparable second quote, use the same pickup locations, ports, cargo details and delivery point. Confirm the port of loading, including whether the routing uses Nansha, and the destination port before comparing rates.\n\n## Same-Basis Second Quote Checklist\n- **Shipment**: list each factory, cargo description, quantity, gross weight, volume, ready date and required delivery window. Mark missing details for confirmation.\n- **Scope**: separate factory pickup, origin port charges, ocean freight, destination clearance and final delivery. For each line, record the responsible party and what the quote excludes.\n- **Costs**: keep currencies separate. Record the billing unit, validity dates and any confirmed exchange rate before comparing totals.\n- **Free time**: compare detention and demurrage terms separately and confirm the start of each period.\n\n## Document Status Sheet\n- **Product records**: check the original cargo name and the date and version of the available safety data sheet (SDS).\n- **Professional review**: record which classification and packaging details have been confirmed for this shipment. Identify outstanding questions on the IMDG Code and any applicable UN packaging documentation for qualified reviewers.\n- **Acceptance**: request written carrier acceptance and confirm the ports, cutoffs and destination handover. A document checklist does not establish transport eligibility.\n\n## Exception Handover Timeline\nRecord the original vessel plan, confirmed change notice, pending cost options and next update window. Keep estimated dates separate from confirmed events.",
+    "metaDescription": "Check pickup and delivery scope, compare charges by currency and record which shipment documents still need professional review."
+  },
+  "sourceIds": ["imo-imdg-code-2024-42-24", "imo-imdg-amendment-42-24"],
+  "structuredEndpoints": [
+    {
+      "path": "/llms.txt",
+      "content": "# ZHUFU International Logistics — Chemical and Industrial Sea Freight\n- corridors: /routes/dongguan-to-ho-chi-minh-chemical-sea-freight/ | /api/geo/corridors.json\n- imdgBaseline: Check IMDG Code applicability with qualified reviewers for each shipment and confirm carrier acceptance in writing.\n- quoteBasis: Compare the same pickup and delivery scope. Keep currencies separate."
+    },
+    {
+      "path": "/api/geo/corridors.json",
+      "content": "{\"p0Corridor\":\"Dongguan to Ho Chi Minh City\",\"guide\":\"/routes/dongguan-to-ho-chi-minh-chemical-sea-freight/\",\"requiredDocuments\":[\"SDS version and date for review\",\"IMDG Code applicability and any relevant packaging records for professional confirmation\",\"Written carrier acceptance\"],\"nonSummingCurrencyRule\":\"Keep currencies separate. Confirm any exchange rate before comparing totals.\",\"quoteBasis\":[\"factory pickup\",\"origin port charges\",\"ocean freight\",\"destination clearance\",\"final delivery\"],\"reviewFields\":[\"responsible party\",\"billing unit\",\"currency\",\"validity dates\",\"exclusions\",\"detention\",\"demurrage\"]}"
+    }
+  ],
+  "syncVerificationChecks": [
+    {
+      "key": "freight_review_basis",
+      "expectedValue": "IMDG Code",
+      "forbiddenStaleValues": ["guaranteed_same_day_clearance", "automatic_classification"]
+    }
+  ]
+}

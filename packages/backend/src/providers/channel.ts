@@ -1,4 +1,5 @@
 // Channel metadata uses settings; keys use the deployment's existing model credentials file.
+import { ACTIVE_PACK } from "@aihot/site/pack";
 import { z } from "zod";
 import type { AdminChannel, AdminChannelId, AdminChannels, AdminChannelTest } from "@aihot/contracts/admin";
 import { channelCredential, channelCredentialSource, config, saveChannelCredential } from "../config.ts";
@@ -151,7 +152,7 @@ export async function testChannel(id: AdminChannelId, input: unknown, actor: str
       identity: { endpoint: sha256(c!.baseUrl), model: c!.model, requestKey, sessionId: b.sessionId ?? null }, attemptTag: requestKey,
       requestSummary: { channelId: id, model: c!.model, maxTokens: 16 } }, async () => {
       const res = await fetch(`${c!.baseUrl}/chat/completions`, { method: "POST", redirect: "error", signal: AbortSignal.timeout(30_000),
-        headers: { "content-type": "application/json", authorization: `Bearer ${c!.apiKey}`, "user-agent": "chipshow-studio/0.1", ...(b.sessionId ? { "x-opencode-session": b.sessionId } : {}) },
+        headers: { "content-type": "application/json", authorization: `Bearer ${c!.apiKey}`, "user-agent": ACTIVE_PACK.slot1Identity.organization.crawlerUserAgent, ...(b.sessionId ? { "x-opencode-session": b.sessionId } : {}) },
         body: JSON.stringify({ model: c!.model, messages: [{ role: "user", content: "Reply OK." }], max_tokens: 16 }) });
       result.status = res.status;
       const text = clean(await res.text());

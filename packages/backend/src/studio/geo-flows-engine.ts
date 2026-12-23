@@ -1,3 +1,4 @@
+import { ACTIVE_PACK } from '@aihot/site/pack';
 import type {
   Answer,
   Audit,
@@ -24,7 +25,7 @@ const measured = (n: number, d: number, reason = ''): Measure => ({
 });
 const gray = (reason: string): Measure => ({ score: null, numerator: null, denominator: null, reason });
 export function validatePanel(plan: Plan, brand: Config['brand'], answers: Answer[]) {
-  const aliases = ['Chipshow', ...brand.aliases],
+  const aliases = [ACTIVE_PACK.brandName, ...brand.aliases],
     competitors = brand.competitors.flatMap((c) => [c.name, ...c.aliases]);
   const includes = (s: string, terms: string[]) => terms.some(term => containsName(s, term));
   for (const c of plan.concepts) {

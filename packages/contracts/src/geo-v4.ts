@@ -1,5 +1,6 @@
+import { ACTIVE_PACK, packSiteByGeoKey } from '@aihot/site/pack';
 import { z } from 'zod';
-import { CHIPSHOW_SITES } from './chipshow-sites.ts';
+import { PACK_SITE_CODES } from './chipshow-sites.ts';
 import { canonicalUrl, geoPageKey } from './geo-url.ts';
 export { canonicalUrl } from './geo-url.ts';
 
@@ -10,7 +11,7 @@ export const SI_MATURE_DAYS = 28;
 export const FLOW_WEIGHTS = Object.freeze({ FI: 25, LO: 25, OV: 20, WS: 15, SI: 15 });
 export const dimensions = ['FI', 'LO', 'OV', 'WS', 'SI'] as const;
 export const GEO_API_ROOT = '/api/admin/studio/seo-geo/v4/';
-export const geoSite = z.enum(['global', 'us', 'eu']);
+export const geoSite = z.enum(PACK_SITE_CODES);
 export const pageKind = z.enum(['PRODUCT', 'SOLUTION', 'ARTICLE', 'FAQ', 'INDEX', 'ABOUT']);
 export const checkState = z.enum(['PASS', 'FAIL', 'PENDING_PM', 'GRAY', 'NA']);
 export const lampState = z.enum(['GREEN', 'YELLOW', 'RED', 'GRAY']);
@@ -72,7 +73,8 @@ export function geoDocumentPath(u: URL) {
 export function belongsToSite(raw: string, site: Site): boolean {
   const u = URL.parse(raw);
   if (!u || !['http:', 'https:'].includes(u.protocol) || u.username || u.password || u.port) return false;
-  const owner = Object.values(CHIPSHOW_SITES).find(s => s.geoKey === site)!;
+  const owner = packSiteByGeoKey(site);
+  if (!owner) return false;
   const path = geoDocumentPath(u);
   return path !== null && [owner.ownedDomain, 'www.' + owner.ownedDomain].includes(u.hostname) &&
     !/^\/[a-z]{2}(?:[-_][a-z]{2,4})?(?:\/|$)/i.test(path);
@@ -174,7 +176,7 @@ export const sampling = z.strictObject({
 });
 const vendorScore = z.number().min(0).max(100).nullable();
 export const importedReport = z.strictObject({
-  workspaceId: z.literal(255), sourceBatchId: geoId, sourceSha256: z.hash('sha256'),
+  workspaceId: z.number().int().positive().refine(v => v === ACTIVE_PACK.slot1Identity.workspaceIdentity.workspaceId, 'workspaceId mismatch'), sourceBatchId: geoId, sourceSha256: z.hash('sha256'),
   failures: z.array(z.strictObject({ conceptId: geoId, engineId: geoId, status: z.enum(['FAILED','MISSING']) })).max(1200),
   scores: z.strictObject({ FI: vendorScore, LO: vendorScore, OV: vendorScore, WS: vendorScore, SI: vendorScore, total: vendorScore }).optional(),
   audit: z.array(z.strictObject({ ruleId: z.string().regex(/^(?:D[1-7]|U[1-6]|T[1-5])$/), title: text, result: text }))

@@ -7,19 +7,31 @@
 // of the pack yet (a candidate under evaluation) renders by the same two forms.
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import path from "node:path";
 import { SITE } from "@aihot/site";
-import { REPO_ROOT } from "../config.ts";
+import { ACTIVE_PACK } from "@aihot/site/pack";
+import { CATEGORY_TAGS, TOPIC_TAGS } from "@aihot/industry/taxonomy";
+import { hasCrawlRoster, industryRoot } from "../industry.ts";
 
-const DIR = path.join(REPO_ROOT, "industry/prompts");
+const shared = new URL("../../../../industry/prompts/", import.meta.url);
+const domain = hasCrawlRoster ? new URL("prompts/", industryRoot) : shared;
 const TOKEN = /\{\{(>\s*)?([A-Za-z][\w.-]*)\s*\}\}/g;
 
-const files = new Map<string, string>();
+// A pack field behaves like a named include and is hashed into the model receipt.
+const files = new Map<string, string>([
+  ["pack-brand", ACTIVE_PACK.brandName],
+  ["pack-label", ACTIVE_PACK.industryLabel],
+  ["pack-subject", ACTIVE_PACK.slot4Editorial.draftPromptContextEn],
+  ["pack-boundary", ACTIVE_PACK.slot2Strategy.l0BrandSoul.proofBoundary],
+  ["pack-categories", ACTIVE_PACK.slot3Sources.categories.map(c => c.label + " · " + c.description).join("\n")],
+  ["pack-category-tags", CATEGORY_TAGS.join("、")],
+  ["pack-topic-tags", TOPIC_TAGS.join("、")],
+]);
 
 function raw(name: string): string {
   let text = files.get(name);
   if (text === undefined) {
-    text = readFileSync(path.join(DIR, `${name}.md`), "utf8");
+    if (!/^[a-zA-Z][\w.-]*$/.test(name)) throw Error("Invalid prompt name: " + name);
+    text = readFileSync(new URL(name + ".md", name.startsWith("domain-") ? domain : shared), "utf8");
     files.set(name, text);
   }
   return text;

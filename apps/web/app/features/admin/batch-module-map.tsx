@@ -1,4 +1,5 @@
 import { useId, useState } from 'react';
+import { SITE } from '@aihot/site';
 import './batch-module-map.css';
 
 type ModuleStatus = 'code' | 'partial' | 'prototype' | 'external';
@@ -44,7 +45,7 @@ export default function BatchModuleMap() {
   const related = new Set<string>([...upstream, ...downstream]);
   const relationButtons = (ids: string[]) => ids.length ? ids.map(id => <button type="button" key={id} onClick={() => setSelected(id)}>{studioModules.find(module => module.id === id)!.label}</button>) : <span>当前图中无直接依赖</span>;
   return <section className="bm-map" aria-label="全模块依赖架构">
-    <header><p className="bm-kicker">Chipshow Studio</p><h2>这一屏，连接整条内容生产流程</h2><p>点选任一模块，查看它依赖什么、影响哪里，以及下一步接什么。状态依据本地代码，运行与部署另行验收。</p></header>
+    <header><p className="bm-kicker">{SITE.name}</p><h2>这一屏，连接整条内容生产流程</h2><p>点选任一模块，查看它依赖什么、影响哪里，以及下一步接什么。状态依据本地代码，运行与部署另行验收。</p></header>
     <div className="bm-legend"><span className="bm-legend-selected">当前模块</span><span className="bm-legend-related">直接相关</span><span>浅灰为其余模块</span></div>
     <div className="bm-layout"><div className="bm-groups">{groups.map(([group, step, label]) => <section className="bm-group" key={group}>
       <h3><span>{step}</span>{label}</h3><div className="bm-cards">{studioModules.filter(module => module.group === group).map(module => <button type="button" key={module.id} aria-pressed={selected === module.id} aria-controls={detailId} className={`bm-card ${selected === module.id ? 'bm-selected' : related.has(module.id) ? 'bm-related' : ''}`} onClick={() => setSelected(module.id)}><strong>{module.label}</strong><span className={`bm-status bm-status-${module.status}`}>{statusLabel[module.status]}</span></button>)}</div>

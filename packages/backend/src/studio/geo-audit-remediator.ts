@@ -1,3 +1,4 @@
+import { ACTIVE_PACK } from '@aihot/site/pack';
 import { z } from 'zod';
 import { load } from 'cheerio';
 import { publicHtmlText } from './studio-reviewed-html.ts';
@@ -41,7 +42,7 @@ const remedies: Record<RuleId, Remedy> = {
   D1: ['P0', '按目标路径复核搜索与用户访问，保留独立训练策略。',
     'User-agent: OAI-SearchBot\nAllow: {path}', '用原 robots 规则和目标路径逐个复算访问许可。'],
   D2: ['P2', '仅登记已核实的本站导航。',
-    '# Chipshow\n\n## Engineering\n- [Engineering guide]({url})', '核对 llms.txt 中每个链接的归属及发布回执。'],
+    `${ACTIVE_PACK.slot4Editorial.llmsTitlePrefix}\n\n## Engineering\n- [Engineering guide]({url})`, '核对 llms.txt 中每个链接的归属及发布回执。'],
   D3: ['P0', '替换冲突的规范链接，禁止叠加第二条。',
     '<link rel="canonical" href="{url}">', '核对唯一自指 canonical 及地区语言页回链。'],
   D4: ['P0', '先确认允许索引，只修改已批准的公开页面。',
@@ -73,8 +74,8 @@ const remedies: Record<RuleId, Remedy> = {
     '核对仓别、SKU、适用范围和有效期。'],
   T3: ['P0', '整机资质必须有同版型号的可追溯凭证。',
     '<!-- Remove unsupported certification claims and badges. -->', '核验证书主体、型号、标准及有效期。'],
-  T4: ['P0', '仅使用已确认的 Chipshow 身份。',
-    '<meta property="og:site_name" content="Chipshow">', '核对站点名称、页脚主体及联系方式。'],
+  T4: ['P0', ACTIVE_PACK.slot4Editorial.auditIdentityTitleZh,
+    ACTIVE_PACK.slot4Editorial.auditOgSiteNameMeta, '核对站点名称、页脚主体及联系方式。'],
   T5: ['P0', '未授权图片撤下，示意图不得冒充实拍。',
     '<figure><img src="{{licensedImage}}" alt="{{alt}}"><figcaption>{{provenance}}</figcaption></figure>',
     '核对来源、授权地域、用途、图注与替代文本。'],
@@ -123,7 +124,7 @@ const guidance: Record<Blocker['code'], [RuleId, string, string, string]> = {
   HEAD_MARKDOWN_ALTERNATE_TRAP: ['D4', '页头暴露 Markdown 替代页', '移除 Markdown link。', '页头无 Markdown 替代页。'],
   RESERVED_WP_PAGE_QUERY_TRAP: ['D6', '询盘路径或分页参数冲突', '来源用 from_page=<slug>，美欧配置入口用 /contact-us/?studio_cfg=…', 'page 仅用于数字分页，配置入口正确。'],
   CORE_PRODUCT_DOM_MUTATION: ['D5', '产品正文被改动', '恢复原 body，撤除注入标记。', '正文与基线一致且没有注入组件。'],
-  DISCONTINUED_OR_RETIRED_SKU: ['T1', '出现停产型号或推广旧款', '移除停产型号，核实 C-Carbon 或 C-Slim 的替代关系。', '仅保留明确标注的历史替代说明。'],
+  DISCONTINUED_OR_RETIRED_SKU: ['T1', '出现停产型号或推广旧款', ACTIVE_PACK.slot4Editorial.auditDiscontinuedSkuGuidanceZh, '仅保留明确标注的历史替代说明。'],
   CROSS_MARKET_OR_STANDARD_LEAK: ['U5', '品牌、语言或地区标准冲突', '移除内部品牌，核对语言、供电、亮度单位和道路标准适用范围。', '只保留当前市场与用途适用的声明。'],
 };
 
@@ -158,7 +159,7 @@ export function evaluateGscRichResultPreflight(input: z.input<typeof gscPrefligh
       fail('RESERVED_WP_PAGE_QUERY_TRAP', raw);
   });
   const product = /^\/(?:[a-z]{2}(?:-[a-z]{2,4})?\/)?(?:products?|product-category)(?:\/|$)/i.test(new URL(targetUrl).pathname);
-  const marker = '[data-geo-inject], [data-aihot-inject], .chipshow-geo-strip, .geo-injected-banner';
+  const marker = ACTIVE_PACK.slot1Identity.domInjectSelector;
   if (product && ((baselineBodyHtml !== undefined && body.html() !== baselineBodyHtml) || body.is(marker) || body.find(marker).length))
     fail('CORE_PRODUCT_DOM_MUTATION', targetUrl);
 

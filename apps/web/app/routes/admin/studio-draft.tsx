@@ -1,7 +1,7 @@
-import type { EditorialConfirmation, EditorialIssues, Finding, GateReport } from '@aihot/contracts/studio-handoff';
+import type { DraftEvidenceSummary, EditorialConfirmation, EditorialIssues, Finding, GateReport } from '@aihot/contracts/studio-handoff';
 import { useState, useEffect, useRef, useCallback, type Ref } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router';
-import { ExternalLink, FileCheck2, FileText, History, Link2, LocateFixed, MessageSquareText, Save, ShieldAlert } from 'lucide-react';
+import { ExternalLink, FileCheck2, FileText, History, LocateFixed, MessageSquareText, Save, ShieldAlert } from 'lucide-react';
 import { CATEGORIES } from '@aihot/industry/taxonomy';
 import type { StudioDeliverablesSummary, StudioLedgerSummary } from '@aihot/contracts/studio-ledger';
 import type { Route } from './+types/studio-draft';
@@ -18,6 +18,7 @@ import { DraftLedgerCard } from '../../features/admin/draft-ledger-card';
 import { OPERATOR_STATUS_COPY } from '../../features/admin/operator-status-copy';
 import { useDraftEditNavigation } from '../../features/admin/draft-edit-navigation';
 import { DraftRevisionStatus, useDraftRevision, type DraftRevisionRequest } from '../../features/admin/draft-revision';
+import { canonicalSourceHref, DraftEvidenceReadiness, evidenceOnHold, SourceLink } from '../../features/admin/material-source';
 import { Checkbox } from '../../components/ui/primitives/checkbox';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/ui/primitives/tabs';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '../../components/ui/primitives/accordion';
@@ -52,7 +53,7 @@ type Document = {
   keyword_hypothesis: string; meta_description_en: string; questions_zh: string[];
   evidence: { claim: string; quote: string }[];
   brief?: { items: { sources: { article_id: string; url: string }[]; evidence: { article_id: string; claim: string; quote: string }[] }[] };
-  source: { url: string; revision: number; published_at: string | null };
+  source: { url: string; revision: number; published_at: string | null; editorial_verified_at?: string | null };
 };
 type SourceSnapshot = { binding: { article_id: string; url: string }; title: string; body_text: string | null };
 const issueRemedies: Record<string, string> = {
@@ -86,6 +87,7 @@ type UpgradeContext = {
 type Detail = {
   deliverables?: StudioDeliverablesSummary;
   ledger?: StudioLedgerSummary;
+  evidence_summary?: DraftEvidenceSummary;
   body_html: string;
   delivery?: DeliveryCapability;
   pitch_id?: string | null;
@@ -142,7 +144,7 @@ function editableDocument(document: Document) {
 const upgradeOperation: Record<string, string> = { revise: '调整原段', insert_after: '在原段后新增' };
 
 function UpgradeChanges({ context }: { context: UpgradeContext }) {
-  const url = evidenceUrl(context.target_existing_url);
+  const url = canonicalSourceHref(context.target_existing_url);
   return <details className="mb-4 rounded-control border border-line p-3 text-sm leading-6">
     <summary className="cursor-pointer rounded-control p-2 font-medium text-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">查看本次旧页改动（{context.changes.length} 项）</summary>
     <dl className="space-y-1 px-2 py-1">
@@ -170,7 +172,8 @@ function WordPressDraft({ row, dirty, busy, run }: { row: Detail; dirty: boolean
   const { ready, message, receipt } = row.wordpress;
   const unresolvedDelivery = receipt?.state === 'unknown' || receipt?.state === 'pending';
   const [kind, setKind] = useState(row.upgrade_context?'guide':receipt?.kind ?? ''), [section, setSection] = useState(receipt?.section ?? '');
-  const hold = message ?? (dirty ? '请先保存修改，再审核当前版本。'
+  const held = evidenceOnHold(row.evidence_summary);
+  const hold = message ?? (held ? '请先核对本稿采用的原文。' : dirty ? '请先保存修改，再审核当前版本。'
     : row.status !== 'approved' ? '审核通过后可以推送英文稿。'
     : row.material?.revision !== row.document.source.revision ? '原文已变化，请重新建立采编任务并审核。'
     : row.gate.blocked ? '当前稿件有否决项，请修改并重新审核。' : null);
@@ -182,7 +185,7 @@ function WordPressDraft({ row, dirty, busy, run }: { row: Detail; dirty: boolean
       <p>{row.upgrade_context.notice}</p>
       <p className="text-amber-ink">{delivery.draftPushAllowed ? '影子稿用于预览。覆盖原页须另行确认。' : '运营上传时请核对目标原页和改动清单，保留原有网址。'}</p>
       {!!row.upgrade_context.changes.length&&<details><summary className="cursor-pointer text-accent">查看原页改动清单（{row.upgrade_context.changes.length}）</summary><ul className="mt-2 space-y-1">{row.upgrade_context.changes.map((c,index)=><li key={index}>{c.paragraph} · {c.operation}：{c.reason}</li>)}</ul></details>}
-    </div> : delivery.wordpressWritesAllowed && <DirectPublish draft={{ id: row.id, version: row.version, title: row.document.title_en }} disabled={dirty || busy} />}
+    </div> : delivery.wordpressWritesAllowed && <DirectPublish draft={{ id: row.id, version: row.version, title: row.document.title_en }} disabled={dirty || busy || held} />}
     {delivery.draftPushAllowed && dirty && <p className="mt-3 text-xs leading-5 text-amber-ink">修改尚未保存，请先保存当前版本。</p>}
     {delivery.draftPushAllowed && <div className="mt-5 border-t border-line pt-5">
       <h3 className="mb-2 text-sm font-semibold text-ink">先送入草稿箱</h3>
@@ -246,24 +249,18 @@ function DraftFigures({id,version}:{id:string;version:number}){
   </Card>;
 }
 
-function evidenceUrl(value: string | undefined): string | null {
-  if (!value) return null;
-  const url = URL.parse(value);
-  return url && ['https:', 'http:'].includes(url.protocol) && !url.username && !url.password ? url.href : null;
-}
-
 function evidenceEntries(document: Document, snapshots: SourceSnapshot[]) {
   // The flat brief evidence loses article_id; the canonical event keeps that binding.
   if (document.brief) return document.brief.items.flatMap(item => item.evidence.map(evidence => {
     const sources = item.sources.filter(source => source.article_id === evidence.article_id);
-    const urls = [...new Set(sources.map(source => evidenceUrl(source.url)))];
+    const urls = [...new Set(sources.map(source => canonicalSourceHref(source.url)))];
     return { ...evidence, sourceUrl: urls.length === 1 ? urls[0] : null };
   }));
   return document.evidence.map(evidence => {
-    if (snapshots.length <= 1) return { ...evidence, sourceUrl: evidenceUrl(document.source.url) };
+    if (snapshots.length <= 1) return { ...evidence, sourceUrl: canonicalSourceHref(document.source.url) };
     const quote = quoteText(evidence.quote);
     const matches = quote ? snapshots.filter(source => quoteText(source.body_text ?? '').includes(quote) || quoteText(source.title).includes(quote)) : [];
-    return { ...evidence, sourceUrl: matches.length === 1 ? evidenceUrl(matches[0].binding.url) : null };
+    return { ...evidence, sourceUrl: matches.length === 1 ? canonicalSourceHref(matches[0].binding.url) : null };
   });
 }
 
@@ -330,6 +327,7 @@ function Editor({ row, stage, stageHeadingRef, note, setNote }: { row: Detail; s
     saveDocument: async () => (await saveDocument(false)) !== null,
   });
   const busy = actionBusy || revision.active || navigation.coverBusy;
+  const evidenceHeld = evidenceOnHold(row.evidence_summary);
   const sendReview = async (action: 'update_confirmations' | 'request_revision' | 'submit' | 'approve', data: object, success: string) => {
     const body = { version: row.version, action, ...data };
     if (await run('POST', reviewEndpoint, body, { label: JSON.stringify(body), success }) && action !== 'update_confirmations') setNote('');
@@ -453,11 +451,14 @@ function Editor({ row, stage, stageHeadingRef, note, setNote }: { row: Detail; s
           view: 'ops', pane: 'workshop', site: row.geoSite, draftId: row.id, draftVersion: String(row.version),
         })}>核对 GEO 改写</Link>}
       <span>来源发布日期：{d.source.published_at ?? '尚待核实'}</span>
-      <a href={d.source.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 font-medium text-accent"><Link2 className="size-3.5" aria-hidden="true" />打开原始来源</a>
+      <span>采编核验：{d.source.editorial_verified_at ? <Time at={d.source.editorial_verified_at}/> : '待核'}</span>
+      <SourceLink url={d.source.url} label="打开原始来源" className="inline-flex items-center gap-1.5 font-medium text-accent" />
       {row.material?.revision !== d.source.revision && <span className="text-hot">原文版本已变化，请重新建立采编任务核对。</span>}
     </div>
 
     {dirty && stage !== 'review' && <p role="status" className="mb-5 rounded-control bg-amber-soft p-4 text-sm leading-7 text-amber-ink">正文还有未保存的修改。先保存，再继续配图和交付。<Button className="ml-3" onClick={() => setStage('review')}>返回审稿</Button></p>}
+    {stage !== 'cover' && <DraftEvidenceReadiness summary={row.evidence_summary} draftId={row.id} stage={stage} disabled={dirty || busy || navigation.coverDirty}
+      onSync={() => void run('POST',reviewEndpoint,{version:row.version,action:'sync_evidence'},{success:'已同步原文核验记录，请重新审核当前版本。'})}/>}
     <div hidden={stage !== 'review'}>
     {proposal?.draftId === row.id && typeof proposal.candidate === 'string' && !dirty && proposal.candidate !== row.document.body_en &&
       <Card title="工坊候选稿" className="mb-5">
@@ -534,7 +535,7 @@ function Editor({ row, stage, stageHeadingRef, note, setNote }: { row: Detail; s
               </Accordion>
             </TabsContent>
             <TabsContent value="source">
-              <a className="inline-flex items-center gap-2 text-sm font-medium text-accent" href={d.source.url} target="_blank" rel="noreferrer">打开原始来源 <ExternalLink className="size-3.5" aria-hidden="true" /></a>
+              <SourceLink url={d.source.url} label="打开原始来源" className="inline-flex items-center gap-2 text-sm font-medium text-accent" />
               <p className="mt-2 text-xs leading-6 text-ink-3">下方列出稿件说法与原文摘录。点右侧“定位到稿件”，可以回到需要核对的句子。</p>
               <div className="my-5 space-y-4">
                 {d.evidence.map((e, i) => <div key={i} className="rounded-card border border-line p-4">
@@ -549,7 +550,7 @@ function Editor({ row, stage, stageHeadingRef, note, setNote }: { row: Detail; s
               </details>
               {(row.source_snapshots??[]).length>1&&<div className="mt-4 space-y-3">{row.source_snapshots!.map(s=><details key={s.binding.article_id} className="rounded-control border border-line p-4">
                 <summary className="cursor-pointer text-sm font-medium text-accent">{s.title}</summary>
-                <a className="my-2 block break-all text-xs text-accent" href={s.binding.url} target="_blank" rel="noreferrer">打开此条原文</a>
+                <div className="my-2"><SourceLink url={s.binding.url} label="打开此条原文" className="block break-all text-xs text-accent" /></div>
                 <pre ref={focusLocation} data-field={`source[${s.binding.article_id}].body_text`} tabIndex={-1} className="whitespace-pre-wrap break-words font-sans text-sm leading-7">{s.body_text}</pre>
               </details>)}</div>}
               {d.camos && <details className="mt-4 rounded-control border border-line p-4 text-xs leading-6">
@@ -667,24 +668,24 @@ function Editor({ row, stage, stageHeadingRef, note, setNote }: { row: Detail; s
     </section>
 
     <section hidden={stage !== 'delivery'} aria-label="交付" className="draft-stage-content space-y-5">
-      {stage === 'delivery' && <DraftCovers key={coverReset} id={row.id} version={row.version} approved={row.status === 'approved'} disabled={busy || dirty} stage="delivery" onEditStateChange={navigation.reportCoverEdit} onDelivery={() => setStage('delivery')} onReview={() => setStage('review')} />}
+      {stage === 'delivery' && !evidenceHeld && <DraftCovers key={coverReset} id={row.id} version={row.version} approved={row.status === 'approved'} disabled={busy || dirty} stage="delivery" onEditStateChange={navigation.reportCoverEdit} onDelivery={() => setStage('delivery')} onReview={() => setStage('review')} />}
       <Card title="当前稿件与交付版本">
         {row.deliverables && <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm" aria-label="稿件版本对应">
           <dt>正文版本</dt><dd>版本 {row.deliverables.prose.version} · {label[row.deliverables.prose.status]}{dirty && '，尚有未保存修改'}</dd>
           <dt>最近人工批准</dt><dd>{row.deliverables.prose.approvedVersion == null ? '尚未批准' : '版本 ' + row.deliverables.prose.approvedVersion}</dd>
           <dt>封面状态</dt><dd>{coverStateLabels[row.deliverables.cover.state]} · 封面版本 {row.deliverables.cover.revision}</dd>
           <dt>正文配图</dt><dd>{row.deliverables.figures.configuredCount} 张，绑定正文版本 {row.deliverables.figures.boundVersion}</dd>
-          <dt>交付包</dt><dd>{bundleLabels[row.deliverables.bundle.state]}</dd>
+          <dt>交付包</dt><dd>{evidenceHeld ? '待核验' : bundleLabels[row.deliverables.bundle.state]}</dd>
           <dt>社媒派生</dt><dd>当前版本 {row.deliverables.social.currentVersionCount} 条，旧版 {row.deliverables.social.staleVersionCount} 条</dd>
           <dt>WordPress 送达</dt><dd>{wordpressLabels[row.deliverables.wordpress.state]}{row.deliverables.wordpress.syncedVersion != null && ` · 版本 ${row.deliverables.wordpress.syncedVersion}`}</dd>
         </dl>}
         {row.ledger && <DraftLedgerCard ledger={row.ledger} />}
-        <p className="mt-3 text-sm leading-7 text-ink-3">{row.wordpress.currentSynced && !dirty ? '当前版本与已核对的 WordPress 草稿对应。' : delivery.wordpressWritesAllowed ? '修改稿件后，需要审核当前版本，再更新原 WordPress 草稿。' : row.status === 'approved' && row.deliverables?.bundle.state === 'ready' ? '当前正文与封面均已确认，可直接下载交付包，或在官网发布后派生海外社媒稿。' : OPERATOR_STATUS_COPY.draftPendingConfirmation}</p>
-        {row.status === 'approved' && <p className="mt-2 text-sm"><Link to={`/admin/studio/social?tab=derive&draft_id=${encodeURIComponent(row.id)}`} className="font-medium text-accent underline underline-offset-2">去派生本稿的海外社媒帖文 →</Link></p>}
+        <p className="mt-3 text-sm leading-7 text-ink-3">{evidenceHeld ? '已暂停对外交付，内部审稿材料仍可查看。' : row.wordpress.currentSynced && !dirty ? '当前版本与已核对的 WordPress 草稿对应。' : delivery.wordpressWritesAllowed ? '修改稿件后，需要审核当前版本，再更新原 WordPress 草稿。' : row.status === 'approved' && row.deliverables?.bundle.state === 'ready' ? '当前正文与封面均已确认，可直接下载交付包，或在官网发布后派生海外社媒稿。' : OPERATOR_STATUS_COPY.draftPendingConfirmation}</p>
+        {row.status === 'approved' && !evidenceHeld && <p className="mt-2 text-sm"><Link to={`/admin/studio/social?tab=derive&draft_id=${encodeURIComponent(row.id)}`} className="font-medium text-accent underline underline-offset-2">去派生本稿的海外社媒帖文 →</Link></p>}
       </Card>
       <Card title="单独下载正文">
         {row.status === 'approved' && !dirty ? <div className="flex flex-wrap gap-3">
-          {['md', 'html', 'docx', 'json'].map(format => <a key={format} href={'/api/admin/studio/drafts/' + row.id + '/export?format=' + format + '&version=' + row.version} className="rounded-control border border-accent/30 px-4 py-3 text-sm font-medium text-accent">{'英文 ' + format.toUpperCase()}</a>)}
+          {!evidenceHeld && ['md', 'html', 'docx', 'json'].map(format => <a key={format} href={'/api/admin/studio/drafts/' + row.id + '/export?format=' + format + '&version=' + row.version} className="rounded-control border border-accent/30 px-4 py-3 text-sm font-medium text-accent">{'英文 ' + format.toUpperCase()}</a>)}
           <a href={'/api/admin/studio/drafts/' + row.id + '/export?format=review&version=' + row.version} className="rounded-control border border-line px-4 py-3 text-sm text-ink-3">内部中英审稿包</a>
         </div> : <p className="text-sm leading-7 text-ink-3">人工审核通过并保存后，可下载 Markdown、HTML、Word 和结构化稿件。</p>}
       </Card>

@@ -1,3 +1,4 @@
+import { ACTIVE_PACK } from '@aihot/site/pack';
 import { readFileSync } from 'node:fs';
 import { z } from 'zod';
 import type { Packet, EditorialDraft, Finding } from '@aihot/contracts/studio-handoff';
@@ -24,7 +25,7 @@ export function pitchDraftFindings(packet:Packet,draft:EditorialDraft):Finding[]
       if(rule.action==='deny'||!answered)add(rule.match,rule.action==='deny'?'公司事实禁止项命中，不能人工放行。':'公司事实尚无对应工程确认，请采用保守写法。');
     }
     for(const value of packet.pitch.withheld_numbers)add(value,'备料确认选择了保守写法，此数值没有获得工程确认，须从成稿移除。');
-    if(packet.pitch.engineer.mode!=='engineer')add('Reviewed by Chipshow Engineering Team','工程师未确认，不能署名为工程团队已审。');
+    if(packet.pitch.engineer.mode!=='engineer')add(ACTIVE_PACK.slot4Editorial.engineeringSignOffPhrase,'工程师未确认，不能署名为工程团队已审。');
   }
   return out;
 }

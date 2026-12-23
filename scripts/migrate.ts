@@ -101,6 +101,10 @@ if (import.meta.main) {
   const { closeDb, sql } = await import("@aihot/backend/db");
   // As long as the worker waits for a whole backup on stop: the dump is the first part of it.
   const { STOP_TIMEOUT_MS } = await import("@aihot/backend/jobs/queue");
-  try { await runMigrations(sql, REPO_ROOT, { backupWaitMs: STOP_TIMEOUT_MS }); }
-  finally { await closeDb(); }
+  const { verifyInstallationBeforeMigration, verifyAndPersistInstallationIdentity } = await import("@aihot/backend/installation-identity");
+  try {
+    await verifyInstallationBeforeMigration();
+    await runMigrations(sql, REPO_ROOT, { backupWaitMs: STOP_TIMEOUT_MS });
+    await verifyAndPersistInstallationIdentity();
+  } finally { await closeDb(); }
 }

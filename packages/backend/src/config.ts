@@ -6,6 +6,7 @@ import { parseEnv } from "node:util";
 import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
 import { DEPLOYMENT, SITE } from "@aihot/site";
+import { ACTIVE_PACK } from "@aihot/site/pack";
 
 export const REPO_ROOT = path.resolve(import.meta.dirname, "../../..");
 
@@ -40,7 +41,9 @@ export const isProduction = env.NODE_ENV === "production";
 const credentialsDir = env.AIHOT_CREDENTIALS_DIR || DEPLOYMENT.credentialsDir;
 
 const dataDir = str("AIHOT_DATA_DIR", path.join(REPO_ROOT, ".data"));
-const analyticsRoot = process.platform === "win32" ? "D:/CHIPSHOW_ANALYTICS" : path.resolve(REPO_ROOT, dataDir);
+const analyticsRoot = process.platform === "win32"
+  ? `D:/${ACTIVE_PACK.slot1Identity.organization.analyticsFolder}`
+  : path.resolve(REPO_ROOT, dataDir);
 
 export const config = {
   databaseUrl: str("DATABASE_URL", "postgres://127.0.0.1:5432/aihot"),

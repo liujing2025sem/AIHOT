@@ -23,7 +23,7 @@ const PHONE_RE = /(?:\+|00)\d{1,3}[\s.-]?\(?\d{2,4}\)?[\s.-]\d{3,4}[\s.-]\d{3,4}
 const CROSS_BRAND_RE = /\b(?:unishine|unishineled|hemao)\b|禾茂/i;
 const INTERNAL_LEAK_RE = /drive\.google\.com|turn\d+view\d+|turn\d+search\d+/i;
 
-test('industry/source-catalog.json validates cleanly against locked 92-site + 29-business + 6-procurement counts', () => {
+test('packs/chipshow/industry/source-catalog.json validates cleanly against locked 92-site + 29-business + 6-procurement counts', () => {
   const catalog = loadSourceCatalog();
   const parsed = sourceCatalogFileSchema.parse(catalog);
 
@@ -165,15 +165,15 @@ test('procurement notice semantics cleanly separate UK Contract Award Notice vs 
   assert.match(fts.noticeSemanticsNote, /Contract Details Notice/);
 });
 
-test('industry/source-catalog.json contains zero PII, zero cross-brand leaks, zero internal Drive/session refs, and leaves sources.json untouched', () => {
-  const rawCatalogText = readFileSync(new URL('../industry/source-catalog.json', import.meta.url), 'utf8');
+test('packs/chipshow/industry/source-catalog.json contains zero PII, zero cross-brand leaks, zero internal Drive/session refs, and leaves sources.json untouched', () => {
+  const rawCatalogText = readFileSync(new URL('../packs/chipshow/industry/source-catalog.json', import.meta.url), 'utf8');
   assert.equal(EMAIL_RE.test(rawCatalogText), false, 'Catalog must not contain email PII');
   assert.equal(PHONE_RE.test(rawCatalogText), false, 'Catalog must not contain phone PII');
   assert.equal(CROSS_BRAND_RE.test(rawCatalogText), false, 'Catalog must not contain cross-brand leaks');
   assert.equal(INTERNAL_LEAK_RE.test(rawCatalogText), false, 'Catalog must not leak internal Drive URLs or turn/view refs');
 
   // Active 24-entry crawl seed file remains intact
-  const crawlSources = JSON.parse(readFileSync(new URL('../industry/sources.json', import.meta.url), 'utf8')) as {
+  const crawlSources = JSON.parse(readFileSync(new URL('../packs/chipshow/industry/sources.json', import.meta.url), 'utf8')) as {
     sources?: unknown[];
   };
   assert.equal(Array.isArray(crawlSources.sources), true);

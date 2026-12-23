@@ -1,0 +1,1 @@
+例如：新款驱动 IC 归 Components & ICs；接收卡固件升级归 Control & Software；场馆更换记分屏归 Displays & Projects；户外广告网络收购归 Market & DOOH；Mini LED 电视实测和 AR 近眼显示方案归 Consumer & Near-eye。

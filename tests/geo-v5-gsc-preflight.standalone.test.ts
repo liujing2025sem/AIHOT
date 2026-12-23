@@ -91,7 +91,7 @@ test('release graph checks nested rights and video metadata without requiring an
 });
 
 test('DOCX contains styled headings, text, table, sources and metadata in OOXML parts', () => {
-  const zip = buildStudioDocx('# Display guide\n\n## Fit\n\nMeasure width & depth.\n\n| Model | Size |\n|---|---|\n| C-Slim | 480 mm |\n\n[Source](https://chipshow.eu/)\n\nMeta description: Dimensions');
+  const zip = buildStudioDocx('# Display guide\n\n## Fit\n\nMeasure width & depth.\n\n| Model | Size |\n|---|---|\n| C-Slim | 480 mm |\n\n[Source](https://chipshow.eu/guides/cabinet-size)\n\nMeta description: Dimensions');
   const files = unzipSync(zip);
   for (const key of ['[Content_Types].xml', '_rels/.rels', 'word/_rels/document.xml.rels', 'word/styles.xml', 'word/document.xml'])
     assert.ok(files[key]);
@@ -111,6 +111,19 @@ test('DOCX contains styled headings, text, table, sources and metadata in OOXML 
   assert.throws(() => buildStudioDocx('**He**mao guide'), /PUBLIC_BRAND_LEAK/);
   assert.throws(() => buildStudioDocx('[原厂说明](https://example.org/source)'), /CJK/);
   assert.doesNotThrow(() => buildStudioDocx('日本語の仕様', 'ja'));
+});
+
+test('DOCX preserves direct links outside paragraphs and refuses to reduce a source to a domain or dead label',()=>{
+  for (const text of ['Source: Maker · maker.example', '[Original source](https://maker.example/)', '[Source](http://maker.example/guide)', '<p><a href="https://maker.example/news">Source</a></p>']) {
+    assert.throws(()=>buildStudioDocx(text),/HOMEPAGE_NOT_SOURCE|NON_SPECIFIC_URL/);
+  }
+  const html='<h1>Guide</h1><div>See <a href="https://maker.example/guides/fit#size">Original source</a> for dimensions.</div>';
+  const files=unzipSync(buildStudioDocx(html));
+  const doc=strFromU8(files['word/document.xml']);
+  assert.match(doc,/See /);
+  assert.match(doc,/<w:hyperlink r:id="rId2"/);
+  assert.match(doc,/for dimensions\./);
+  assert.match(strFromU8(files['word/_rels/document.xml.rels']),/Target="https:\/\/maker.example\/guides\/fit#size"/);
 });
 
 test('unset runtime valves and the deployment example default to offline manual delivery', async () => {

@@ -5,6 +5,58 @@
 // derived once, at publish time, by publish.ts and rules.ts.
 import { sql } from "../db.ts";
 import { independentSelectedSources } from './rules.ts';
+export { isEvidenceValidAt as isEvidenceActive } from "@aihot/contracts/provenance";
+
+// Match the UTC/offset timestamp contract before asking PostgreSQL to validate the calendar.
+// One malformed JSON receipt must not abort a whole public feed.
+function validInstant(value: ReturnType<typeof sql>) {
+  return sql`(${value} ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2}([.][0-9]+)?)?(Z|[+-][0-9]{2}:[0-9]{2})$'
+    AND pg_input_is_valid(${value}, 'timestamptz'))`;
+}
+
+// The hash uses the exact JSON tuple in sourceDigest, without PostgreSQL's separator spaces.
+// Most historical articles have no receipt. Do not materialise their bodies for this check.
+const materialMatches = sql`CASE WHEN a.editorial_source->>'revision' = a.revision::text
+  AND a.editorial_source->>'url' = a.url AND a.body_status = 'ok'
+  AND a.editorial_source->>'source_published_at' = coalesce(
+    to_char(a.published_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'), 'UNKNOWN')
+  THEN a.editorial_source->>'snapshot' = encode(sha256(convert_to(
+    '[' || to_json(a.title)::text || ',' || to_json(a.body_status)::text || ',' || to_json(a.body_text)::text || ']', 'UTF8')), 'hex')
+  ELSE false END`;
+
+const verification: ReturnType<typeof sql> = sql`a.editorial_source->>'editorial_verified_at'`;
+export const verifiedMaterialTime = sql`CASE WHEN ${materialMatches}
+  AND NOT (a.editorial_source ? 'state') AND a.editorial_source->>'http_status' = '200'
+  AND a.editorial_source->>'content_sha256' ~ '^[a-f0-9]{64}$'
+  AND a.editorial_source->>'body_sha256' ~ '^[a-f0-9]{64}$'
+  AND length(a.editorial_source->>'anchor_quote') >= 8 AND ${validInstant(verification)}
+  THEN ${verification} END`;
+
+// A publication never inherits another revision's verification, even under the same article ID.
+export const boundPublication = sql`p.url = a.url AND EXISTS (
+  SELECT 1 FROM analyses bound WHERE bound.id = p.analysis_id AND bound.article_id = a.id AND bound.input_revision = a.revision
+)`;
+export const verifiedAtColumn = sql`CASE WHEN ${boundPublication} THEN ${verifiedMaterialTime} END`;
+
+/** No recorded limit keeps historical reports readable. A bad expiry or any revocation hides them. */
+export function activeEvidenceCondition(now: Date) {
+  const expiry: ReturnType<typeof sql> = sql`ev_an.output->>'provenance_expires_at'`;
+  return sql`NOT EXISTS (
+    SELECT 1 FROM articles a WHERE a.id = p.article_id AND a.editorial_source->>'state' = 'revoked'
+      AND ${boundPublication} AND ${materialMatches}
+  ) AND NOT EXISTS (
+    SELECT 1 FROM analyses ev_an WHERE ev_an.id = p.analysis_id AND (
+      nullif(ev_an.output->>'provenance_revoked_at', '') IS NOT NULL
+      OR CASE
+        WHEN nullif(${expiry}, '') IS NULL THEN false
+        WHEN ${validInstant(expiry)} THEN (${expiry})::timestamptz < ${now}
+        WHEN ${expiry} ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' AND pg_input_is_valid(${expiry}, 'date')
+          THEN (((${expiry})::date + 1)::timestamp AT TIME ZONE 'UTC') <= ${now}
+        ELSE true
+      END
+    )
+  )`;
+}
 
 /** These reports share their fact's display slot; independent sources keep their own selected card. */
 export function foldableSelectionCondition() {
@@ -19,19 +71,24 @@ export function releasedCondition(now: Date) {
   return sql`(NOT p.selected OR p.visible_after <= ${now})`;
 }
 
-/** Listed on public surfaces at `now`: public, pool eligible, and released by then. */
+/** Listed on public surfaces at `now`: public, pool eligible, released, and active evidence. */
 export function listedCondition(now: Date) {
-  return sql`p.visibility = 'public' AND p.eligible AND ${releasedCondition(now)}`;
+  return sql`p.visibility = 'public' AND p.eligible AND ${releasedCondition(now)} AND ${activeEvidenceCondition(now)}`;
 }
 
-/** Story reports include older editorial material outside the pool, but never withdrawn or not yet released content. */
+/** Story reports include older editorial material outside the pool, but never withdrawn, unreleased, or revoked content. */
 export function storyReportCondition(now: Date) {
-  return sql`p.visibility = 'public' AND s.participation_mode = 'editorial' AND ${releasedCondition(now)}`;
+  return sql`p.visibility = 'public' AND s.participation_mode = 'editorial' AND ${releasedCondition(now)} AND ${activeEvidenceCondition(now)}`;
 }
 
-/** Selected set as the website shows it (home timeline, reading groups, topics): every selected report. */
+/** Seats and the ledger are settled before a scheduled release can appear on public surfaces. */
+export function activeSelectionCondition(now: Date) {
+  return sql`p.visibility = 'public' AND p.selected AND ${activeEvidenceCondition(now)}`;
+}
+
+/** Selected set as the website shows it (home timeline, reading groups, topics): every selected active report. */
 export function selectedCondition(now: Date) {
-  return sql`p.visibility = 'public' AND p.selected AND p.visible_after <= ${now}`;
+  return sql`${activeSelectionCondition(now)} AND p.visible_after <= ${now}`;
 }
 
 /**
@@ -39,7 +96,7 @@ export function selectedCondition(now: Date) {
  * reports of each fact, plus any independently displayed selected articles (publish.ts settleSeats).
  */
 export function seatedCondition(now: Date) {
-  return sql`p.visibility = 'public' AND p.selected AND p.seat AND p.visible_after <= ${now}`;
+  return sql`${selectedCondition(now)} AND p.seat`;
 }
 
 /** The report was published from a composite (multi-topic) analysis: it only mentions facts. */

@@ -1,11 +1,12 @@
 import { useState, type FormEvent } from 'react';
+import { ACTIVE_PACK, packSiteByGeoKey } from '@aihot/site/pack';
 import { Link, useSearchParams } from 'react-router';
-import { runWrite, type Config, type Overview, type Site } from '@aihot/contracts/geo-v4';
+import { runWrite, type Config, type Overview } from '@aihot/contracts/geo-v4';
 import { workspaceIdentity as identity, creditJournal, summarizeCredits, type CreditJournal, workspaceSummary, type ReportPreview, type WorkspaceSummary } from '@aihot/contracts/geo-v5';
 import { useAdminAction } from './action';
-import { geoApi, urlFor } from '../../lib/geo';
+import { geoApi, reportSite, urlFor, workspaceSite, type GeoSelection } from '../../lib/geo';
 
-type Props = { site: Site; config: Config; data?: Overview; done: (id: string) => void };
+type Props = { selection: GeoSelection; config: Config; data?: Overview; done: (id: string) => void };
 type Preview = { body: object; path: string; report?: ReportPreview; observed: number };
 const input = (f: FormData, key: string) => String(f.get(key) ?? '').trim();
 const at = (f: FormData, key: string) => new Date(input(f, key)).toISOString();
@@ -17,13 +18,14 @@ async function fileBytes(file: File) {
   return btoa(text);
 }
 
-export function ReportImporter({ site, config, data, done }: Props) {
+export function ReportImporter({ selection, config, data, done }: Props) {
+  const { site } = selection;
   const { plan } = config;
   const engines = plan?.engines ?? [];
-  const supported = site === 'global' && engines.every(e => ['google_aio','chatgpt','gemini'].includes(e));
+  const supported = site === reportSite && engines.every(e => ['google_aio','chatgpt','gemini'].includes(e));
   const [params] = useSearchParams();
-  const [kind, setKind] = useState(site === 'global' && params.get('source') === 'credits' ? 'credits' :
-    site === 'global' && (!plan || params.get('source') === 'summary') ? 'summary' : supported ? 'report' : 'local');
+  const [kind, setKind] = useState(site === workspaceSite && params.get('source') === 'credits' ? 'credits' :
+    site === reportSite && (!plan || params.get('source') === 'summary') ? 'summary' : supported ? 'report' : 'local');
   const [preview, setPreview] = useState<Preview>();
   const [journal, setJournal] = useState<{ receipt: CreditJournal; rows: ReturnType<typeof summarizeCredits> }>();
   const [summary, setSummary] = useState<WorkspaceSummary>();
@@ -106,9 +108,9 @@ export function ReportImporter({ site, config, data, done }: Props) {
   return <form onSubmit={inspect} onChange={clear}>
     <fieldset disabled={busy}>
       <label>资料类型<select value={kind} onChange={e => setKind(e.target.value)}>
-        {supported && <option value="report">工作间 255 · 检测明细</option>}
-        {site === 'global' && <option value="summary">工作间 255 · 只读汇总</option>}
-        {site === 'global' && <option value="credits">工作间 255 · 核对积分流水</option>}
+        {supported && <option value="report">工作间 {identity.workspaceId} · 检测明细</option>}
+        {site === reportSite && <option value="summary">工作间 {identity.workspaceId} · 只读汇总</option>}
+        {site === workspaceSite && <option value="credits">工作间 {identity.workspaceId} · 核对积分流水</option>}
         <option value="local">本站监测 · 原答 JSON</option>
       </select></label>
       {kind === 'credits' ? <>
@@ -134,7 +136,7 @@ export function ReportImporter({ site, config, data, done }: Props) {
             <label>原厂审计 JSON<textarea name="audit" placeholder='[{"ruleId":"D7","title":"规则名称","result":"原始结论"}]'/></label>
           </details>
         </> : <>
-          <a download="Chipshow-local.json" href={'data:application/json;charset=utf-8,' + encodeURIComponent(JSON.stringify([{
+          <a download={`${ACTIVE_PACK.brandName}-local.json`} href={'data:application/json;charset=utf-8,' + encodeURIComponent(JSON.stringify([{
             conceptId: plan.concepts[0].conceptId, engineId: engines[0], text: '', observedAt: '', rank: 'NONE', claims: [], citations: [],
           }], null, 2))}>下载本站原答模板</a>
           <details><summary>关联访问记录、体检和询盘凭证</summary>
@@ -150,7 +152,7 @@ export function ReportImporter({ site, config, data, done }: Props) {
         <div className="geo-form-grid">
           <label>开始时间（本机时区）<input type="datetime-local" name="start" required/></label>
           <label>结束时间（本机时区）<input type="datetime-local" name="end" required/></label>
-          <label>采样国家代码<input name="market" required defaultValue={kind === 'report' || site === 'us' ? 'US' : ''} readOnly={kind === 'report'} pattern="[A-Za-z]{2}"/></label>
+          <label>采样国家代码<input key={kind} name="market" required defaultValue={kind === 'report' ? identity.samplingMarket : site === 'us' ? 'US' : ''} readOnly={kind === 'report'} pattern="[A-Za-z]{2}"/></label>
           <label>语言<input name="language" defaultValue="en" required/></label>
           <label>轮次<input type="number" name="round" min={1} defaultValue={1} required/></label>
           {engines.map(id => <label key={id}>{id} 版本<input name={'version-' + id} required={kind === 'report'}/></label>)}
@@ -160,7 +162,7 @@ export function ReportImporter({ site, config, data, done }: Props) {
           <label>替代原期<select name="supersedes"><option value="">作为新一期</option>
             {data?.runs.map(r => <option key={r.id} value={r.id}>{r.start} — {r.end}</option>)}</select></label>
         </details>
-      </> : <Link to={urlFor(site, 'visibility', 'config')}>先建立监测计划</Link>}
+      </> : <Link to={urlFor(selection, 'visibility', 'config')}>先建立监测计划</Link>}
       {(ready || kind === 'summary' || kind === 'credits') && <button className="geo-primary" type="submit">{busy ? '核对中…' : '只读预检'}</button>}
     </fieldset>
     {error && <p role="alert">{error}</p>}
@@ -174,7 +176,7 @@ export function ReportImporter({ site, config, data, done }: Props) {
         {row.unknown && <p>结果未知，请查原始回执，避免重复发起。</p>}
       </article>)}
     </section>}
-    {summary && <SummaryView data={summary}/>}
+    {summary && <SummaryView site={site} data={summary}/>}
     {preview && <section className="geo-inspect" aria-label="本期预检">
       <h3>实答 {preview.observed} 条{report && ' / ' + report.planned + ' 个检查位'}</h3>
       {report && <>
@@ -194,16 +196,16 @@ export function ReportImporter({ site, config, data, done }: Props) {
   </form>;
 }
 
-function SummaryView({ data }: { data: WorkspaceSummary }) {
+function SummaryView({ data, site }: { data: WorkspaceSummary; site: GeoSelection['site'] }) {
   return <section className="geo-inspect">
-    <h3>全球站 · 美国采样</h3><p>{data.source}</p>
+    <h3>{data.brand} · {data.market} 采样</h3><p>{data.source}</p>
     <p>厂商总分 {data.flows_overall}，未点名提及 {data.nc_mentions}，点名推荐 {data.bc_recommendations}。</p>
     <p className="geo-note">以下为厂商历史汇总，未附逐条原答。选择主题可带到选题页。</p>
     {Object.entries(data.dimensions).map(([name, value]) => <p key={name}>{name.split('_')[0]} · {value}</p>)}
     {data.topics_nc_pct.toSorted((a,b) => a.chipshow_pct - b.chipshow_pct).map(t => <article key={t.id}>
       <strong>{t.topic}</strong>
       <p>自然提及 {t.chipshow_pct}% · 领先品牌 {t.leader}</p>
-      <Link to="/admin/studio/pitch" state={{ geoTopic: t.topic }}>带到选题</Link>
+      <Link to="/admin/studio/pitch" state={{ geoSite: packSiteByGeoKey(site)?.ownedDomain, geoTopic: t.topic }}>带到选题</Link>
     </article>)}
     <h3>原厂体检记录</h3>{data.ws_audit_blockers.map(item => <p key={item}>{item}</p>)}
   </section>;

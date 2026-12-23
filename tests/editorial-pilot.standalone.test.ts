@@ -35,6 +35,11 @@ test('a changed source snapshot or a stale version cannot inherit a handoff resu
   const changed = structuredClone(packet);
   changed.articles[0].body_text += ' Changed conditions.';
   assert.throws(() => packetSchema.parse(changed), /exported version/);
+  const legacy = structuredClone(response);
+  legacy.drafts[0].source.editorial_verified_at = null;
+  assert.equal(validateResponse(packet, legacy).drafts[0].source.editorial_verified_at, null);
+  legacy.drafts[0].source.editorial_verified_at = packet.created_at;
+  assert.throws(() => validateResponse(packet, legacy), /Source version mismatch/);
   for (const field of ['revision', 'url', 'published_at'] as const) {
     const stale = structuredClone(response);
     if (field === 'revision') stale.drafts[0].source.revision++;
@@ -99,7 +104,7 @@ test('a new process resumes a partial receive, replay keeps edits, changed outpu
 
 test('production prompt includes apply writing rules while preserving each existing output contract', async () => {
   const { promptText, promptVersion } = await import('../packages/backend/src/editorial/prompts.ts');
-  const rules = readFileSync('industry/prompts/rules-editorial-writing.md', 'utf8');
+  const rules = promptText('rules-editorial-writing');
   const values = { publishedDate: '2026-09-20', today: '2026-10-29', sourceName: 'Manufacturer', identity: '', title: 'Source title', body: 'Source body', post: 'Source post', kindName: '周报', span: '一周', sentences: '两句', chars: '160', sections: '', sectionsExample: '[]' };
   for (const name of ['understand', 'summarize-article', 'summarize-long-post', 'summarize-short-post', 'translate-body', 'translate-post', 'story-digest', 'report-period']) {
     const rendered = promptText(name, values);
@@ -126,7 +131,7 @@ test('old news packets stay neutral, brand pages use an explicit exact site and 
 });
 
 test('two real LED sources retain exact evidence and provide a self-contained handoff in a fresh process', () => {
-  const examples = JSON.parse(readFileSync('industry/writing/led-rule-examples.json', 'utf8')).examples;
+  const examples = JSON.parse(readFileSync('packs/chipshow/industry/writing/led-rule-examples.json', 'utf8')).examples;
   const real: Packet = packetSchema.parse({ ...packet, articles: examples.map((e: { source: Packet['articles'][number] }) => e.source), draft_article_ids: examples.map((e: { source: Packet['articles'][number] }) => e.source.binding.article_id) });
   assert.equal(real.articles.length, 2);
   const answer: Response = { ...response, decisions: real.articles.map(a => ({ article_id: a.binding.article_id, decision: 'KEEP', reason_zh: '厂商显示器件资料，可作中立行业选题' })), drafts: examples.map((e: { source: Packet['articles'][number]; example_zh: string; example_en: string; evidence_quotes: string[]; questions_zh: string[] }) => ({ source: e.source.binding, title_zh: e.source.title, title_en: e.source.title, review_zh: e.example_zh, body_en: e.example_en, evidence: e.evidence_quotes.map(quote => ({ claim: '原文事实或须确认的归属表述', quote })), questions_zh: e.questions_zh, keyword_hypothesis: 'hypothesis only', meta_description_en: 'Manufacturer component statements and their conditions.' })) };

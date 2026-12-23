@@ -1,11 +1,64 @@
 // Manual observations reuse the audit log. Missing observations never mean no human edits.
 import { z } from 'zod';
 import type { DraftStatus, ReviewObservationCategory } from '@aihot/contracts/studio-ledger';
-import { sql } from '../db.ts';
+import { sql, type Db } from '../db.ts';
+import type { EditorialDraft, EditorialConfirmation, EditorialIssues, Packet } from '@aihot/contracts/studio-handoff';
+import { editorialTopic, publicEnglishFindings } from '@aihot/site/editorial';
+import { refreshedBindings } from '../editorial/verified-material.ts';
+import { evaluateDraft } from './editorial-gate.ts';
+import { syncBriefSources } from './studio-brief-content.ts';
+import { draftContext } from './studio-handoff.ts';
+import { renderedCopyText } from './studio-reviewed-html.ts';
 import { audit, Conflict } from '../audit.ts';
 import { sha256 } from '../lib/ids.ts';
 
-export const documentIdentity = (d: Record<string, unknown>) => sha256(JSON.stringify([d.title_zh,d.title_en,d.review_zh,d.body_en,d.meta_description_en,d.keyword_hypothesis,d.news_status??'reported',d.questions_zh??[],d.source,d.figures??[],d.brief??null]));
+export const documentIdentity = (d: Record<string, unknown>) => sha256(JSON.stringify([d.title_zh,d.title_en,d.review_zh,d.body_en,d.meta_description_en,d.keyword_hypothesis,d.news_status??'reported',d.questions_zh??[],d.source,d.figures??[],d.brief??null,...(d.evidence_sync?[d.evidence_sync]:[])]));
+export async function currentDraftGate(packet: Packet, draft: EditorialDraft, id: string, db: Db = sql, chineseStale = false) {
+  const history=await db`SELECT document->>'body_en' AS en,document->>'review_zh' AS zh FROM studio_drafts WHERE status='approved' AND id<>${id}`;
+  const article=packet.articles.find(a=>a.binding.article_id===draft.source.article_id);
+  const topic=editorialTopic(`${article?.title ?? ''}\n${article?.body_text ?? ''}`);
+  const gate=evaluateDraft(packet,draft,{reviewLanguage:chineseStale?'en':undefined,publishedTexts:history.flatMap(r=>[r.en,r.zh]).filter(Boolean),newTopic:!!topic&&!history.some(r=>editorialTopic(`${r.en}\n${r.zh}`)===topic)});
+  const findings=[...gate.findings];
+  if(!draft.brief&&!draft.body_en.includes(draft.source.url)&&!(packet.pitch?.fragments_plan&&packet.pitch.output_type==='update'))findings.push({ruleId:'D1',severity:'BLOCK',field:'body_en',start:0,end:Math.min(300,draft.body_en.length),quote:draft.body_en.slice(0,300),reason:'英文稿缺少绑定原文链接；可以继续保存，交付前须补回出处。'});
+  for (const issue of publicEnglishFindings(draft, packet.writing?.site, renderedCopyText))
+    findings.push({ ruleId: 'D1', severity: 'BLOCK', ...issue });
+  return {...gate,findings,blocked:findings.some(f=>f.severity==='BLOCK')};
+}
+function matchingConfirmations(issues: EditorialIssues, records: unknown): EditorialConfirmation[] {
+  if (!Array.isArray(records)) return [];
+  return records.filter(c=>c&&issues.items.some(i=>i.confirmable&&i.id===c.issueId&&i.fingerprint===c.fingerprint));
+}
+export async function priorConfirmations(id: string, issues: EditorialIssues, db: Db = sql) {
+  const [record]=await db`SELECT after FROM audit_log WHERE subject=${`studio-draft:${id}`} AND action IN ('studio.draft.confirm','studio.draft.approve','studio.draft.sync-evidence') ORDER BY created_at DESC,id DESC LIMIT 1`;
+  return matchingConfirmations(issues,record?.after?.confirmations);
+}
+
+/** Explicitly synchronize one draft. No task writes, provider calls, or reuse of earlier approval. */
+export async function syncDraftEvidence(row: {id:string; version:number; task_id:string; status:string; document:Record<string,unknown>}, actor:string, tx:Db) {
+  const [task] = await tx`SELECT request FROM studio_tasks WHERE id=${row.task_id} FOR SHARE`;
+  const { packet, draft } = draftContext(task.request, row.document);
+  const bindings = await refreshedBindings(packet, draft, tx);
+  const byId = new Map(bindings.map(b => [b.article_id,b]));
+  let changed = false;
+  for (const article of packet.articles) {
+    const next = byId.get(article.binding.article_id);
+    if (!next || article.binding.editorial_verified_at === next.editorial_verified_at) continue;
+    article.binding = next;
+    changed = true;
+  }
+  if (!changed) return {id:row.id,status:row.status,version:row.version};
+  const next = draft.brief ? syncBriefSources(draft,packet) : {...draft,source:byId.get(draft.source.article_id)!};
+  const gate = await currentDraftGate(packet,next,row.id,tx);
+  const document = {...row.document, source:next.source, body_en:next.body_en, brief:next.brief,
+    evidence_sync:bindings, editorial_gate:gate};
+  await tx`UPDATE studio_drafts SET document=${tx.json(document)},version=version+1,status='in_review',
+    updated_by=${actor},updated_at=now(),reviewed_by=NULL,reviewed_at=NULL WHERE id=${row.id}`;
+  await audit(actor,'studio.draft.sync-evidence',`studio-draft:${row.id}`,null,
+    {version:row.version,status:row.status,source:draft.source,bindings:row.document.evidence_sync},
+    {version:row.version+1,status:'in_review',source:next.source,bindings,confirmations:[]},{db:tx});
+  return {id:row.id,status:'in_review',version:row.version+1};
+}
+
 export const reviewObservationCategorySchema = z.enum(['verify_source', 'rewrite_candidate', 'ui_operation', 'specialist_check']);
 export const observation = z.object({ version:z.number().int().positive(),substantive:z.boolean(),categories:z.array(z.enum(['fact','attribution','conclusion','title','format'])),
   category: reviewObservationCategorySchema.nullable().optional(),
