@@ -128,6 +128,8 @@ test('one-click publication retains manual draft state, reads back, corrects and
     await assert.rejects(actOnStudioPublishingReview(id, {action:'correct',
       content:'<p>Source: <a href="' + url + '?ref=newsletter">Other report</a>.</p>'},actor),blocked);
   }
+  await assert.rejects(actOnStudioPublishingReview(id, {action:'correct',
+    content:'<p>Compare the <a href="'+spareUrl.replace('https:', 'http:')+'?ref=newsletter">other report</a> before selection.</p>'},actor),/核验|快照|HTTPS/);
   assert.deepEqual(posts.get(p.id), earlier, 'an unverified secondary source cannot be introduced by correction');
   const unsafeCorrection = '<p>Check the drawing. ' + 'This controller delivers an unverified output of 9755 nits. '.repeat(4) + '</p>';
   await assert.rejects(actOnStudioPublishingReview(id,{action:'correct',content:unsafeCorrection},actor),/可保留正文不足/);

@@ -712,6 +712,15 @@ test('a 200 shell or truncated body cannot be used for live verification', async
 test('a comparison binds each claim to its model, including Chinese clauses and mixed manual revisions', () => {
   const check=(copy:string,quote:string)=>unsupportedClaims(copy,[quote],true,new Set());
   const evidence='MX40 Pro offers 5000 nits, while MX80 Pro offers 7500 nits.';
+  for (const source of [
+    'MX40 Pro offers 5000 nits, compared with 7500 nits for the MX80 Pro.',
+    'MX40 Pro offers 5000 nits versus 7500 nits on the MX80 Pro.',
+    'MX40 Pro 亮度 5000 尼特，7500 尼特对应 MX80 Pro。',
+  ]) {
+    assert.ok(check('MX40 Pro offers 7500 nits.',source).length,source);
+    assert.deepEqual(check('MX80 Pro offers 7500 nits.',source),[],source);
+    assert.deepEqual(check(source,evidence),[],source);
+  }
   assert.ok(check('According to the manufacturer, MX40 Pro offers 7500 nits.',evidence).length);
   assert.deepEqual(check(evidence,'MX40 Pro offers 5000 nits. MX80 Pro offers 7500 nits.'),[]);
   assert.deepEqual(check('MX40 Pro 亮度为 5000 尼特，MX80 Pro 亮度为 7500 尼特。',evidence),[]);

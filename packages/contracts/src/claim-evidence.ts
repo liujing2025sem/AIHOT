@@ -61,9 +61,15 @@ function claimSubjects(text: string, start: number, end: number, inherit = false
     // Do not infer a shared specification from an unpaired comparison.
     return [];
   }
-  const next = groups.find(g => g.start >= left.length + end - start);
-  if (next && /^\s*(?:for|on|用于|对应)\s*$/i.test(sentence.slice(left.length + end - start,next.start))) return next.names;
-  return (groups.findLast(g => g.start < left.length + end - start) ?? groups[0]).names;
+  const claimEnd = left.length + end - start;
+  const previous = groups.findLast(g => g.start < claimEnd);
+  const next = groups.find(g => g.start >= claimEnd);
+  if (!previous) return groups[0].names;
+  if (!next) return previous.names;
+  // "5000 nits, compared with 7500 nits for the B model" puts the second subject after the value.
+  const connector = sentence.slice(claimEnd, next.start).trim();
+  if (/^(?:(?:for|on|in|from|by)(?:\s+(?:the|an?|this|that|our|its))?|用于|对应|适用于|来自)$/i.test(connector)) return next.names;
+  return previous.names;
 }
 
 // Compare the quantity as written. Neither a currency nor an area denominator can be inferred.

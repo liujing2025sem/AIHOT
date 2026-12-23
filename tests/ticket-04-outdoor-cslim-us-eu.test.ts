@@ -196,7 +196,10 @@ test('PG17 compiles two independently reviewed work items without release or net
     const localPost = await deriveStudioSocial(regionalPost, 'Local outdoor review');
     assert.equal(localPost.document.blog_url,approvedReview.canonicalUrl);
     const cn=await deriveStudioSocial({...regionalPost, language:'zh'},'Local outdoor review');
-    for (const invalid of ['https://www.chipshow.com/other/', approvedReview.canonicalUrl+'?email=buyer%40example.test']) {
+    for (const invalid of ['https://www.chipshow.com/other/',approvedReview.canonicalUrl+'?email=buyer%40example.test',
+      approvedReview.canonicalUrl+'，另见：https://www.chipshow.com/other/',
+      approvedReview.canonicalUrl+'。原文：https://www.chipshow.com/other/',
+      approvedReview.canonicalUrl+';https://www.chipshow.com/other/']) {
       await assert.rejects(saveStudioSocial(cn.id,{version:cn.version,title:'选型备忘',body:'阅读全文：'+invalid,
         blog_url:approvedReview.canonicalUrl},'Local outdoor review'),/站点|链接|个人信息/);
     }
