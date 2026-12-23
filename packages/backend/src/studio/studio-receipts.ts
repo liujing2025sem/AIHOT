@@ -20,7 +20,8 @@ const sourceEvidence = z.object({
 // Historical links also use alternate schemes and www. Keep that identity, after removing
 // the same tracking parameters as the editorial check. Model selectors and PDF pages survive.
 function citationKey(raw: string) {
-  const parsed = inspectCanonicalSourceUrl(raw, ACTIVE_PACK.slot3Sources.registeredCmsQueryKeys);
+  // Only use the scheme alias for matching. The actual source still has to pass HTTPS verification.
+  const parsed = inspectCanonicalSourceUrl(raw.replace(/^http:/i,'https:'), ACTIVE_PACK.slot3Sources.registeredCmsQueryKeys);
   return canonicalUrl(parsed.ok ? parsed.canonicalUrl + (parsed.locator ?? '') : raw);
 }
 

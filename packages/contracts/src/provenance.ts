@@ -508,7 +508,8 @@ const urlSlot = (inspected: { canonicalUrl: string; locator: string | null }) =>
 
 /** Use the same rendered link boundaries for attribution and for source checks. */
 export function inlineSourceUrls(text: string): string[] {
-  const url = /https?:\/\/[^\s<>"'\]]+/gi;
+  // Chinese prose and lists often have no whitespace between consecutive links.
+  const url = /https?:\/\/(?:(?!https?:\/\/)[^\s<>"'\]，。；！？、：）】》“”‘’])+/gi;
   return Array.from(text.matchAll(url), m => {
     let cleaned = m[0].replace(/&amp;/gi, '&').replace(/[.,;:!?，。；！？]+$/, '');
     while (cleaned.endsWith(')') && (cleaned.match(/\)/g)?.length ?? 0) > (cleaned.match(/\(/g)?.length ?? 0)) {
