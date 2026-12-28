@@ -1,0 +1,1 @@
+CREATE INDEX CONCURRENTLY IF NOT EXISTS geo_hub_articles_search ON geo_hub_articles USING gin (to_tsvector('english', title_en || ' ' || tldr_en || ' ' || body_en || ' ' || meta_description_en || ' ' || keyword_hypothesis));

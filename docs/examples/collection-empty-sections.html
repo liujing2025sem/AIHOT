@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>集合页空模块回放</title>
+<style>
+  :root { color: #153931; background: #f6f8f6; font: 16px/1.6 system-ui, sans-serif; }
+  * { box-sizing: border-box; }
+  body { max-width: 940px; margin: auto; padding: 24px clamp(16px, 4vw, 36px); }
+  h1, h2, p { margin: 0; }
+  h1 { font-size: clamp(24px, 4vw, 36px); line-height: 1.25; }
+  h2 { font-size: 19px; }
+  .muted { color: #466158; font-size: 14px; margin: 8px 0 16px; }
+  button, select { padding: 8px 12px; border: 1px solid #67867c; background: white; color: inherit; font: inherit; min-height: 44px; max-width: 100%; }
+  button { cursor: pointer; color: #fff; background: #00614d; }
+  button:hover { background: #10473e; }
+  :focus-visible { outline: 3px solid #a04708; outline-offset: 3px; }
+  .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+  label { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-height: 44px; }
+  input[type="checkbox"] { width: 20px; height: 20px; accent-color: #00614d; }
+  .sample input[type="reset"] { min-height: 44px; font: inherit; color: inherit; background: white; border: 1px solid #42645a; }
+  output { display: block; margin: 18px 0 4px; font-weight: 650; }
+  #readout { min-height: 52px; }
+  #main { margin-top: 16px; border: 1px solid #b7ccc2; background: #fff; }
+  .cue { padding: 14px 18px; background: #e2efe9; }
+  .yg-section { padding: 80px 18px; }
+  .yg-recommend-product { background: #f3f7f6; }
+  .yg-section-header { margin-bottom: 40px; }
+  .yg-image-with-text-text { margin-top: 12px; }
+  .slide-nav svg { display: none; }
+  .sample { padding: 12px; background: #d2ece2; }
+  .sample svg { display: block; width: min(100%, 260px); margin-inline: auto; }
+  details { margin: 16px 0; }
+  summary { cursor: pointer; min-height: 44px; color: #00614d; font-weight: 650; }
+  @media (max-width: 600px) {
+    .yg-section { padding-block: 50px; }
+    .yg-section-header { margin-bottom: 26px; }
+    .yg-item { display: grid; gap: 24px; }
+    .slide-nav { height: 50px; }
+  }
+</style>
+<style id="site-rules">
+#main .yg-recommend-product:not(:has(.swiper-wrapper *)){display:none}
+#main .yg-image-with-text:not(:has(.yg-item-wrapper *)){display:none}
+</style>
+</head>
+<body>
+<h1>列表结束后，读者能接着看选型说明吗？</h1>
+<p class="muted">离线回放。用两个简化的空容器再现现场高度，不连接网站或后台。尺寸是复现样例，不是通用间距标准。</p>
+<div class="actions">
+  <label>模块状态
+    <select id="scenario">
+      <option value="empty">两个都空</option>
+      <option value="cards">只补推荐产品</option>
+      <option value="copy">只补图文</option>
+      <option value="both">两处都有内容</option>
+      <option value="graphic">只有图示，没有文字</option>
+      <option value="form">只有表单控件</option>
+      <option value="defer">数据尚未返回</option>
+      <option value="item">图文条目有框架但没填内容</option>
+      <option value="placeholder">空段落和占位节点</option>
+      <option value="text">只有文本节点</option>
+      <option value="hidden">只有隐藏元素</option>
+    </select>
+  </label>
+  <label><input id="enabled" type="checkbox" checked>启用原页隐藏规则</label>
+  <button id="resolve" type="button" hidden>模拟内容到达</button>
+  <button id="reset" type="button">清空模块</button>
+</div>
+<output aria-live="polite" id="result"></output>
+<p id="readout"></p>
+<main id="main">
+  <div class="cue">产品列表末尾 · 分页</div>
+  <section class="yg-recommend-product yg-section">
+    <div class="yg-section-header"></div>
+    <div class="swiper-wrapper"></div>
+    <div class="slide-nav"><svg aria-hidden="true"></svg></div>
+  </section>
+  <section class="yg-image-with-text yg-section">
+    <div class="yg-item-wrapper"></div>
+  </section>
+  <section class="cue"><h2>按安装方式选择产品</h2><p>实际量的是两个可选模块占用的高度。正常的分段留白、目录和询盘控件另计。</p></section>
+</main>
+<template id="diagram">
+  <div class="sample"><svg viewBox="0 0 260 112" role="img" aria-label="两列三行箱体正面示意">
+    <rect width="260" height="112" rx="3" fill="#164e44"/>
+    <path d="M130 0v112M0 37h260M0 75h260" stroke="#9cdebf" stroke-width="3"/>
+  </svg></div>
+</template>
+<template id="empty-item">
+  <div class="yg-item">
+    <div class="yg-image-with-text-image"></div>
+    <div class="yg-image-with-text-content">
+      <h2></h2>
+      <div class="yg-image-with-text-text"></div>
+    </div>
+  </div>
+</template>
+<template id="form">
+  <form class="sample" aria-label="内部表单示意">
+    <input type="checkbox" aria-label="需要安装尺寸表">
+    <input type="reset" value="清除此勾选">
+  </form>
+</template>
+<details><summary>哪些情况需要人工复核？</summary><p>原规则检查内容槽里有没有后代元素。空段落、隐藏元素和占位节点也会被算成内容。直接文本不会被匹配。仅有图像、视频、按钮或表单时，不能因为没有文字就判空。延迟加载的内容应等渲染稳定后再核对。</p></details>
+<script>
+  const pick = selector => document.querySelector(selector);
+  const scenario = pick('#scenario');
+  const enabled = pick('#enabled');
+  const cards = pick('.swiper-wrapper');
+  const copy = pick('.yg-item-wrapper');
+  const sections = [...document.querySelectorAll('.yg-section')];
+  function item(label) {
+    const node = document.createElement('div');
+    node.className = 'sample';
+    node.textContent = label;
+    return node;
+  }
+  function explain() {
+    const heights = sections.map(el => el.offsetHeight);
+    const names = ['推荐产品', '图文展示'];
+    pick('#result').textContent = names.map((name, i) => name + ' ' + heights[i] + ' px').join(' · ');
+    const total = heights[0] + heights[1];
+    if (scenario.value === 'defer') {
+      pick('#readout').textContent = '尚在等待内容。点击“模拟内容到达”后，图文模块应重新出现。';
+      return;
+    }
+    if (scenario.value === 'item') {
+      pick('#readout').textContent = '图文条目和标题节点都在，但没有文字或媒体。原页规则仍会保留空壳。';
+      return;
+    }
+    if (scenario.value === 'empty') {
+      pick('#readout').textContent = total ? '无内容的外层仍占 ' + total + ' px。' : '两个空模块均不占位。';
+      return;
+    }
+    const caution = ['text', 'placeholder', 'hidden'].includes(scenario.value);
+    pick('#readout').textContent = caution
+      ? '边界样例。请对照实际能读到的内容，检查是否出现空壳占位或正文误隐藏。'
+      : '只有包含有效内容的模块才需要恢复。核对示例内容是否出现。';
+  }
+  function render() {
+    pick('#site-rules').sheet.disabled = !enabled.checked;
+    pick('#resolve').hidden = scenario.value !== 'defer';
+    cards.replaceChildren();
+    copy.replaceChildren();
+    switch (scenario.value) {
+      case 'item':
+        copy.append(pick('#empty-item').content.cloneNode(true));
+        break;
+      case 'graphic':
+        copy.append(pick('#diagram').content.cloneNode(true));
+        break;
+      case 'form':
+        copy.append(pick('#form').content.cloneNode(true));
+        break;
+      case 'defer':
+        break;
+      case 'both':
+      case 'cards':
+        cards.append(item('已补入推荐产品卡片'));
+        if (scenario.value === 'both') copy.append(item('已补入安装场景说明'));
+        break;
+      case 'copy':
+        copy.append(item('已补入安装场景说明'));
+        break;
+      case 'placeholder':
+        cards.append(document.createElement('span'));
+        copy.append(document.createElement('p'));
+        break;
+      case 'hidden': {
+        const hidden = item('尚未展示');
+        hidden.hidden = true;
+        copy.append(hidden);
+        break;
+      }
+      case 'text':
+        copy.textContent = '这段是有效文字，但没有元素包裹。';
+        break;
+      case 'empty':
+        break;
+      default:
+        throw new Error('未知样例');
+    }
+    explain();
+  }
+  scenario.addEventListener('change', render);
+  enabled.addEventListener('change', render);
+  pick('#resolve').addEventListener('click', () => { scenario.value = 'graphic'; render(); });
+  pick('#reset').addEventListener('click', () => { scenario.value = 'empty'; render(); });
+  window.addEventListener('resize', explain);
+  render();
+</script>
+</body>
+</html>

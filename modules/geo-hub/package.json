@@ -1,0 +1,17 @@
+{
+  "name": "@aihot/geo-hub",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./module": "./module.ts",
+    "./server": "./server.ts",
+    "./web": "./web.tsx",
+    "./backend/*": "./backend/*.ts"
+  },
+  "dependencies": {
+    "@aihot/api": "*",
+    "@aihot/backend": "*",
+    "@aihot/contracts": "*",
+    "zod": "4.6.5"
+  }
+}
