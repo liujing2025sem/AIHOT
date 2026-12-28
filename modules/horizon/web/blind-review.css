@@ -1,0 +1,334 @@
+.br-room {
+  font-size: 15px;
+  line-height: 1.68;
+  overflow-wrap: anywhere;
+}
+.br-room h2 {
+  font-size: clamp(22px, 1.9vw, 30px);
+  font-weight: 590;
+  line-height: 1.43;
+  letter-spacing: -0.025em;
+}
+.br-room h3 {
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+.br-room p,
+.br-room time {
+  color: var(--ink-3);
+}
+.br-room :is(a:not(.br-history a), button:not(:disabled), summary, label:has(input)) {
+  cursor: pointer;
+}
+.br-room :focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.br-topic {
+  margin-bottom: 22px;
+}
+.br-topic details {
+  margin-top: 8px;
+}
+.br-topic summary {
+  color: var(--accent-ink);
+  font-size: 14px;
+  font-weight: 530;
+  padding-block: 6px;
+}
+.br-topic code {
+  font-size: 13px;
+}
+.br-sheets,
+.br-new {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--desk-gap);
+  margin-bottom: var(--desk-gap);
+}
+.br-room :is(.br-sheets article, .br-new > *, .br-ballot, .br-end, .br-history, .br-welcome) {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  padding: clamp(20px, 2vw, 34px);
+}
+.br-sheets article {
+  max-height: 55dvh;
+  overflow: auto;
+  scrollbar-gutter: stable;
+}
+.br-sheets article h3 {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--ink-3);
+  font-size: 14px;
+  font-weight: 520;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 12px;
+}
+.br-sheets h3 span {
+  color: var(--ink);
+  font-size: 26px;
+  font-weight: 500;
+  line-height: 1;
+}
+.br-sheets article p {
+  white-space: pre-line;
+  font-size: 17px;
+  line-height: 1.66;
+  color: var(--ink-2);
+  margin-top: 20px;
+}
+[data-studio-look='touring'] .br-sheets article p {
+  font:
+    19px/1.6 Georgia,
+    serif;
+}
+.br-switch {
+  display: none;
+}
+.br-ballot header,
+.br-ballot footer,
+.br-history a,
+.br-history a span,
+.br-room .br-download,
+.br-sources a,
+.br-welcome a {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.br-ballot header,
+.br-ballot footer {
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+.br-ballot header span,
+.br-ballot footer span {
+  font-size: 14px;
+  color: var(--ink-3);
+}
+.br-ballot > div {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 18px;
+  margin: 19px 0 22px;
+}
+.br-ballot fieldset {
+  display: flex;
+  min-width: 0;
+  padding: 0;
+  gap: 1px;
+}
+.br-ballot legend {
+  font-size: 14px;
+  font-weight: 550;
+  margin-bottom: 8px;
+}
+.br-ballot label {
+  flex: 1;
+}
+.br-ballot label span,
+.br-switch button {
+  display: block;
+  text-align: center;
+  background: var(--well);
+  font-size: 14px;
+  padding: 11px 0;
+  white-space: nowrap;
+}
+.br-ballot input:checked + span,
+.br-switch button[aria-pressed='true'] {
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+.br-ballot input:focus-visible + span {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.br-ballot input:not(:checked) + span:hover {
+  background: var(--accent-soft);
+}
+.br-end table {
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  font-size: 14px;
+}
+.br-end table :is(th, td) {
+  padding: 10px 5px;
+  border-top: 1px solid var(--line);
+}
+.br-end table th {
+  font-weight: 550;
+}
+.br-end thead th,
+.br-end caption {
+  color: var(--ink-3);
+}
+.br-end table tr > :first-child,
+.br-end caption {
+  text-align: left;
+}
+.br-end caption {
+  padding: 20px 0 6px;
+  font-size: 13px;
+}
+.br-history {
+  margin-top: 12px;
+}
+.br-history li + li,
+.br-sources li + li {
+  border-top: 1px solid var(--line);
+}
+.br-history a {
+  min-height: 58px;
+  padding-block: 12px;
+}
+.br-history span,
+.br-sources a,
+.br-download,
+.br-welcome a {
+  color: var(--accent-ink);
+  font-size: 14px;
+  font-weight: 550;
+}
+.br-history strong {
+  flex: 1;
+  font-size: 16px;
+  font-weight: 550;
+}
+.br-history time {
+  font-size: 13px;
+  margin-right: 20px;
+}
+.br-history a:hover strong {
+  color: var(--accent-ink);
+}
+.br-room .br-welcome {
+  background: var(--accent-softer);
+  padding: 32px 36px;
+  margin-bottom: 24px;
+}
+.br-welcome > svg {
+  color: var(--accent-ink);
+  margin-bottom: 12px;
+}
+.br-welcome p {
+  margin-top: 8px;
+}
+.br-welcome a,
+.br-download {
+  width: fit-content;
+  min-height: 44px;
+  gap: 4px;
+  margin-top: 12px;
+}
+.br-new label {
+  display: block;
+  margin-block: 16px;
+  font-weight: 550;
+}
+.br-new textarea,
+.br-new input {
+  width: 100%;
+  background: var(--surface-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-control);
+  font-size: 16px;
+  min-height: 42px;
+  margin-top: 8px;
+  padding: 12px;
+  font-weight: 400;
+}
+.br-new input::file-selector-button {
+  margin-right: 8px;
+  color: var(--accent-ink);
+}
+.br-new p {
+  margin-block: 14px;
+  font-size: 14px;
+}
+.br-sources li {
+  padding-block: 12px;
+}
+.br-sources a {
+  font-size: 16px;
+  line-height: 1.55;
+}
+.br-sources svg {
+  flex: none;
+}
+.br-sources li span {
+  color: var(--ink-3);
+  font-size: 13px;
+}
+.br-sources p {
+  max-width: 75ch;
+  line-height: 1.65;
+  color: var(--ink-2);
+  margin-block: 6px;
+}
+@media (max-width: 1130px) {
+  .br-ballot > div {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (max-width: 790px) {
+  .br-sheets,
+  .br-new {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .br-sheets article[data-visible='false'] {
+    display: none;
+  }
+  .br-switch {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1px;
+    margin-bottom: 10px;
+  }
+  .br-sheets article {
+    max-height: 52dvh;
+  }
+  .br-ballot > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+  .br-ballot header {
+    gap: 4px;
+  }
+  .br-ballot fieldset {
+    display: grid;
+    grid-template-columns: minmax(86px, 1.3fr) repeat(3, minmax(0, 1fr));
+    align-items: center;
+  }
+  .br-ballot legend {
+    float: left;
+    padding-right: 8px;
+    margin: 0;
+  }
+  .br-end table {
+    font-size: 12px;
+  }
+  .br-end table :is(th, td) {
+    padding: 9px 3px;
+  }
+  .br-history a {
+    display: grid;
+    grid-template-columns: 1fr auto;
+  }
+  .br-history strong {
+    grid-column: 1/-1;
+    grid-row: 1;
+  }
+  .br-sheets article p {
+    font-size: 16px;
+    margin-top: 12px;
+  }
+  .br-room .br-welcome {
+    padding: 22px;
+  }
+}
