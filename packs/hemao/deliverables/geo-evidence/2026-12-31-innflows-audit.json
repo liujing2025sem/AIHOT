@@ -1,0 +1,745 @@
+{
+  "schema": "innflows-audit/1",
+  "capturedAt": "2026-12-31T03:52:43.026Z",
+  "provider": {
+    "name": "@innflows/ai-readiness-audit",
+    "version": "0.4.0"
+  },
+  "targets": [
+    {
+      "url": "http://www.hemaokj.com",
+      "origin": "http://www.hemaokj.com",
+      "observedAt": "2026-12-31T03:52:21.049Z",
+      "score": 78,
+      "passed": 7,
+      "total": 9,
+      "checks": [
+        {
+          "id": "http_status",
+          "name": "Target Page Reachability",
+          "status": "pass",
+          "detail": "HTTP 200 OK",
+          "specRef": "AR-FIND-01",
+          "specLevel": "MUST"
+        },
+        {
+          "id": "indexable",
+          "name": "Indexability Directive",
+          "status": "pass",
+          "detail": "Page allows search indexing"
+        },
+        {
+          "id": "ssr_text",
+          "name": "SSR HTML Text Extractability",
+          "status": "pass",
+          "detail": "2955 visible characters in initial HTML",
+          "specRef": "AR-READ-01",
+          "specLevel": "MUST"
+        },
+        {
+          "id": "canonical",
+          "name": "Canonical URL",
+          "status": "warn",
+          "detail": "Missing <link rel='canonical'>"
+        },
+        {
+          "id": "meta_tags",
+          "name": "Title & Meta Description",
+          "status": "pass",
+          "detail": "Title (13 chars) & meta description present"
+        },
+        {
+          "id": "json_ld",
+          "name": "Schema.org JSON-LD",
+          "status": "warn",
+          "detail": "No application/ld+json structured data found",
+          "specRef": "AR-READ-08",
+          "specLevel": "SHOULD"
+        },
+        {
+          "id": "soft_404",
+          "name": "Accurate HTTP 404 Status",
+          "status": "pass",
+          "detail": "Missing path returned HTTP 404 (accurate non-200 status)",
+          "specRef": "AR-READ-02",
+          "specLevel": "MUST"
+        },
+        {
+          "id": "ai_crawlers",
+          "name": "AI Crawler Access (robots.txt)",
+          "status": "pass",
+          "detail": "All 12 checked AI crawler & control tokens allowed",
+          "specRef": "AR-FIND-01",
+          "specLevel": "MUST"
+        },
+        {
+          "id": "llms_txt",
+          "name": "llms.txt Machine Summary",
+          "status": "info",
+          "detail": "/llms.txt not found or empty (optional — not required for AI search citations; mainly used by coding/MCP agents)",
+          "specRef": "AR-READ-07",
+          "specLevel": "SHOULD"
+        },
+        {
+          "id": "sitemap_xml",
+          "name": "XML Sitemap",
+          "status": "pass",
+          "detail": "/sitemap.xml present (127 URLs)",
+          "specRef": "AR-FIND-03",
+          "specLevel": "SHOULD"
+        },
+        {
+          "id": "ai_catalog",
+          "name": "AI Discovery Catalog (.well-known)",
+          "status": "info",
+          "detail": "/.well-known/ai-catalog.json not published (optional AgentReady MAY for advertising MCP, OpenAPI, llms.txt & skills)",
+          "specRef": "AR-FIND-04",
+          "specLevel": "MAY"
+        }
+      ],
+      "llms": {
+        "validSpec": false,
+        "httpStatus": 404,
+        "linksCount": 0,
+        "sampledFailures": 0,
+        "issues": [
+          "http://www.hemaokj.com/llms.txt returned HTTP 404"
+        ],
+        "linkedFromPage": false
+      },
+      "schemaGraph": {
+        "uniqueTypes": [],
+        "missingRecommendedTypes": [
+          "Organization",
+          "WebSite",
+          "SoftwareApplication | Product | Article"
+        ],
+        "danglingIdReferences": []
+      },
+      "crawler": {
+        "browserStatus": 200,
+        "checked": 9,
+        "failures": [],
+        "requiresCdnLogConfirmation": false
+      }
+    },
+    {
+      "url": "https://www.derflex.com/tpu-fabric.html",
+      "origin": "https://www.derflex.com",
+      "observedAt": "2026-12-31T03:52:24.957Z",
+      "score": 78,
+      "passed": 7,
+      "total": 9,
+      "checks": [
+        {
+          "id": "http_status",
+          "name": "Target Page Reachability",
+          "status": "pass",
+          "detail": "HTTP 200 OK",
+          "specRef": "AR-FIND-01",
+          "specLevel": "MUST"
+        },
+        {
+          "id": "indexable",
+          "name": "Indexability Directive",
+          "status": "pass",
+          "detail": "Page allows search indexing"
+        },
+        {
+          "id": "ssr_text",
+          "name": "SSR HTML Text Extractability",
+          "status": "pass",
+          "detail": "16832 visible characters in initial HTML",
+          "specRef": "AR-READ-01",
+          "specLevel": "MUST"
+        },
+        {
+          "id": "canonical",
+          "name": "Canonical URL",
+          "status": "pass",
+          "detail": "https://www.derflex.com/tpu-fabric.html"
+        },
+        {
+          "id": "meta_tags",
+          "name": "Title & Meta Description",
+          "status": "pass",
+          "detail": "Title (80 chars) & meta description present"
+        },
+        {
+          "id": "json_ld",
+          "name": "Schema.org JSON-LD",
+          "status": "pass",
+          "detail": "Detected Organization, WebSite, SearchAction, BreadcrumbList, ListItem, Product, Brand, PropertyValue, FAQPage, Question, Answer with @id (5)",
+          "specRef": "AR-READ-08",
+          "specLevel": "SHOULD"
+        },
+        {
+          "id": "soft_404",
+          "name": "Accurate HTTP 404 Status",
+          "status": "pass",
+          "detail": "Missing path returned HTTP 404 (accurate non-200 status)",
+          "specRef": "AR-READ-02",
+          "specLevel": "MUST"
+        },
+        {
+          "id": "ai_crawlers",
+          "name": "AI Crawler Access (robots.txt)",
+          "status": "warn",
+          "detail": "/robots.txt returned HTTP 404",
+          "specRef": "AR-FIND-01",
+          "specLevel": "MUST"
+        },
+        {
+          "id": "llms_txt",
+          "name": "llms.txt Machine Summary",
+          "status": "info",
+          "detail": "/llms.txt not found or empty (optional — not required for AI search citations; mainly used by coding/MCP agents)",
+          "specRef": "AR-READ-07",
+          "specLevel": "SHOULD"
+        },
+        {
+          "id": "sitemap_xml",
+          "name": "XML Sitemap",
+          "status": "warn",
+          "detail": "/sitemap.xml missing or invalid (HTTP 404)",
+          "specRef": "AR-FIND-03",
+          "specLevel": "SHOULD"
+        },
+        {
+          "id": "ai_catalog",
+          "name": "AI Discovery Catalog (.well-known)",
+          "status": "info",
+          "detail": "/.well-known/ai-catalog.json not published (optional AgentReady MAY for advertising MCP, OpenAPI, llms.txt & skills)",
+          "specRef": "AR-FIND-04",
+          "specLevel": "MAY"
+        }
+      ],
+      "llms": {
+        "validSpec": false,
+        "httpStatus": 404,
+        "linksCount": 0,
+        "sampledFailures": 0,
+        "issues": [
+          "https://www.derflex.com/llms.txt returned HTTP 404"
+        ],
+        "linkedFromPage": false
+      },
+      "schemaGraph": {
+        "uniqueTypes": [
+          "Organization",
+          "WebSite",
+          "SearchAction",
+          "BreadcrumbList",
+          "ListItem",
+          "Product",
+          "Brand",
+          "PropertyValue",
+          "FAQPage",
+          "Question",
+          "Answer"
+        ],
+        "missingRecommendedTypes": [],
+        "danglingIdReferences": []
+      },
+      "crawler": {
+        "browserStatus": 200,
+        "checked": 9,
+        "failures": [],
+        "requiresCdnLogConfirmation": false
+      }
+    },
+    {
+      "url": "https://www.derflex.com",
+      "origin": "https://www.derflex.com",
+      "observedAt": "2026-12-31T03:52:27.421Z",
+      "score": 56,
+      "passed": 5,
+      "total": 9,
+      "checks": [
+        {
+          "id": "http_status",
+          "name": "Target Page Reachability",
+          "status": "pass",
+          "detail": "HTTP 200 OK",
+          "specRef": "AR-FIND-01",
+          "specLevel": "MUST"
+        },
+        {
+          "id": "indexable",
+          "name": "Indexability Directive",
+          "status": "pass",
+          "detail": "Page allows search indexing"
+        },
+        {
+          "id": "ssr_text",
+          "name": "SSR HTML Text Extractability",
+          "status": "pass",
+          "detail": "7002 visible characters in initial HTML",
+          "specRef": "AR-READ-01",
+          "specLevel": "MUST"
+        },
+        {
+          "id": "canonical",
+          "name": "Canonical URL",
+          "status": "warn",
+          "detail": "Missing <link rel='canonical'>"
+        },
+        {
+          "id": "meta_tags",
+          "name": "Title & Meta Description",
+          "status": "pass",
+          "detail": "Title (43 chars) & meta description present"
+        },
+        {
+          "id": "json_ld",
+          "name": "Schema.org JSON-LD",
+          "status": "warn",
+          "detail": "No application/ld+json structured data found",
+          "specRef": "AR-READ-08",
+          "specLevel": "SHOULD"
+        },
+        {
+          "id": "soft_404",
+          "name": "Accurate HTTP 404 Status",
+          "status": "pass",
+          "detail": "Missing path returned HTTP 404 (accurate non-200 status)",
+          "specRef": "AR-READ-02",
+          "specLevel": "MUST"
+        },
+        {
+          "id": "ai_crawlers",
+          "name": "AI Crawler Access (robots.txt)",
+          "status": "warn",
+          "detail": "/robots.txt returned HTTP 404",
+          "specRef": "AR-FIND-01",
+          "specLevel": "MUST"
+        },
+        {
+          "id": "llms_txt",
+          "name": "llms.txt Machine Summary",
+          "status": "info",
+          "detail": "/llms.txt not found or empty (optional — not required for AI search citations; mainly used by coding/MCP agents)",
+          "specRef": "AR-READ-07",
+          "specLevel": "SHOULD"
+        },
+        {
+          "id": "sitemap_xml",
+          "name": "XML Sitemap",
+          "status": "warn",
+          "detail": "/sitemap.xml missing or invalid (HTTP 404)",
+          "specRef": "AR-FIND-03",
+          "specLevel": "SHOULD"
+        },
+        {
+          "id": "ai_catalog",
+          "name": "AI Discovery Catalog (.well-known)",
+          "status": "info",
+          "detail": "/.well-known/ai-catalog.json not published (optional AgentReady MAY for advertising MCP, OpenAPI, llms.txt & skills)",
+          "specRef": "AR-FIND-04",
+          "specLevel": "MAY"
+        }
+      ],
+      "llms": {
+        "validSpec": false,
+        "httpStatus": 404,
+        "linksCount": 0,
+        "sampledFailures": 0,
+        "issues": [
+          "https://www.derflex.com/llms.txt returned HTTP 404"
+        ],
+        "linkedFromPage": false
+      },
+      "schemaGraph": {
+        "uniqueTypes": [],
+        "missingRecommendedTypes": [
+          "Organization",
+          "WebSite",
+          "SoftwareApplication | Product | Article"
+        ],
+        "danglingIdReferences": []
+      },
+      "crawler": {
+        "browserStatus": 200,
+        "checked": 9,
+        "failures": [],
+        "requiresCdnLogConfirmation": false
+      }
+    },
+    {
+      "url": "https://www.rivertex.com",
+      "origin": "https://www.rivertex.com",
+      "observedAt": "2026-12-31T03:52:35.090Z",
+      "score": 78,
+      "passed": 7,
+      "total": 9,
+      "checks": [
+        {
+          "id": "http_status",
+          "name": "Target Page Reachability",
+          "status": "pass",
+          "detail": "HTTP 200 OK",
+          "specRef": "AR-FIND-01",
+          "specLevel": "MUST"
+        },
+        {
+          "id": "indexable",
+          "name": "Indexability Directive",
+          "status": "pass",
+          "detail": "Page allows search indexing"
+        },
+        {
+          "id": "ssr_text",
+          "name": "SSR HTML Text Extractability",
+          "status": "pass",
+          "detail": "4146 visible characters in initial HTML",
+          "specRef": "AR-READ-01",
+          "specLevel": "MUST"
+        },
+        {
+          "id": "canonical",
+          "name": "Canonical URL",
+          "status": "warn",
+          "detail": "Missing <link rel='canonical'>"
+        },
+        {
+          "id": "meta_tags",
+          "name": "Title & Meta Description",
+          "status": "pass",
+          "detail": "Title (49 chars) & meta description present"
+        },
+        {
+          "id": "json_ld",
+          "name": "Schema.org JSON-LD",
+          "status": "warn",
+          "detail": "No application/ld+json structured data found",
+          "specRef": "AR-READ-08",
+          "specLevel": "SHOULD"
+        },
+        {
+          "id": "soft_404",
+          "name": "Accurate HTTP 404 Status",
+          "status": "pass",
+          "detail": "Missing path returned HTTP 404 (accurate non-200 status)",
+          "specRef": "AR-READ-02",
+          "specLevel": "MUST"
+        },
+        {
+          "id": "ai_crawlers",
+          "name": "AI Crawler Access (robots.txt)",
+          "status": "pass",
+          "detail": "All 12 checked AI crawler & control tokens allowed",
+          "specRef": "AR-FIND-01",
+          "specLevel": "MUST"
+        },
+        {
+          "id": "llms_txt",
+          "name": "llms.txt Machine Summary",
+          "status": "info",
+          "detail": "/llms.txt not found or empty (optional — not required for AI search citations; mainly used by coding/MCP agents)",
+          "specRef": "AR-READ-07",
+          "specLevel": "SHOULD"
+        },
+        {
+          "id": "sitemap_xml",
+          "name": "XML Sitemap",
+          "status": "pass",
+          "detail": "/sitemap.xml present (4320 URLs)",
+          "specRef": "AR-FIND-03",
+          "specLevel": "SHOULD"
+        },
+        {
+          "id": "ai_catalog",
+          "name": "AI Discovery Catalog (.well-known)",
+          "status": "info",
+          "detail": "/.well-known/ai-catalog.json not published (optional AgentReady MAY for advertising MCP, OpenAPI, llms.txt & skills)",
+          "specRef": "AR-FIND-04",
+          "specLevel": "MAY"
+        }
+      ],
+      "llms": {
+        "validSpec": false,
+        "httpStatus": 404,
+        "linksCount": 0,
+        "sampledFailures": 0,
+        "issues": [
+          "https://www.rivertex.com/llms.txt returned HTTP 404"
+        ],
+        "linkedFromPage": false
+      },
+      "schemaGraph": {
+        "uniqueTypes": [],
+        "missingRecommendedTypes": [
+          "Organization",
+          "WebSite",
+          "SoftwareApplication | Product | Article"
+        ],
+        "danglingIdReferences": []
+      },
+      "crawler": {
+        "browserStatus": 200,
+        "checked": 9,
+        "failures": [],
+        "requiresCdnLogConfirmation": false
+      }
+    },
+    {
+      "url": "https://www.sioen.com",
+      "origin": "https://www.sioen.com",
+      "observedAt": "2026-12-31T03:52:43.026Z",
+      "score": 78,
+      "passed": 7,
+      "total": 9,
+      "checks": [
+        {
+          "id": "http_status",
+          "name": "Target Page Reachability",
+          "status": "pass",
+          "detail": "HTTP 200 OK",
+          "specRef": "AR-FIND-01",
+          "specLevel": "MUST"
+        },
+        {
+          "id": "indexable",
+          "name": "Indexability Directive",
+          "status": "pass",
+          "detail": "Page allows search indexing"
+        },
+        {
+          "id": "ssr_text",
+          "name": "SSR HTML Text Extractability",
+          "status": "pass",
+          "detail": "9514 visible characters in initial HTML",
+          "specRef": "AR-READ-01",
+          "specLevel": "MUST"
+        },
+        {
+          "id": "canonical",
+          "name": "Canonical URL",
+          "status": "pass",
+          "detail": "https://sioen.com/en"
+        },
+        {
+          "id": "meta_tags",
+          "name": "Title & Meta Description",
+          "status": "pass",
+          "detail": "Title (16 chars) & meta description present"
+        },
+        {
+          "id": "json_ld",
+          "name": "Schema.org JSON-LD",
+          "status": "warn",
+          "detail": "No application/ld+json structured data found",
+          "specRef": "AR-READ-08",
+          "specLevel": "SHOULD"
+        },
+        {
+          "id": "soft_404",
+          "name": "Accurate HTTP 404 Status",
+          "status": "pass",
+          "detail": "Missing path returned HTTP 404 (accurate non-200 status)",
+          "specRef": "AR-READ-02",
+          "specLevel": "MUST"
+        },
+        {
+          "id": "ai_crawlers",
+          "name": "AI Crawler Access (robots.txt)",
+          "status": "pass",
+          "detail": "All 12 checked AI crawler & control tokens allowed",
+          "specRef": "AR-FIND-01",
+          "specLevel": "MUST"
+        },
+        {
+          "id": "llms_txt",
+          "name": "llms.txt Machine Summary",
+          "status": "info",
+          "detail": "/llms.txt not found or empty (optional — not required for AI search citations; mainly used by coding/MCP agents)",
+          "specRef": "AR-READ-07",
+          "specLevel": "SHOULD"
+        },
+        {
+          "id": "sitemap_xml",
+          "name": "XML Sitemap",
+          "status": "warn",
+          "detail": "/sitemap.xml missing or invalid (HTTP 404)",
+          "specRef": "AR-FIND-03",
+          "specLevel": "SHOULD"
+        },
+        {
+          "id": "ai_catalog",
+          "name": "AI Discovery Catalog (.well-known)",
+          "status": "info",
+          "detail": "/.well-known/ai-catalog.json not published (optional AgentReady MAY for advertising MCP, OpenAPI, llms.txt & skills)",
+          "specRef": "AR-FIND-04",
+          "specLevel": "MAY"
+        }
+      ],
+      "llms": {
+        "validSpec": false,
+        "httpStatus": 404,
+        "linksCount": 0,
+        "sampledFailures": 0,
+        "issues": [
+          "https://www.sioen.com/llms.txt returned HTTP 404"
+        ],
+        "linkedFromPage": false
+      },
+      "schemaGraph": {
+        "uniqueTypes": [],
+        "missingRecommendedTypes": [
+          "Organization",
+          "WebSite",
+          "SoftwareApplication | Product | Article"
+        ],
+        "danglingIdReferences": []
+      },
+      "crawler": {
+        "browserStatus": 200,
+        "checked": 9,
+        "failures": [],
+        "requiresCdnLogConfirmation": false
+      }
+    }
+  ],
+  "actions": [
+    {
+      "targetUrl": "http://www.hemaokj.com",
+      "priority": "P1",
+      "kind": "link_llms_txt",
+      "reason": "让支持 Markdown 的检索器从页面发现 llms.txt。",
+      "evidence": [
+        "Innflows observed no HTML or Link-header discovery reference."
+      ],
+      "requiresHumanApproval": true
+    },
+    {
+      "targetUrl": "http://www.hemaokj.com",
+      "priority": "P1",
+      "kind": "repair_llms_links",
+      "reason": "发布并核对 /llms.txt 机器可读导航（当前返回 404）。",
+      "evidence": [
+        "http://www.hemaokj.com/llms.txt returned HTTP 404"
+      ],
+      "requiresHumanApproval": true
+    },
+    {
+      "targetUrl": "http://www.hemaokj.com",
+      "priority": "P1",
+      "kind": "complete_page_entity_graph",
+      "reason": "按目标页真实实体补齐 JSON-LD，并与可见正文逐项对照。",
+      "evidence": [
+        "Missing recommended types: Organization, WebSite, SoftwareApplication | Product | Article."
+      ],
+      "requiresHumanApproval": true
+    },
+    {
+      "targetUrl": "https://www.derflex.com/tpu-fabric.html",
+      "priority": "P1",
+      "kind": "link_llms_txt",
+      "reason": "让支持 Markdown 的检索器从页面发现 llms.txt。",
+      "evidence": [
+        "Innflows observed no HTML or Link-header discovery reference."
+      ],
+      "requiresHumanApproval": true
+    },
+    {
+      "targetUrl": "https://www.derflex.com/tpu-fabric.html",
+      "priority": "P1",
+      "kind": "repair_llms_links",
+      "reason": "发布并核对 /llms.txt 机器可读导航（当前返回 404）。",
+      "evidence": [
+        "https://www.derflex.com/llms.txt returned HTTP 404"
+      ],
+      "requiresHumanApproval": true
+    },
+    {
+      "targetUrl": "https://www.derflex.com",
+      "priority": "P1",
+      "kind": "link_llms_txt",
+      "reason": "让支持 Markdown 的检索器从页面发现 llms.txt。",
+      "evidence": [
+        "Innflows observed no HTML or Link-header discovery reference."
+      ],
+      "requiresHumanApproval": true
+    },
+    {
+      "targetUrl": "https://www.derflex.com",
+      "priority": "P1",
+      "kind": "repair_llms_links",
+      "reason": "发布并核对 /llms.txt 机器可读导航（当前返回 404）。",
+      "evidence": [
+        "https://www.derflex.com/llms.txt returned HTTP 404"
+      ],
+      "requiresHumanApproval": true
+    },
+    {
+      "targetUrl": "https://www.derflex.com",
+      "priority": "P1",
+      "kind": "complete_page_entity_graph",
+      "reason": "按目标页真实实体补齐 JSON-LD，并与可见正文逐项对照。",
+      "evidence": [
+        "Missing recommended types: Organization, WebSite, SoftwareApplication | Product | Article."
+      ],
+      "requiresHumanApproval": true
+    },
+    {
+      "targetUrl": "https://www.rivertex.com",
+      "priority": "P1",
+      "kind": "link_llms_txt",
+      "reason": "让支持 Markdown 的检索器从页面发现 llms.txt。",
+      "evidence": [
+        "Innflows observed no HTML or Link-header discovery reference."
+      ],
+      "requiresHumanApproval": true
+    },
+    {
+      "targetUrl": "https://www.rivertex.com",
+      "priority": "P1",
+      "kind": "repair_llms_links",
+      "reason": "发布并核对 /llms.txt 机器可读导航（当前返回 404）。",
+      "evidence": [
+        "https://www.rivertex.com/llms.txt returned HTTP 404"
+      ],
+      "requiresHumanApproval": true
+    },
+    {
+      "targetUrl": "https://www.rivertex.com",
+      "priority": "P1",
+      "kind": "complete_page_entity_graph",
+      "reason": "按目标页真实实体补齐 JSON-LD，并与可见正文逐项对照。",
+      "evidence": [
+        "Missing recommended types: Organization, WebSite, SoftwareApplication | Product | Article."
+      ],
+      "requiresHumanApproval": true
+    },
+    {
+      "targetUrl": "https://www.sioen.com",
+      "priority": "P1",
+      "kind": "link_llms_txt",
+      "reason": "让支持 Markdown 的检索器从页面发现 llms.txt。",
+      "evidence": [
+        "Innflows observed no HTML or Link-header discovery reference."
+      ],
+      "requiresHumanApproval": true
+    },
+    {
+      "targetUrl": "https://www.sioen.com",
+      "priority": "P1",
+      "kind": "repair_llms_links",
+      "reason": "发布并核对 /llms.txt 机器可读导航（当前返回 404）。",
+      "evidence": [
+        "https://www.sioen.com/llms.txt returned HTTP 404"
+      ],
+      "requiresHumanApproval": true
+    },
+    {
+      "targetUrl": "https://www.sioen.com",
+      "priority": "P1",
+      "kind": "complete_page_entity_graph",
+      "reason": "按目标页真实实体补齐 JSON-LD，并与可见正文逐项对照。",
+      "evidence": [
+        "Missing recommended types: Organization, WebSite, SoftwareApplication | Product | Article."
+      ],
+      "requiresHumanApproval": true
+    }
+  ]
+}
