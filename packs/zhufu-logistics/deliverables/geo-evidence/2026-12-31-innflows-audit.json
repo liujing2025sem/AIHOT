@@ -1,0 +1,822 @@
+{
+  "schema": "innflows-audit/1",
+  "capturedAt": "2026-12-31T03:53:12.837Z",
+  "provider": {
+    "name": "@innflows/ai-readiness-audit",
+    "version": "0.4.0"
+  },
+  "targets": [
+    {
+      "url": "http://www.zfgjwl.cn",
+      "origin": "http://www.zfgjwl.cn",
+      "observedAt": "2026-12-31T03:52:18.025Z",
+      "score": 78,
+      "passed": 7,
+      "total": 9,
+      "checks": [
+        {
+          "id": "http_status",
+          "name": "Target Page Reachability",
+          "status": "pass",
+          "detail": "HTTP 200 OK",
+          "specRef": "AR-FIND-01",
+          "specLevel": "MUST"
+        },
+        {
+          "id": "indexable",
+          "name": "Indexability Directive",
+          "status": "pass",
+          "detail": "Page allows search indexing"
+        },
+        {
+          "id": "ssr_text",
+          "name": "SSR HTML Text Extractability",
+          "status": "pass",
+          "detail": "1264 visible characters in initial HTML",
+          "specRef": "AR-READ-01",
+          "specLevel": "MUST"
+        },
+        {
+          "id": "canonical",
+          "name": "Canonical URL",
+          "status": "warn",
+          "detail": "Missing <link rel='canonical'>"
+        },
+        {
+          "id": "meta_tags",
+          "name": "Title & Meta Description",
+          "status": "pass",
+          "detail": "Title (27 chars) & meta description present"
+        },
+        {
+          "id": "json_ld",
+          "name": "Schema.org JSON-LD",
+          "status": "warn",
+          "detail": "No application/ld+json structured data found",
+          "specRef": "AR-READ-08",
+          "specLevel": "SHOULD"
+        },
+        {
+          "id": "soft_404",
+          "name": "Accurate HTTP 404 Status",
+          "status": "pass",
+          "detail": "Missing path returned HTTP 404 (accurate non-200 status)",
+          "specRef": "AR-READ-02",
+          "specLevel": "MUST"
+        },
+        {
+          "id": "ai_crawlers",
+          "name": "AI Crawler Access (robots.txt)",
+          "status": "pass",
+          "detail": "All 12 checked AI crawler & control tokens allowed",
+          "specRef": "AR-FIND-01",
+          "specLevel": "MUST"
+        },
+        {
+          "id": "llms_txt",
+          "name": "llms.txt Machine Summary",
+          "status": "info",
+          "detail": "/llms.txt not found or empty (optional — not required for AI search citations; mainly used by coding/MCP agents)",
+          "specRef": "AR-READ-07",
+          "specLevel": "SHOULD"
+        },
+        {
+          "id": "sitemap_xml",
+          "name": "XML Sitemap",
+          "status": "pass",
+          "detail": "/sitemap.xml present (20 URLs)",
+          "specRef": "AR-FIND-03",
+          "specLevel": "SHOULD"
+        },
+        {
+          "id": "ai_catalog",
+          "name": "AI Discovery Catalog (.well-known)",
+          "status": "info",
+          "detail": "/.well-known/ai-catalog.json not published (optional AgentReady MAY for advertising MCP, OpenAPI, llms.txt & skills)",
+          "specRef": "AR-FIND-04",
+          "specLevel": "MAY"
+        }
+      ],
+      "llms": {
+        "validSpec": false,
+        "httpStatus": 404,
+        "linksCount": 0,
+        "sampledFailures": 0,
+        "issues": [
+          "http://www.zfgjwl.cn/llms.txt returned HTTP 404"
+        ],
+        "linkedFromPage": false
+      },
+      "schemaGraph": {
+        "uniqueTypes": [],
+        "missingRecommendedTypes": [
+          "Organization",
+          "WebSite",
+          "SoftwareApplication | Product | Article"
+        ],
+        "danglingIdReferences": []
+      },
+      "crawler": {
+        "browserStatus": 200,
+        "checked": 9,
+        "failures": [],
+        "requiresCdnLogConfirmation": false
+      }
+    },
+    {
+      "url": "https://www.imo.org/en/ourwork/safety/pages/dangerousgoods-default.aspx",
+      "origin": "https://www.imo.org",
+      "observedAt": "2026-12-31T03:52:29.347Z",
+      "score": 38,
+      "passed": 3,
+      "total": 8,
+      "checks": [
+        {
+          "id": "http_status",
+          "name": "Target Page Reachability",
+          "status": "pass",
+          "detail": "HTTP 200 OK",
+          "specRef": "AR-FIND-01",
+          "specLevel": "MUST"
+        },
+        {
+          "id": "indexable",
+          "name": "Indexability Directive",
+          "status": "pass",
+          "detail": "Page allows search indexing"
+        },
+        {
+          "id": "ssr_text",
+          "name": "SSR HTML Text Extractability",
+          "status": "pass",
+          "detail": "8269 visible characters in initial HTML",
+          "specRef": "AR-READ-01",
+          "specLevel": "MUST"
+        },
+        {
+          "id": "canonical",
+          "name": "Canonical URL",
+          "status": "warn",
+          "detail": "Missing <link rel='canonical'>"
+        },
+        {
+          "id": "meta_tags",
+          "name": "Title & Meta Description",
+          "status": "warn",
+          "detail": "Missing <title> or <meta name='description'>"
+        },
+        {
+          "id": "json_ld",
+          "name": "Schema.org JSON-LD",
+          "status": "warn",
+          "detail": "No application/ld+json structured data found",
+          "specRef": "AR-READ-08",
+          "specLevel": "SHOULD"
+        },
+        {
+          "id": "soft_404",
+          "name": "Accurate HTTP 404 Status",
+          "status": "info",
+          "detail": "Could not confirm 404 behavior (probe returned HTTP 500)",
+          "specRef": "AR-READ-02",
+          "specLevel": "MUST"
+        },
+        {
+          "id": "ai_crawlers",
+          "name": "AI Crawler Access (robots.txt)",
+          "status": "warn",
+          "detail": "/robots.txt returned HTTP 0",
+          "specRef": "AR-FIND-01",
+          "specLevel": "MUST"
+        },
+        {
+          "id": "llms_txt",
+          "name": "llms.txt Machine Summary",
+          "status": "info",
+          "detail": "/llms.txt not found or empty (optional — not required for AI search citations; mainly used by coding/MCP agents)",
+          "specRef": "AR-READ-07",
+          "specLevel": "SHOULD"
+        },
+        {
+          "id": "sitemap_xml",
+          "name": "XML Sitemap",
+          "status": "warn",
+          "detail": "/sitemap.xml missing or invalid (HTTP 0)",
+          "specRef": "AR-FIND-03",
+          "specLevel": "SHOULD"
+        },
+        {
+          "id": "ai_catalog",
+          "name": "AI Discovery Catalog (.well-known)",
+          "status": "info",
+          "detail": "/.well-known/ai-catalog.json not published (optional AgentReady MAY for advertising MCP, OpenAPI, llms.txt & skills)",
+          "specRef": "AR-FIND-04",
+          "specLevel": "MAY"
+        }
+      ],
+      "llms": {
+        "validSpec": false,
+        "httpStatus": 404,
+        "linksCount": 0,
+        "sampledFailures": 0,
+        "issues": [
+          "https://www.imo.org/llms.txt returned HTTP 404"
+        ],
+        "linkedFromPage": false
+      },
+      "schemaGraph": {
+        "uniqueTypes": [],
+        "missingRecommendedTypes": [
+          "Organization",
+          "WebSite",
+          "SoftwareApplication | Product | Article"
+        ],
+        "danglingIdReferences": []
+      },
+      "crawler": {
+        "browserStatus": 200,
+        "checked": 9,
+        "failures": [],
+        "requiresCdnLogConfirmation": false
+      }
+    },
+    {
+      "url": "https://www.flexport.com",
+      "origin": "https://www.flexport.com",
+      "observedAt": "2026-12-31T03:52:41.928Z",
+      "score": 100,
+      "passed": 10,
+      "total": 10,
+      "checks": [
+        {
+          "id": "http_status",
+          "name": "Target Page Reachability",
+          "status": "pass",
+          "detail": "HTTP 200 OK",
+          "specRef": "AR-FIND-01",
+          "specLevel": "MUST"
+        },
+        {
+          "id": "indexable",
+          "name": "Indexability Directive",
+          "status": "pass",
+          "detail": "Page allows search indexing"
+        },
+        {
+          "id": "ssr_text",
+          "name": "SSR HTML Text Extractability",
+          "status": "pass",
+          "detail": "27631 visible characters in initial HTML",
+          "specRef": "AR-READ-01",
+          "specLevel": "MUST"
+        },
+        {
+          "id": "canonical",
+          "name": "Canonical URL",
+          "status": "pass",
+          "detail": "https://www.flexport.com/"
+        },
+        {
+          "id": "meta_tags",
+          "name": "Title & Meta Description",
+          "status": "pass",
+          "detail": "Title (57 chars) & meta description present"
+        },
+        {
+          "id": "json_ld",
+          "name": "Schema.org JSON-LD",
+          "status": "pass",
+          "detail": "Detected Organization, ImageObject, PostalAddress, ContactPoint, WebSite, WebPage, VideoObject with @id (8)",
+          "specRef": "AR-READ-08",
+          "specLevel": "SHOULD"
+        },
+        {
+          "id": "soft_404",
+          "name": "Accurate HTTP 404 Status",
+          "status": "pass",
+          "detail": "Missing path returned HTTP 404 (accurate non-200 status)",
+          "specRef": "AR-READ-02",
+          "specLevel": "MUST"
+        },
+        {
+          "id": "ai_crawlers",
+          "name": "AI Crawler Access (robots.txt)",
+          "status": "pass",
+          "detail": "All 12 checked AI crawler & control tokens allowed",
+          "specRef": "AR-FIND-01",
+          "specLevel": "MUST"
+        },
+        {
+          "id": "llms_txt",
+          "name": "llms.txt Machine Summary",
+          "status": "pass",
+          "detail": "/llms.txt present (26695 chars, 109 links); explicitly linked from page/Link header (AR-READ-06)",
+          "specRef": "AR-READ-07",
+          "specLevel": "SHOULD"
+        },
+        {
+          "id": "sitemap_xml",
+          "name": "XML Sitemap",
+          "status": "pass",
+          "detail": "/sitemap.xml present (4 URLs)",
+          "specRef": "AR-FIND-03",
+          "specLevel": "SHOULD"
+        },
+        {
+          "id": "ai_catalog",
+          "name": "AI Discovery Catalog (.well-known)",
+          "status": "info",
+          "detail": "/.well-known/ai-catalog.json not published (optional AgentReady MAY for advertising MCP, OpenAPI, llms.txt & skills)",
+          "specRef": "AR-FIND-04",
+          "specLevel": "MAY"
+        }
+      ],
+      "llms": {
+        "validSpec": true,
+        "httpStatus": 200,
+        "linksCount": 109,
+        "sampledFailures": 0,
+        "issues": [],
+        "linkedFromPage": true
+      },
+      "schemaGraph": {
+        "uniqueTypes": [
+          "Organization",
+          "ImageObject",
+          "PostalAddress",
+          "ContactPoint",
+          "WebSite",
+          "WebPage",
+          "VideoObject"
+        ],
+        "missingRecommendedTypes": [
+          "SoftwareApplication | Product | Article"
+        ],
+        "danglingIdReferences": []
+      },
+      "crawler": {
+        "browserStatus": 200,
+        "checked": 9,
+        "failures": [],
+        "requiresCdnLogConfirmation": false
+      }
+    },
+    {
+      "url": "https://www.kuehne-nagel.com",
+      "origin": "https://www.kuehne-nagel.com",
+      "observedAt": "2026-12-31T03:52:54.693Z",
+      "score": 100,
+      "passed": 9,
+      "total": 9,
+      "checks": [
+        {
+          "id": "http_status",
+          "name": "Target Page Reachability",
+          "status": "pass",
+          "detail": "HTTP 200 OK",
+          "specRef": "AR-FIND-01",
+          "specLevel": "MUST"
+        },
+        {
+          "id": "indexable",
+          "name": "Indexability Directive",
+          "status": "pass",
+          "detail": "Page allows search indexing"
+        },
+        {
+          "id": "ssr_text",
+          "name": "SSR HTML Text Extractability",
+          "status": "pass",
+          "detail": "3545 visible characters in initial HTML",
+          "specRef": "AR-READ-01",
+          "specLevel": "MUST"
+        },
+        {
+          "id": "canonical",
+          "name": "Canonical URL",
+          "status": "pass",
+          "detail": "https://www.kuehne-nagel.com/cn"
+        },
+        {
+          "id": "meta_tags",
+          "name": "Title & Meta Description",
+          "status": "pass",
+          "detail": "Title (17 chars) & meta description present"
+        },
+        {
+          "id": "json_ld",
+          "name": "Schema.org JSON-LD",
+          "status": "pass",
+          "detail": "Detected Organization, ImageObject, WebSite, SearchAction, EntryPoint with @id (2)",
+          "specRef": "AR-READ-08",
+          "specLevel": "SHOULD"
+        },
+        {
+          "id": "soft_404",
+          "name": "Accurate HTTP 404 Status",
+          "status": "pass",
+          "detail": "Missing path returned HTTP 404 (accurate non-200 status)",
+          "specRef": "AR-READ-02",
+          "specLevel": "MUST"
+        },
+        {
+          "id": "ai_crawlers",
+          "name": "AI Crawler Access (robots.txt)",
+          "status": "pass",
+          "detail": "All 12 checked AI crawler & control tokens allowed",
+          "specRef": "AR-FIND-01",
+          "specLevel": "MUST"
+        },
+        {
+          "id": "llms_txt",
+          "name": "llms.txt Machine Summary",
+          "status": "info",
+          "detail": "/llms.txt not found or empty (optional — not required for AI search citations; mainly used by coding/MCP agents)",
+          "specRef": "AR-READ-07",
+          "specLevel": "SHOULD"
+        },
+        {
+          "id": "sitemap_xml",
+          "name": "XML Sitemap",
+          "status": "pass",
+          "detail": "/sitemap.xml present (394 URLs)",
+          "specRef": "AR-FIND-03",
+          "specLevel": "SHOULD"
+        },
+        {
+          "id": "ai_catalog",
+          "name": "AI Discovery Catalog (.well-known)",
+          "status": "info",
+          "detail": "/.well-known/ai-catalog.json not published (optional AgentReady MAY for advertising MCP, OpenAPI, llms.txt & skills)",
+          "specRef": "AR-FIND-04",
+          "specLevel": "MAY"
+        }
+      ],
+      "llms": {
+        "validSpec": false,
+        "httpStatus": 404,
+        "linksCount": 0,
+        "sampledFailures": 0,
+        "issues": [
+          "https://www.kuehne-nagel.com/llms.txt returned HTTP 404"
+        ],
+        "linkedFromPage": false
+      },
+      "schemaGraph": {
+        "uniqueTypes": [
+          "Organization",
+          "ImageObject",
+          "WebSite",
+          "SearchAction",
+          "EntryPoint"
+        ],
+        "missingRecommendedTypes": [
+          "SoftwareApplication | Product | Article"
+        ],
+        "danglingIdReferences": []
+      },
+      "crawler": {
+        "browserStatus": 200,
+        "checked": 9,
+        "failures": [],
+        "requiresCdnLogConfirmation": false
+      }
+    },
+    {
+      "url": "https://www.maersk.com",
+      "origin": "https://www.maersk.com",
+      "observedAt": "2026-12-31T03:53:12.835Z",
+      "score": 70,
+      "passed": 7,
+      "total": 10,
+      "checks": [
+        {
+          "id": "http_status",
+          "name": "Target Page Reachability",
+          "status": "pass",
+          "detail": "HTTP 200 OK",
+          "specRef": "AR-FIND-01",
+          "specLevel": "MUST"
+        },
+        {
+          "id": "indexable",
+          "name": "Indexability Directive",
+          "status": "pass",
+          "detail": "Page allows search indexing"
+        },
+        {
+          "id": "ssr_text",
+          "name": "SSR HTML Text Extractability",
+          "status": "pass",
+          "detail": "1406 visible characters in initial HTML",
+          "specRef": "AR-READ-01",
+          "specLevel": "MUST"
+        },
+        {
+          "id": "canonical",
+          "name": "Canonical URL",
+          "status": "pass",
+          "detail": "https://www.maersk.com.cn/"
+        },
+        {
+          "id": "meta_tags",
+          "name": "Title & Meta Description",
+          "status": "pass",
+          "detail": "Title (7 chars) & meta description present"
+        },
+        {
+          "id": "json_ld",
+          "name": "Schema.org JSON-LD",
+          "status": "warn",
+          "detail": "No application/ld+json structured data found",
+          "specRef": "AR-READ-08",
+          "specLevel": "SHOULD"
+        },
+        {
+          "id": "soft_404",
+          "name": "Accurate HTTP 404 Status",
+          "status": "warn",
+          "detail": "Missing path redirected to /404 (HTTP 200) instead of returning HTTP 404",
+          "specRef": "AR-READ-02",
+          "specLevel": "MUST"
+        },
+        {
+          "id": "ai_crawlers",
+          "name": "AI Crawler Access (robots.txt)",
+          "status": "pass",
+          "detail": "All 12 checked AI crawler & control tokens allowed",
+          "specRef": "AR-FIND-01",
+          "specLevel": "MUST"
+        },
+        {
+          "id": "llms_txt",
+          "name": "llms.txt Machine Summary",
+          "status": "warn",
+          "detail": "/llms.txt valid (7284 chars), but /llms-full.txt returns SPA HTML soft-200 shell instead of 404 or Markdown",
+          "specRef": "AR-READ-07",
+          "specLevel": "SHOULD"
+        },
+        {
+          "id": "sitemap_xml",
+          "name": "XML Sitemap",
+          "status": "pass",
+          "detail": "/sitemap.xml present (5876 URLs)",
+          "specRef": "AR-FIND-03",
+          "specLevel": "SHOULD"
+        },
+        {
+          "id": "ai_catalog",
+          "name": "AI Discovery Catalog (.well-known)",
+          "status": "info",
+          "detail": "/.well-known/ai-catalog.json not published (optional AgentReady MAY for advertising MCP, OpenAPI, llms.txt & skills)",
+          "specRef": "AR-FIND-04",
+          "specLevel": "MAY"
+        }
+      ],
+      "llms": {
+        "validSpec": true,
+        "httpStatus": 200,
+        "linksCount": 54,
+        "sampledFailures": 0,
+        "issues": [
+          "Missing recommended '> Summary' blockquote description",
+          "No '## Section' headings found"
+        ],
+        "linkedFromPage": false
+      },
+      "schemaGraph": {
+        "uniqueTypes": [],
+        "missingRecommendedTypes": [
+          "Organization",
+          "WebSite",
+          "SoftwareApplication | Product | Article"
+        ],
+        "danglingIdReferences": []
+      },
+      "crawler": {
+        "browserStatus": 200,
+        "checked": 9,
+        "failures": [
+          {
+            "userAgent": "OAI-SearchBot",
+            "path": "/",
+            "status": null,
+            "classification": "challenge"
+          },
+          {
+            "userAgent": "ChatGPT-User",
+            "path": "/",
+            "status": null,
+            "classification": "challenge"
+          },
+          {
+            "userAgent": "GPTBot",
+            "path": "/",
+            "status": null,
+            "classification": "challenge"
+          },
+          {
+            "userAgent": "Claude-SearchBot",
+            "path": "/",
+            "status": null,
+            "classification": "challenge"
+          },
+          {
+            "userAgent": "Claude-User",
+            "path": "/",
+            "status": null,
+            "classification": "challenge"
+          },
+          {
+            "userAgent": "ClaudeBot",
+            "path": "/",
+            "status": null,
+            "classification": "challenge"
+          },
+          {
+            "userAgent": "PerplexityBot",
+            "path": "/",
+            "status": null,
+            "classification": "challenge"
+          },
+          {
+            "userAgent": "Perplexity-User",
+            "path": "/",
+            "status": null,
+            "classification": "challenge"
+          },
+          {
+            "userAgent": "Applebot-Extended",
+            "path": "/",
+            "status": null,
+            "classification": "challenge"
+          }
+        ],
+        "requiresCdnLogConfirmation": true
+      }
+    }
+  ],
+  "actions": [
+    {
+      "targetUrl": "http://www.zfgjwl.cn",
+      "priority": "P1",
+      "kind": "link_llms_txt",
+      "reason": "让支持 Markdown 的检索器从页面发现 llms.txt。",
+      "evidence": [
+        "Innflows observed no HTML or Link-header discovery reference."
+      ],
+      "requiresHumanApproval": true
+    },
+    {
+      "targetUrl": "http://www.zfgjwl.cn",
+      "priority": "P1",
+      "kind": "repair_llms_links",
+      "reason": "发布并核对 /llms.txt 机器可读导航（当前返回 404）。",
+      "evidence": [
+        "http://www.zfgjwl.cn/llms.txt returned HTTP 404"
+      ],
+      "requiresHumanApproval": true
+    },
+    {
+      "targetUrl": "http://www.zfgjwl.cn",
+      "priority": "P1",
+      "kind": "complete_page_entity_graph",
+      "reason": "按目标页真实实体补齐 JSON-LD，并与可见正文逐项对照。",
+      "evidence": [
+        "Missing recommended types: Organization, WebSite, SoftwareApplication | Product | Article."
+      ],
+      "requiresHumanApproval": true
+    },
+    {
+      "targetUrl": "https://www.imo.org/en/ourwork/safety/pages/dangerousgoods-default.aspx",
+      "priority": "P1",
+      "kind": "link_llms_txt",
+      "reason": "让支持 Markdown 的检索器从页面发现 llms.txt。",
+      "evidence": [
+        "Innflows observed no HTML or Link-header discovery reference."
+      ],
+      "requiresHumanApproval": true
+    },
+    {
+      "targetUrl": "https://www.imo.org/en/ourwork/safety/pages/dangerousgoods-default.aspx",
+      "priority": "P1",
+      "kind": "repair_llms_links",
+      "reason": "发布并核对 /llms.txt 机器可读导航（当前返回 404）。",
+      "evidence": [
+        "https://www.imo.org/llms.txt returned HTTP 404"
+      ],
+      "requiresHumanApproval": true
+    },
+    {
+      "targetUrl": "https://www.imo.org/en/ourwork/safety/pages/dangerousgoods-default.aspx",
+      "priority": "P1",
+      "kind": "complete_page_entity_graph",
+      "reason": "按目标页真实实体补齐 JSON-LD，并与可见正文逐项对照。",
+      "evidence": [
+        "Missing recommended types: Organization, WebSite, SoftwareApplication | Product | Article."
+      ],
+      "requiresHumanApproval": true
+    },
+    {
+      "targetUrl": "https://www.imo.org/en/ourwork/safety/pages/dangerousgoods-default.aspx",
+      "priority": "P0",
+      "kind": "review_soft_404_or_status",
+      "reason": "修复状态码与页面正文不一致的问题，先阻止错误页面进入采编证据池。",
+      "evidence": [
+        "Could not confirm 404 behavior (probe returned HTTP 500)"
+      ],
+      "requiresHumanApproval": true
+    },
+    {
+      "targetUrl": "https://www.flexport.com",
+      "priority": "P1",
+      "kind": "complete_page_entity_graph",
+      "reason": "按目标页真实实体补齐 JSON-LD，并与可见正文逐项对照。",
+      "evidence": [
+        "Missing recommended types: SoftwareApplication | Product | Article."
+      ],
+      "requiresHumanApproval": true
+    },
+    {
+      "targetUrl": "https://www.kuehne-nagel.com",
+      "priority": "P1",
+      "kind": "link_llms_txt",
+      "reason": "让支持 Markdown 的检索器从页面发现 llms.txt。",
+      "evidence": [
+        "Innflows observed no HTML or Link-header discovery reference."
+      ],
+      "requiresHumanApproval": true
+    },
+    {
+      "targetUrl": "https://www.kuehne-nagel.com",
+      "priority": "P1",
+      "kind": "repair_llms_links",
+      "reason": "发布并核对 /llms.txt 机器可读导航（当前返回 404）。",
+      "evidence": [
+        "https://www.kuehne-nagel.com/llms.txt returned HTTP 404"
+      ],
+      "requiresHumanApproval": true
+    },
+    {
+      "targetUrl": "https://www.kuehne-nagel.com",
+      "priority": "P1",
+      "kind": "complete_page_entity_graph",
+      "reason": "按目标页真实实体补齐 JSON-LD，并与可见正文逐项对照。",
+      "evidence": [
+        "Missing recommended types: SoftwareApplication | Product | Article."
+      ],
+      "requiresHumanApproval": true
+    },
+    {
+      "targetUrl": "https://www.maersk.com",
+      "priority": "P1",
+      "kind": "link_llms_txt",
+      "reason": "让支持 Markdown 的检索器从页面发现 llms.txt。",
+      "evidence": [
+        "Innflows observed no HTML or Link-header discovery reference."
+      ],
+      "requiresHumanApproval": true
+    },
+    {
+      "targetUrl": "https://www.maersk.com",
+      "priority": "P1",
+      "kind": "repair_llms_links",
+      "reason": "先复核失效链接，再更新机器可读导航。",
+      "evidence": [
+        "Missing recommended '> Summary' blockquote description",
+        "No '## Section' headings found"
+      ],
+      "requiresHumanApproval": true
+    },
+    {
+      "targetUrl": "https://www.maersk.com",
+      "priority": "P1",
+      "kind": "complete_page_entity_graph",
+      "reason": "按目标页真实实体补齐 JSON-LD，并与可见正文逐项对照。",
+      "evidence": [
+        "Missing recommended types: Organization, WebSite, SoftwareApplication | Product | Article."
+      ],
+      "requiresHumanApproval": true
+    },
+    {
+      "targetUrl": "https://www.maersk.com",
+      "priority": "P1",
+      "kind": "verify_waf_with_cdn_logs",
+      "reason": "把合成 UA 的异常交给 CDN 或服务器日志确认，不把一次挑战响应当成真实爬虫封锁。",
+      "evidence": [
+        "Innflows marked crawler access as requiring CDN log confirmation."
+      ],
+      "requiresHumanApproval": true
+    },
+    {
+      "targetUrl": "https://www.maersk.com",
+      "priority": "P0",
+      "kind": "review_soft_404_or_status",
+      "reason": "修复状态码与页面正文不一致的问题，先阻止错误页面进入采编证据池。",
+      "evidence": [
+        "Missing path redirected to /404 (HTTP 200) instead of returning HTTP 404"
+      ],
+      "requiresHumanApproval": true
+    }
+  ]
+}
